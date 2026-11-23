@@ -501,11 +501,12 @@ export const profile: Profile = {
     {
       name: 'youki',
       url: 'https://github.com/youki-dev/youki/pulls?q=is%3Apr+author%3Ar14dd+is%3Amerged',
-      merged: 4,
+      merged: 5,
       tech: ['Rust', 'OCI runtime', 'cgroups'],
-      period: 'Sep 2026',
+      period: 'Sep – Nov 2026',
       bullets: [
         'Fixed a D-Bus socket opened without SOCK_CLOEXEC leaking its fd into containers under systemd cgroups',
+        'Fixed rootless create succeeding while the process stayed outside its requested cgroup, so it now fails with the permission error',
       ],
     },
     {
