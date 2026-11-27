@@ -5,7 +5,9 @@ import { prefersReducedMotion } from './motion';
 
 let heroFirstLoad = true;
 
-const wordReveal = (el: HTMLElement, text: string) => {
+// still: build the same gradient word spans but skip the rise, for the
+// language-switch morph, which animates the letters itself.
+const wordReveal = (el: HTMLElement, text: string, still = false) => {
   el.innerHTML = '';
   text.split(' ').forEach((word, i) => {
     const wrap = document.createElement('span');
@@ -13,7 +15,12 @@ const wordReveal = (el: HTMLElement, text: string) => {
     const inner = document.createElement('span');
     inner.className = 'hero-word';
     inner.textContent = word;
-    inner.style.animationDelay = `${0.15 * i}s, ${0.8 + 0.15 * i}s`;
+    if (still) {
+      inner.style.animation = 'none';
+      inner.style.transform = 'none';
+    } else {
+      inner.style.animationDelay = `${0.15 * i}s, ${0.8 + 0.15 * i}s`;
+    }
     wrap.appendChild(inner);
     el.appendChild(wrap);
     if (i < text.split(' ').length - 1) el.appendChild(document.createTextNode(' '));
@@ -26,6 +33,8 @@ export const initHeroReveal = () => {
     heroH1.style.visibility = 'hidden';
   }
 };
+
+export const heroWordsStill = (el: HTMLElement, text: string) => wordReveal(el, text, true);
 
 export const weightReveal = (el: HTMLElement, text: string) => {
   if (heroFirstLoad) {

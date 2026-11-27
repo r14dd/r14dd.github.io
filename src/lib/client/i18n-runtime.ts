@@ -26,8 +26,9 @@ import { renderSpotify } from './spotify';
 import { initCarousel } from './carousel';
 import { fetchBadges } from './badges';
 import { state } from './state';
-import { weightReveal } from './hero-reveal';
-import { typeH2 } from './reveal-fx';
+import { weightReveal, heroWordsStill } from './hero-reveal';
+import { typeH2, morphScript } from './reveal-fx';
+import { prefersReducedMotion } from './motion';
 import { navLinks, mobileMenuLinks, setActiveLink, refreshActiveLink } from './nav';
 import { getItem, setItem } from './storage';
 import { syncThemeAriaLabel } from './theme';
@@ -66,7 +67,10 @@ export const initI18n = () => {
     return I18N[lang];
   };
 
-  const applyLanguage = async (lang) => {
+  // morph: the click handler is about to run morphScript over the result, so
+  // the per-element reveals (hero rise, word-gen, h2 typing) stand down and
+  // leave it as the only thing writing to that text.
+  const applyLanguage = async (lang, morph = false) => {
     let data;
     try {
       data = await ensureLang(lang);
@@ -136,14 +140,19 @@ export const initI18n = () => {
 
     const heroTitle = document.querySelector('main section h1');
     const heroLinks = document.querySelector('.hero-links');
-    if (heroTitle) weightReveal(heroTitle, data.hero.name);
+    if (heroTitle) {
+      if (morph) heroWordsStill(heroTitle, data.hero.name);
+      else weightReveal(heroTitle, data.hero.name);
+    }
     setText('hero-eyebrow', data.labels.heroEyebrow);
     timeAware.apply(data);
     const heroAbout = document.getElementById('hero-about');
     if (heroAbout) {
       const isFirstAbout = !heroAbout.dataset.applied;
       heroAbout.dataset.applied = '1';
-      if (isFirstAbout && lang === ssrLang) {
+      if (morph) {
+        heroAbout.textContent = data.about;
+      } else if (isFirstAbout && lang === ssrLang) {
         // SSR text is already visible, so skip the word-gen animation to avoid hiding the LCP element
       } else if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
         heroAbout.innerHTML = data.about
@@ -273,7 +282,7 @@ export const initI18n = () => {
       postsSection,
       connectSection,
     ].forEach((sec) => {
-      if (!sec) return;
+      if (!sec || morph) return;
       if (!sec.classList.contains('section-revealed')) return;
       const h2 = sec.querySelector('h2');
       if (h2) typeH2(h2);
@@ -346,20 +355,30 @@ export const initI18n = () => {
       langToggle?.setAttribute('aria-expanded', 'false');
       langToggle?.focus();
       clearTimeout(langSwitchTimer);
-      document.body.classList.add('lang-switching');
-      ensureLang(lang).catch(() => {}); // warm the locale cache during the fade
-      langSwitchTimer = setTimeout(async () => {
-        await applyLanguage(lang);
-        // The URL follows the swap, so the address bar, a copied link and the
-        // back button all agree with what's on screen, and each of those URLs
-        // is a real prerendered page if it's ever loaded cold.
-        const target = localePath(document.documentElement.lang || lang);
-        if (location.pathname !== target) {
-          history.pushState({ lang: document.documentElement.lang }, '', target + location.hash);
-        }
-        document.body.classList.remove('lang-switching');
-        langSwitchTimer = null;
-      }, 200);
+      // With motion allowed the letters morph in place instead of the content
+      // fading out and back; reduced motion keeps the fade.
+      const morph = !prefersReducedMotion;
+      if (!morph) document.body.classList.add('lang-switching');
+      ensureLang(lang).catch(() => {}); // usually already warm: opening the menu prefetches
+      langSwitchTimer = setTimeout(
+        async () => {
+          await applyLanguage(lang, morph);
+          // A failed fetch falls back to the current locale: nothing to morph.
+          if (morph && document.documentElement.lang !== current) {
+            morphScript(current, document.documentElement.lang);
+          }
+          // The URL follows the swap, so the address bar, a copied link and the
+          // back button all agree with what's on screen, and each of those URLs
+          // is a real prerendered page if it's ever loaded cold.
+          const target = localePath(document.documentElement.lang || lang);
+          if (location.pathname !== target) {
+            history.pushState({ lang: document.documentElement.lang }, '', target + location.hash);
+          }
+          document.body.classList.remove('lang-switching');
+          langSwitchTimer = null;
+        },
+        morph ? 0 : 200,
+      );
     });
   });
 
