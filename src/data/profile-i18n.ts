@@ -400,7 +400,7 @@ export const profiles: Record<string, I18nProfile> = {
       name: 'Риад Мухтаров',
     },
     about:
-      'инженер ИИ в Международном банке Азербайджана, ведёт разработку внутренней агентной платформы для 4 000 сотрудников. 5 лет в разработке ПО; до этого он писал Python- и Linux-сервисы для государственных учреждений и руководил командой ассистентов преподавателя в State University of New York at Buffalo. В свободное время он вносит вклад в мир open source и поддерживает собственные инструменты на Rust.',
+      'строит агентную платформу для 4 000 сотрудников Международного банка Азербайджана и песочницу, которая её изолирует. В свободное время он исправляет ошибки в open source, в контейнерных рантаймах и LLM-шлюзах, и поддерживает собственные инструменты на Rust.',
     experience: [
       {
         role: 'Инженер по искусственному интеллекту II',
@@ -920,7 +920,7 @@ export const profiles: Record<string, I18nProfile> = {
       name: 'Riad Muxtarov',
     },
     about:
-      'Azərbaycan Beynəlxalq Bankında süni intellekt mühəndisidir, 4000 əməkdaş üçün daxili agentik platformanın hazırlanmasına rəhbərlik edir. Proqram təminatında 5 illik təcrübəyə malikdir; bundan əvvəl o, dövlət qurumları üçün Python və Linux xidmətləri yazıb və State University of New York at Buffalo-da müəllim assistentlərindən ibarət komandaya rəhbərlik edib. Boş vaxtlarında açıq mənbəli proqram təminatı dünyasına töhfə verir və öz Rust alətlərini dəstəkləyir.',
+      'Azərbaycan Beynəlxalq Bankının 4000 əməkdaşı üçün agentik platformanı və onu təcrid edən sandbox-u qurur. Boş vaxtlarında açıq mənbəli konteyner runtime-larında və LLM gateway-lərində xətaları düzəldir və öz Rust alətlərini dəstəkləyir.',
     experience: [
       {
         role: 'Süni İntellekt üzrə Mühəndis II',
