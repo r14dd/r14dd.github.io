@@ -530,7 +530,7 @@ export const profiles: Record<string, I18nProfile> = {
       patent: {
         name: 'patent',
         impact:
-          'CLI, который принимает описание dev-tool идеи на простом языке, ищет по open-source реестрам существующие реализации, ранжирует совпадения локальными эмбеддингами и формирует вердикт через LLM.',
+          'Прежде чем писать dev-инструмент, узнай, не выпустил ли его уже кто-то. Опиши идею простыми словами: он ищет по 19 источникам и сообщает только о найденном, никогда не утверждая, что ничего нет.',
         date: 'Июн 2026',
         bullets: [
           'Rust CLI, проверяющий, есть ли dev-инструмент: 19 параллельных адаптеров, 500+ звёзд, официальный ratatui showcase',
@@ -556,7 +556,7 @@ export const profiles: Record<string, I18nProfile> = {
       quorumrag: {
         name: 'QuorumRAG.rs: RAG на основе консенсуса',
         impact:
-          'Мульти-ретриверный RAG с кворумной фильтрацией, требующей согласия между ретриверами перед выдачей результатов. Находит 19 ответов из 20 против 14 у baseline.',
+          'Доказательство попадает в ответ, только когда на нём сходятся хотя бы два независимых ретривера. Находит 19 ответов из 20 против 14 у baseline.',
         date: 'Май 2026',
         bullets: [
           'Построил мульти-ретриверный ансамбль с rank fusion и кворумной фильтрацией: recall 19/20 против 14/20 у baseline',
@@ -569,7 +569,7 @@ export const profiles: Record<string, I18nProfile> = {
       almostaykhan: {
         name: 'almostAykhan: RAG чат-бот ABB Bank',
         impact:
-          'RAG чат-бот, отвечающий исключительно на основе публичного контента ABB Bank с мультиязычной поддержкой и строгими ограничениями контекста.',
+          'Чат-бот, который скажет «Bunu bilmirəm» («Этого не знаю»), но не станет выдумывать: отвечает только по публичному контенту ABB Bank, на трёх языках.',
         date: 'Май 2026',
         bullets: [
           'Построил двухсервисный RAG-пайплайн (API-шлюз + QA-сервис) со скрейпингом, чанкингом и индексацией через FAISS',
@@ -581,7 +581,7 @@ export const profiles: Record<string, I18nProfile> = {
       matchsentinel: {
         name: 'MatchSentinel: Платформа мониторинга транзакций',
         impact:
-          'End-to-end pipeline мониторинга транзакций с event-driven скорингом, асинхронной обработкой через RabbitMQ и идемпотентной обработкой данных.',
+          'Транзакция, которую RabbitMQ доставил дважды, попадает в отчётность один раз: event-driven скоринг и уведомления, безопасная повторная обработка.',
         date: 'Янв 2026',
         bullets: [
           'Спроектировал event‑driven архитектуру для скоринга, уведомлений и отчетности',
@@ -1050,7 +1050,7 @@ export const profiles: Record<string, I18nProfile> = {
       patent: {
         name: 'patent',
         impact:
-          'Sadə dildə dev-tool ideyası qəbul edən, open-source reyestrlərində mövcud implementasiyaları axtaran, uyğunluqları lokal embedding-lərlə sıralayan və LLM vasitəsilə əhatəli qərar yazan CLI.',
+          'Developer aləti yazmazdan əvvəl onu artıq kiminsə buraxıb-buraxmadığını öyrən. İdeyanı sadə dildə təsvir et: 19 mənbədə axtarır və yalnız tapdığını bildirir, heç vaxt yoxluğu iddia etmir.',
         date: 'İyun 2026',
         bullets: [
           'Developer alətinin artıq mövcud olub-olmadığını yoxlayan Rust CLI: 19 paralel adapter, 500+ ulduz, rəsmi ratatui showcase',
@@ -1076,7 +1076,7 @@ export const profiles: Record<string, I18nProfile> = {
       quorumrag: {
         name: 'QuorumRAG.rs: Konsensus əsaslı RAG',
         impact:
-          'Nəticələri təqdim etməzdən əvvəl retriverlər arası konsensus tələb edən kvorum filtrasiyalı multi-retriver RAG. 20 cavabdan 19-unu tapır, baseline isə 14-ünü.',
+          'Sübut cavaba yalnız ən azı iki müstəqil retriver onun üzərində razılaşanda çatır. 20 cavabdan 19-unu tapır, baseline isə 14-ünü.',
         date: 'May 2026',
         bullets: [
           'Rank fusion və kvorum filtrasiyası ilə multi-retriver ansambl qurdum: 14/20 baseline-a qarşı 19/20 recall',
@@ -1089,7 +1089,7 @@ export const profiles: Record<string, I18nProfile> = {
       almostaykhan: {
         name: 'almostAykhan: ABB Bank RAG Chatbotu',
         impact:
-          'ABB Bank-ın ictimai məzmunundan eksklüziv cavab verən çoxdilli dəstək və ciddi kontekst məhdudiyyətləri olan RAG chatbotu.',
+          "Uydurmaq əvəzinə 'Bunu bilmirəm' deyən chatbot: yalnız ABB Bank-ın ictimai məzmunundan cavab verir, üç dildə.",
         date: 'May 2026',
         bullets: [
           'FAISS vasitəsilə scraping, chunking və indeksləmə ilə iki xidmətli RAG pipeline qurdum (API gateway + QA xidməti)',
@@ -1101,7 +1101,7 @@ export const profiles: Record<string, I18nProfile> = {
       matchsentinel: {
         name: 'MatchSentinel: Tranzaksiya monitorinq platforması',
         impact:
-          'Event-driven skorinq, RabbitMQ ilə asinxron emal və idempotent məlumat emalı ilə end-to-end tranzaksiya monitorinqi pipeline-ı.',
+          'RabbitMQ-nun iki dəfə çatdırdığı tranzaksiya reportinqdə bir dəfə sayılır: event-driven skorinq və bildirişlər, təhlükəsiz təkrar emal.',
         date: 'Yan 2026',
         bullets: [
           'Skorinq, bildiriş və reportinq üçün event‑driven arxitektura qurdum',

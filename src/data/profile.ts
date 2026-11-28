@@ -179,7 +179,7 @@ export const profile: Profile = {
       name: 'patent',
       tech: ['Rust', 'Tokio', 'Ollama', 'ratatui', 'fastembed'],
       impact:
-        'CLI that takes a plain-English dev-tool idea, searches open-source registries for existing implementations, ranks matches with local embeddings, and writes a scoped verdict via LLM.',
+        'Before you build a dev tool, find out whether someone already shipped it. Describe the idea in plain English; it searches 19 sources and reports only what it found, never that nothing exists.',
       date: 'Jun 2026',
       bullets: [
         'Rust CLI that checks if a dev tool exists: 19 concurrent adapters, 500+ GitHub stars, official ratatui showcase',
@@ -212,7 +212,7 @@ export const profile: Profile = {
       name: 'QuorumRAG.rs: Consensus-Based RAG',
       tech: ['Rust', 'Ollama', 'Tokio'],
       impact:
-        'Multi-retriever RAG with quorum filtering requiring cross-retriever consensus before surfacing evidence. Recalls 19 of 20 answers vs 14 for the baseline.',
+        'Evidence reaches the answer only when at least two independent retrievers agree on it. Recalls 19 of 20 answers against 14 for the baseline.',
       date: 'May 2026',
       bullets: [
         'Built a multi-retriever ensemble with rank fusion and quorum filtering: 19/20 recall vs 14/20 baseline',
@@ -269,7 +269,7 @@ export const profile: Profile = {
       name: 'almostAykhan: ABB Bank RAG Chatbot',
       tech: ['Python', 'FastAPI', 'OpenAI', 'FAISS', 'Docker'],
       impact:
-        "RAG chatbot answering questions exclusively from ABB Bank's public content with multilingual support and strict context-only guardrails.",
+        "A chatbot that says 'Bunu bilmirəm' (I don't know) rather than guess: it answers only from ABB Bank's public content, in three languages.",
       date: 'May 2026',
       bullets: [
         'Built a two-service RAG pipeline (gateway + QA) that scrapes, chunks, and indexes bank pages via FAISS',
@@ -286,7 +286,7 @@ export const profile: Profile = {
       name: 'MatchSentinel: Transaction Monitoring Platform',
       tech: ['Java', 'Spring Boot', 'RabbitMQ', 'PostgreSQL', 'Docker'],
       impact:
-        'End-to-end transaction monitoring pipeline with event-driven scoring, async processing via RabbitMQ, and idempotent data handling.',
+        'A transaction RabbitMQ delivers twice is still counted once in reporting: event-driven scoring and notifications, safe to reprocess.',
       date: 'Jan 2026',
       bullets: [
         'Designed event-driven architecture for scoring, notifications, and reporting',
