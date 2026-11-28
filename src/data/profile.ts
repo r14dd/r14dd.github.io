@@ -175,59 +175,6 @@ export const profile: Profile = {
 
   projects: [
     {
-      id: 'aicell',
-      name: 'aicell+: Self-Service App for a Mobile Operator',
-      tech: ['Django', 'Celery', 'Gemini', 'Milvus', 'React Native'],
-      impact:
-        'Self-service app for a mobile operator that shows each subscriber, in manats, where they overpay and fixes it in one tap through Laya, a voice assistant in Azerbaijani and English. The Expo mobile client lives in a separate repo.',
-      date: 'Oct 2026',
-      bullets: [
-        'Built Laya, an LLM voice assistant that throws away any answer carrying a number the backend did not supply',
-        'Added usage insights: eight detectors read per-day and per-app usage, catch repeat pack buys, overage, unused data and short balances before renewal, and price the fix from the live catalogue as a card with a one-tap action',
-        'Built the Django REST backend: billing, tariffs, packs, SIM and credit products behind 86 documented endpoints, with one row-locked, idempotent code path for every balance change',
-        "Built Laya's plan, narrate and done endpoints: the LLM picks the intent and words the sentence, the backend supplies every number",
-        'Added a Gemini support assistant with a Milvus knowledge base and per-subscriber memory, streaming replies over SSE and answering voice notes with speech',
-        'Built the Expo / React Native client with on-device speech-to-text and TTS, running every voice task through the same code path as a manual tap',
-      ],
-      links: {
-        github: 'https://github.com/r14dd/aicell-api',
-        mobile: 'https://github.com/r14dd/aicell-mobile',
-      },
-    },
-    {
-      id: 'tappad',
-      name: 'TapPad: Tap-to-Pay for Desktop Games',
-      tech: ['Rust', 'Tauri', 'ESP32', 'Xsolla', 'WebSocket'],
-      impact:
-        'Tap a card on a USB NFC pad, pay inside the game window, get the item: tap-to-pay for desktop games built on Xsolla. Built at the Xsolla Baku GameTech Hackathon with a 5-person team.',
-      date: 'Sep 2026',
-      bullets: [
-        'Built the Rust (axum) server: per-card spending limits, order creation against the Xsolla Pay Station sandbox, API key kept server-side behind a PaymentProvider trait with Xsolla and Mock implementations',
-        'Integrated Xsolla checkout as an iframe inside a Tauri 2 desktop game client, polling order status to completion',
-        'Wired ESP32 + RC522 NFC firmware through a Rust serial-to-WebSocket bridge into a shared tappad-protocol crate with Rust and JS client SDKs',
-        '114 Rust tests, clippy pedantic, no unwrap/expect/panic outside tests, CI running fmt, clippy, and cargo audit',
-      ],
-      links: {
-        github: 'https://github.com/xsolla-baku-gametech-hackathon/team-InlandEmpire',
-      },
-    },
-    {
-      id: 'fplbot',
-      name: 'fplbot: Fantasy Premier League Squad Optimizer',
-      tech: ['Python', 'Fantasy Premier League', 'Markdown'],
-      impact:
-        'Fantasy Premier League assistant for the terminal: pulls live data from the public FPL API, projects points for every player, and picks the best legal squad, captain and transfers over a 5-gameweek horizon. Python stdlib only, no dependencies, no credentials.',
-      date: 'Sep 2026',
-      bullets: [
-        'Projects points per player per gameweek as shrunk points-per-90 × expected minutes × fixture multiplier × availability, summed over the horizon: a transparent heuristic, not ML',
-        'Builds the squad greedily, then improves it by local search with paired swaps, since the budget couples every position; enforces squad quotas, three per club and every legal formation',
-        'Writes a weekly Markdown report (XI, captain, bench order, ranked transfers) with --lock, --exclude and --budget overrides and a disk cache that keeps weekly runs off the API',
-      ],
-      links: {
-        github: 'https://github.com/r14dd/fplbot',
-      },
-    },
-    {
       id: 'patent',
       name: 'patent',
       tech: ['Rust', 'Tokio', 'Ollama', 'ratatui', 'fastembed'],
@@ -281,6 +228,43 @@ export const profile: Profile = {
       },
     },
     {
+      id: 'tappad',
+      name: 'TapPad: Tap-to-Pay for Desktop Games',
+      tech: ['Rust', 'Tauri', 'ESP32', 'Xsolla', 'WebSocket'],
+      impact:
+        'Tap a card on a USB NFC pad, pay inside the game window, get the item: tap-to-pay for desktop games built on Xsolla. Built at the Xsolla Baku GameTech Hackathon with a 5-person team.',
+      date: 'Sep 2026',
+      bullets: [
+        'Built the Rust (axum) server: per-card spending limits, order creation against the Xsolla Pay Station sandbox, API key kept server-side behind a PaymentProvider trait with Xsolla and Mock implementations',
+        'Integrated Xsolla checkout as an iframe inside a Tauri 2 desktop game client, polling order status to completion',
+        'Wired ESP32 + RC522 NFC firmware through a Rust serial-to-WebSocket bridge into a shared tappad-protocol crate with Rust and JS client SDKs',
+        '114 Rust tests, clippy pedantic, no unwrap/expect/panic outside tests, CI running fmt, clippy, and cargo audit',
+      ],
+      links: {
+        github: 'https://github.com/xsolla-baku-gametech-hackathon/team-InlandEmpire',
+      },
+    },
+    {
+      id: 'aicell',
+      name: 'aicell+: Self-Service App for a Mobile Operator',
+      tech: ['Django', 'Celery', 'Gemini', 'Milvus', 'React Native'],
+      impact:
+        'Self-service app for a mobile operator that shows each subscriber, in manats, where they overpay and fixes it in one tap through Laya, a voice assistant in Azerbaijani and English. The Expo mobile client lives in a separate repo.',
+      date: 'Oct 2026',
+      bullets: [
+        'Built Laya, an LLM voice assistant that throws away any answer carrying a number the backend did not supply',
+        'Added usage insights: eight detectors read per-day and per-app usage, catch repeat pack buys, overage, unused data and short balances before renewal, and price the fix from the live catalogue as a card with a one-tap action',
+        'Built the Django REST backend: billing, tariffs, packs, SIM and credit products behind 86 documented endpoints, with one row-locked, idempotent code path for every balance change',
+        "Built Laya's plan, narrate and done endpoints: the LLM picks the intent and words the sentence, the backend supplies every number",
+        'Added a Gemini support assistant with a Milvus knowledge base and per-subscriber memory, streaming replies over SSE and answering voice notes with speech',
+        'Built the Expo / React Native client with on-device speech-to-text and TTS, running every voice task through the same code path as a manual tap',
+      ],
+      links: {
+        github: 'https://github.com/r14dd/aicell-api',
+        mobile: 'https://github.com/r14dd/aicell-mobile',
+      },
+    },
+    {
       id: 'almostaykhan',
       name: 'almostAykhan: ABB Bank RAG Chatbot',
       tech: ['Python', 'FastAPI', 'OpenAI', 'FAISS', 'Docker'],
@@ -312,6 +296,22 @@ export const profile: Profile = {
       ],
       links: {
         github: 'https://github.com/r14dd/matchsentinel',
+      },
+    },
+    {
+      id: 'fplbot',
+      name: 'fplbot: Fantasy Premier League Squad Optimizer',
+      tech: ['Python', 'Fantasy Premier League', 'Markdown'],
+      impact:
+        'Fantasy Premier League assistant for the terminal: pulls live data from the public FPL API, projects points for every player, and picks the best legal squad, captain and transfers over a 5-gameweek horizon. Python stdlib only, no dependencies, no credentials.',
+      date: 'Sep 2026',
+      bullets: [
+        'Projects points per player per gameweek as shrunk points-per-90 × expected minutes × fixture multiplier × availability, summed over the horizon: a transparent heuristic, not ML',
+        'Builds the squad greedily, then improves it by local search with paired swaps, since the budget couples every position; enforces squad quotas, three per club and every legal formation',
+        'Writes a weekly Markdown report (XI, captain, bench order, ranked transfers) with --lock, --exclude and --budget overrides and a disk cache that keeps weekly runs off the API',
+      ],
+      links: {
+        github: 'https://github.com/r14dd/fplbot',
       },
     },
     {
