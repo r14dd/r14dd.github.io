@@ -194,7 +194,7 @@ export const profiles: Record<string, I18nProfile> = {
         education: 'Education',
         skills: 'Skills',
         recommendations: 'Recommendations',
-        posts: 'Writing',
+        posts: 'Essays',
         connect: 'Connect',
       },
       links: {
@@ -714,7 +714,7 @@ export const profiles: Record<string, I18nProfile> = {
         education: 'Образование',
         skills: 'Навыки',
         recommendations: 'Рекомендации',
-        posts: 'Статьи',
+        posts: 'Эссе',
         connect: 'Связь',
       },
       links: {
@@ -1234,7 +1234,7 @@ export const profiles: Record<string, I18nProfile> = {
         education: 'Təhsil',
         skills: 'Bacarıqlar',
         recommendations: 'Tövsiyələr',
-        posts: 'Yazılar',
+        posts: 'Esselər',
         connect: 'Əlaqə',
       },
       links: {
