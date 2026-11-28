@@ -619,13 +619,14 @@ html.light .proj-card-feature {
   }
 }
 
-/* LinkedIn posts: the project card, minus the head row. Text keeps its own
-   line breaks; scripts/sync-linkedin.mjs already cuts it to card length. */
+/* Essay cards: the project card, minus the head row, as one link. */
 .post-card {
   grid-row: auto;
   display: flex;
   flex-direction: column;
   gap: 0.6rem;
+  color: inherit;
+  text-decoration: none;
 }
 
 .post-text {
@@ -633,10 +634,47 @@ html.light .proj-card-feature {
   color: var(--text-soft);
   line-height: 1.55;
   margin: 0;
-  white-space: pre-line;
 }
 
-.post-link {
-  align-self: flex-start;
-  margin-top: auto;
+/* LinkedIn posts under the essays: a label and one clipped line per post. */
+.post-feed {
+  margin-top: 1.5rem;
+  padding: 0 0.8rem;
+  font-size: var(--text-sm);
+}
+
+.post-feed .mono {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.post-feed ul {
+  list-style: none;
+  padding: 0;
+  margin: 0.4rem 0 0;
+}
+
+.post-feed a {
+  display: block;
+  padding: 0.2rem 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-soft);
+  text-decoration: none;
+  /* The global link underline is sized to the box, and this box is the row. */
+  background-image: none;
+  transition: color 0.2s var(--ease-out);
+}
+
+.post-feed a:hover {
+  color: var(--accent);
+}
+
+/* Phones run the cards full-bleed (above), so their text sits on the section
+   edge; the list follows. */
+@media (max-width: 480px) {
+  .post-feed {
+    padding: 0;
+  }
 }

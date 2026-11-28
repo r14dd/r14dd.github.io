@@ -2,6 +2,7 @@
 import { getCollection } from 'astro:content';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import { profiles } from '../../data/profile-i18n';
+import linkedinPosts from '../../data/linkedin-posts.json';
 import '../../styles/toys.css';
 // Page-level: the Raft project modal mounts the live cluster here. Kept out
 // of BaseLayout so pages that can't host one don't inline the stylesheet.
@@ -14,7 +15,6 @@ import {
   buildEducation,
   buildSkills,
   buildRecommendations,
-  buildPosts,
   buildConnect,
 } from '../../lib/builders';
 
@@ -40,6 +40,12 @@ const clientProfile = { ...profile, resume: { phone, projects } };
 const essays = (await getCollection('writing', ({ data }) => !data.draft)).sort(
   (a, b) => a.data.order - b.data.order,
 );
+// One line per LinkedIn post. The sync strips hashtag-only lines and short
+// links, which can leave a post with no text at all: skip those.
+const linkedinLines = linkedinPosts
+  .map((p) => ({ url: p.url, line: p.text.split('\n')[0].trim() }))
+  .filter((p) => p.line)
+  .slice(0, 3);
 const LANG_ORDER = ['en', 'ru', 'az'];
 const LANG_LABELS: Record<string, string> = {
   en: 'English',
@@ -370,7 +376,40 @@ const structuredData = JSON.stringify({
     </section>
 
     <section id="posts" class="section-block" data-label={profile.labels.headings.posts}>
-      <Fragment set:html={buildPosts(profile)} />
+      <div class="sec-eyebrow" id="posts-eyebrow">{profile.labels.eyebrows.posts}</div>
+      <h2 class="sec-title" id="posts-title">{profile.labels.headings.posts}</h2>
+      <div class="proj-grid">
+        {
+          essays.map((e) => (
+            <a class="proj-card post-card" href={`/writing/${e.id}/`}>
+              <h3 class="proj-name">{e.data.title}</h3>
+              <p class="post-text">{e.data.summary}</p>
+            </a>
+          ))
+        }
+      </div>
+      {
+        /* The newest few LinkedIn posts (scripts/sync-linkedin.mjs), one line
+           each, in the language they were written in. */
+      }
+      {
+        linkedinLines.length > 0 && (
+          <div class="post-feed">
+            <span class="mono" id="posts-linkedin-label">
+              {profile.labels.fromLinkedIn}
+            </span>
+            <ul>
+              {linkedinLines.map((p) => (
+                <li>
+                  <a href={p.url} target="_blank" rel="noopener">
+                    {p.line}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )
+      }
     </section>
 
     <section id="connect" class="connect-footer">

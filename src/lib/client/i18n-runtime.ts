@@ -18,7 +18,6 @@ import {
   buildEducation,
   buildSkills,
   buildRecommendations,
-  buildPosts,
   buildConnect,
 } from '../builders';
 import * as timeAware from './time-aware';
@@ -268,7 +267,11 @@ export const initI18n = () => {
     if (eduSection) eduSection.innerHTML = buildEducation(data);
     if (skillsSection) skillsSection.innerHTML = buildSkills(data);
     if (recsSection) recsSection.innerHTML = buildRecommendations(data);
-    if (postsSection) postsSection.innerHTML = buildPosts(data);
+    // Essay cards are English only and rendered once at build; only the
+    // chrome around them changes with the language.
+    setText('posts-eyebrow', data.labels.eyebrows.posts);
+    setText('posts-title', data.labels.headings.posts);
+    setText('posts-linkedin-label', data.labels.fromLinkedIn);
     if (connectSection) connectSection.innerHTML = buildConnect(data);
 
     [

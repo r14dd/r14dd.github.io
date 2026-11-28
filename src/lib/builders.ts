@@ -16,7 +16,6 @@
 
 import type { I18nProfile } from '../data/profile-i18n';
 import type { Project } from '../data/profile';
-import linkedinPosts from '../data/linkedin-posts.json';
 
 const linkedinPath =
   '<path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433a2.062 2.062 0 01-2.063-2.065 2.064 2.064 0 112.063 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"/>';
@@ -560,31 +559,6 @@ export const buildRecommendations = (data: I18nProfile): string => {
               <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 3l4 5-4 5"/></svg>
             </button>
           </div>
-        </div>
-      `;
-};
-
-// Riad's own LinkedIn posts, synced into JSON by scripts/sync-linkedin.mjs.
-// Post text stays in the language it was written in; only the chrome around
-// it is translated. No dates, same as /writing. The sync never drops a post,
-// so only the newest few ship, keeping the homepage under its gzip budget.
-const POSTS_SHOWN = 6;
-export const buildPosts = (data: I18nProfile): string => {
-  return `
-        <div class="sec-eyebrow">${esc(data.labels.eyebrows.posts)}</div>
-        <h2 class="sec-title">${esc(data.labels.headings.posts)}</h2>
-        <div class="proj-grid">
-          ${linkedinPosts
-            .slice(0, POSTS_SHOWN)
-            .map(
-              (p) => `
-            <article class="proj-card post-card">
-              <p class="post-text">${esc(p.text)}</p>
-              ${p.tags.length > 0 ? `<div class="feat-pills">${p.tags.map((t) => `<span class="feat-pill">#${esc(t)}</span>`).join('')}</div>` : ''}
-              <a class="feat-gh post-link" href="${esc(p.url)}" target="_blank" rel="noopener"><svg class="gh-icon" viewBox="0 0 24 24" fill="currentColor">${linkedinPath}</svg>${esc(data.labels.readOnLinkedIn)}</a>
-            </article>`,
-            )
-            .join('')}
         </div>
       `;
 };

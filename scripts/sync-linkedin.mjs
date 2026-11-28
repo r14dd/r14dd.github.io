@@ -62,8 +62,8 @@ const postedAt = (url) => {
   return new Date(Number(BigInt(id) >> 22n)).toISOString();
 };
 
-// The card links to the full post, and the homepage has a
-// gzip budget in src/data/claims.ts, so only ship what fits on the card.
+// The homepage shows only the first line of each post and links to the
+// rest, so a short excerpt is all that needs storing.
 const MAX_CHARS = 260;
 const excerpt = (text) => {
   if (text.length <= MAX_CHARS) return text;

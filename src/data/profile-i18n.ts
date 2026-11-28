@@ -75,10 +75,10 @@ type Labels = {
   taRole: string;
   headTARole: string;
   simulate: string;
+  fromLinkedIn: string;
   projectDetails: string;
   // {n}
   mergedPrs: string;
-  readOnLinkedIn: string;
   simLegends: { raft: string; kademlia: string; redis: string };
   teachingRows: { tools: string; topics: string };
   skillCategories: Record<string, string>;
@@ -194,7 +194,7 @@ export const profiles: Record<string, I18nProfile> = {
         education: 'Education',
         skills: 'Skills',
         recommendations: 'Recommendations',
-        posts: 'Posts',
+        posts: 'Writing',
         connect: 'Connect',
       },
       links: {
@@ -213,7 +213,7 @@ export const profiles: Record<string, I18nProfile> = {
         education: 'Education',
         skills: 'Technical Skills',
         recommendations: 'Recommendations',
-        posts: 'Posts',
+        posts: 'Writing',
         connect: 'Connect',
       },
       eyebrows: {
@@ -224,7 +224,7 @@ export const profiles: Record<string, I18nProfile> = {
         teaching: 'Teaching experience',
         education: 'Academic background',
         recommendations: 'What colleagues say',
-        posts: 'From LinkedIn',
+        posts: 'Essays',
       },
       heroEyebrow: 'AI & Software Engineer · Baku, Azerbaijan',
       meta: {
@@ -243,9 +243,9 @@ export const profiles: Record<string, I18nProfile> = {
       taRole: 'Teaching Assistant',
       headTARole: 'Head Teaching Assistant',
       simulate: 'Simulate',
+      fromLinkedIn: 'From LinkedIn',
       projectDetails: 'Details',
       mergedPrs: '{n} merged PRs',
-      readOnLinkedIn: 'Read on LinkedIn',
       simLegends: {
         raft: 'Leader replicates log entries via AppendEntries RPC',
         kademlia: 'Iterative FIND_NODE lookup converges via XOR distance',
@@ -714,7 +714,7 @@ export const profiles: Record<string, I18nProfile> = {
         education: 'Образование',
         skills: 'Навыки',
         recommendations: 'Рекомендации',
-        posts: 'Посты',
+        posts: 'Статьи',
         connect: 'Связь',
       },
       links: {
@@ -733,7 +733,7 @@ export const profiles: Record<string, I18nProfile> = {
         education: 'Образование',
         skills: 'Технические навыки',
         recommendations: 'Рекомендации',
-        posts: 'Посты',
+        posts: 'Статьи',
         connect: 'Связь',
       },
       eyebrows: {
@@ -744,7 +744,7 @@ export const profiles: Record<string, I18nProfile> = {
         teaching: 'Преподавание',
         education: 'Академическое образование',
         recommendations: 'Отзывы коллег',
-        posts: 'Из LinkedIn',
+        posts: 'Эссе',
       },
       heroEyebrow: 'Инженер ИИ и ПО · Баку, Азербайджан',
       meta: {
@@ -763,9 +763,9 @@ export const profiles: Record<string, I18nProfile> = {
       taRole: 'Ассистент преподавателя',
       headTARole: 'Старший ассистент преподавателя',
       simulate: 'Симуляция',
+      fromLinkedIn: 'Из LinkedIn',
       projectDetails: 'Подробнее',
       mergedPrs: '{n} принятых PR',
-      readOnLinkedIn: 'Читать в LinkedIn',
       simLegends: {
         raft: 'Лидер реплицирует записи лога через AppendEntries RPC',
         kademlia: 'Итеративный поиск FIND_NODE сходится по XOR-расстоянию',
@@ -1234,7 +1234,7 @@ export const profiles: Record<string, I18nProfile> = {
         education: 'Təhsil',
         skills: 'Bacarıqlar',
         recommendations: 'Tövsiyələr',
-        posts: 'Paylaşımlar',
+        posts: 'Yazılar',
         connect: 'Əlaqə',
       },
       links: {
@@ -1253,7 +1253,7 @@ export const profiles: Record<string, I18nProfile> = {
         education: 'Təhsil',
         skills: 'Texniki bacarıqlar',
         recommendations: 'Tövsiyələr',
-        posts: 'Paylaşımlar',
+        posts: 'Yazılar',
         connect: 'Əlaqə',
       },
       eyebrows: {
@@ -1264,7 +1264,7 @@ export const profiles: Record<string, I18nProfile> = {
         teaching: 'Tədris təcrübəsi',
         education: 'Akademik təhsil',
         recommendations: 'Həmkarların rəyləri',
-        posts: 'LinkedIn-dən',
+        posts: 'Esselər',
       },
       heroEyebrow: 'AI və Proqram Mühəndisi · Bakı, Azərbaycan',
       meta: {
@@ -1283,9 +1283,9 @@ export const profiles: Record<string, I18nProfile> = {
       taRole: 'Tədris assistenti',
       headTARole: 'Baş tədris assistenti',
       simulate: 'Simulyasiya',
+      fromLinkedIn: 'LinkedIn-dən',
       projectDetails: 'Ətraflı',
       mergedPrs: '{n} qəbul edilmiş PR',
-      readOnLinkedIn: 'LinkedIn-də oxuyun',
       simLegends: {
         raft: 'Lider log qeydlərini AppendEntries RPC ilə replikasiya edir',
         kademlia: 'İterativ FIND_NODE axtarışı XOR məsafəsi ilə hədəfə yaxınlaşır',
