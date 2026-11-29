@@ -16,6 +16,7 @@ import {
   buildOpenSource,
   buildTeaching,
   buildEducation,
+  buildReading,
   buildSkills,
   buildRecommendations,
   buildConnect,
@@ -255,6 +256,7 @@ export const initI18n = () => {
     const skillsSection = document.getElementById('skills');
     const recsSection = document.getElementById('recommendations');
     const postsSection = document.getElementById('posts');
+    const readSection = document.getElementById('reading');
     const connectSection = document.getElementById('connect');
 
     if (expSection) expSection.innerHTML = buildExperience(data);
@@ -272,6 +274,12 @@ export const initI18n = () => {
     setText('posts-eyebrow', data.labels.eyebrows.posts);
     setText('posts-title', data.labels.headings.posts);
     setText('posts-linkedin-label', data.labels.fromLinkedIn);
+    // A locale JSON cached from before this section shipped has no `reading`;
+    // the shelf then keeps the language it was served in.
+    if (readSection && data.reading) {
+      readSection.innerHTML = buildReading(data);
+      readSection.setAttribute('data-label', data.labels.headings.reading);
+    }
     if (connectSection) connectSection.innerHTML = buildConnect(data);
 
     [
@@ -283,6 +291,7 @@ export const initI18n = () => {
       skillsSection,
       recsSection,
       postsSection,
+      readSection,
       connectSection,
     ].forEach((sec) => {
       if (!sec || morph) return;

@@ -31,6 +31,24 @@ const translateProjects = (tr: Record<string, ProjectTr>) =>
     return { ...p, ...rest, ...(badges && { badges }) };
   });
 
+// Same merge by stable id for the reading shelves: a language supplies the
+// writer's name and one title per book; ids, years and the favorite flag are
+// typed once, in profile.ts.
+const translateReading = (tr: Record<string, { writer: string; titles: Record<string, string> }>) =>
+  profile.reading.map((s) => {
+    const t = tr[s.id];
+    if (!t) throw new Error(`profile-i18n: missing shelf translation for "${s.id}"`);
+    return {
+      ...s,
+      writer: t.writer,
+      books: s.books.map((b) => {
+        const title = t.titles[b.id];
+        if (!title) throw new Error(`profile-i18n: shelf "${s.id}" has no title for "${b.id}"`);
+        return { ...b, title };
+      }),
+    };
+  });
+
 type Labels = {
   nav: {
     experience: string;
@@ -60,6 +78,7 @@ type Labels = {
     skills: string;
     recommendations: string;
     posts: string;
+    reading: string;
     connect: string;
   };
   eyebrows: {
@@ -71,6 +90,7 @@ type Labels = {
     education: string;
     recommendations: string;
     posts: string;
+    reading: string;
   };
   heroEyebrow: string;
   // Document title suffix and meta description per locale. /ru/ and /az/ are
@@ -85,6 +105,7 @@ type Labels = {
   simulate: string;
   fromLinkedIn: string;
   projectDetails: string;
+  favoriteBook: string;
   // {n}
   mergedPrs: string;
   simLegends: { raft: string; kademlia: string; redis: string };
@@ -222,6 +243,7 @@ export const profiles: Record<string, I18nProfile> = {
         skills: 'Technical Skills',
         recommendations: 'Recommendations',
         posts: 'Writing',
+        reading: 'Reading',
         connect: 'Connect',
       },
       eyebrows: {
@@ -233,6 +255,7 @@ export const profiles: Record<string, I18nProfile> = {
         education: 'BS, Computer Science',
         recommendations: 'What colleagues say',
         posts: 'Essays',
+        reading: 'By writer',
       },
       heroEyebrow: 'AI & Software Engineer · Baku, Azerbaijan',
       meta: {
@@ -253,6 +276,7 @@ export const profiles: Record<string, I18nProfile> = {
       simulate: 'Simulate',
       fromLinkedIn: 'From LinkedIn',
       projectDetails: 'Details',
+      favoriteBook: 'Favorite',
       mergedPrs: '{n} merged PRs',
       simLegends: {
         raft: 'Leader replicates log entries via AppendEntries RPC',
@@ -662,6 +686,23 @@ export const profiles: Record<string, I18nProfile> = {
         skills: profile.teaching[5].skills,
       },
     ],
+    reading: translateReading({
+      remarque: {
+        writer: 'Эрих Мария Ремарк',
+        titles: {
+          quiet: 'На Западном фронте без перемен',
+          comrades: 'Три товарища',
+          arch: 'Триумфальная арка',
+          spark: 'Искра жизни',
+          time: 'Время жить и время умирать',
+          obelisk: 'Чёрный обелиск',
+          heaven: 'Жизнь взаймы',
+          lisbon: 'Ночь в Лиссабоне',
+          shadows: 'Тени в раю',
+          promised: 'Земля обетованная',
+        },
+      },
+    }),
     testimonials: [
       {
         name: 'Oliver Kennedy',
@@ -742,6 +783,7 @@ export const profiles: Record<string, I18nProfile> = {
         skills: 'Технические навыки',
         recommendations: 'Рекомендации',
         posts: 'Статьи',
+        reading: 'Чтение',
         connect: 'Связь',
       },
       eyebrows: {
@@ -753,6 +795,7 @@ export const profiles: Record<string, I18nProfile> = {
         education: 'Бакалавр компьютерных наук',
         recommendations: 'Отзывы коллег',
         posts: 'Эссе',
+        reading: 'По авторам',
       },
       heroEyebrow: 'Инженер ИИ и ПО · Баку, Азербайджан',
       meta: {
@@ -773,6 +816,7 @@ export const profiles: Record<string, I18nProfile> = {
       simulate: 'Симуляция',
       fromLinkedIn: 'Из LinkedIn',
       projectDetails: 'Подробнее',
+      favoriteBook: 'Любимая',
       mergedPrs: '{n} принятых PR',
       simLegends: {
         raft: 'Лидер реплицирует записи лога через AppendEntries RPC',
@@ -1262,6 +1306,7 @@ export const profiles: Record<string, I18nProfile> = {
         skills: 'Texniki bacarıqlar',
         recommendations: 'Tövsiyələr',
         posts: 'Yazılar',
+        reading: 'Mütaliə',
         connect: 'Əlaqə',
       },
       eyebrows: {
@@ -1273,6 +1318,7 @@ export const profiles: Record<string, I18nProfile> = {
         education: 'Kompüter elmləri, bakalavr',
         recommendations: 'Həmkarların rəyləri',
         posts: 'Esselər',
+        reading: 'Müəlliflər üzrə',
       },
       heroEyebrow: 'AI və Proqram Mühəndisi · Bakı, Azərbaycan',
       meta: {
@@ -1293,6 +1339,7 @@ export const profiles: Record<string, I18nProfile> = {
       simulate: 'Simulyasiya',
       fromLinkedIn: 'LinkedIn-dən',
       projectDetails: 'Ətraflı',
+      favoriteBook: 'Sevimli',
       mergedPrs: '{n} qəbul edilmiş PR',
       simLegends: {
         raft: 'Lider log qeydlərini AppendEntries RPC ilə replikasiya edir',

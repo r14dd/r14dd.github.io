@@ -496,6 +496,34 @@ export const buildEducation = (data: I18nProfile): string => {
       `;
 };
 
+// Each book's picture is the painting from its publisher's cover, cropped clear
+// of the lettering: /covers/<book id>.jpg. The title sits under it as text, so
+// the image carries no alt.
+export const buildReading = (data: I18nProfile): string => {
+  return `
+        <div class="sec-eyebrow">${esc(data.labels.eyebrows.reading)}</div>
+        <h2 class="sec-title">${esc(data.labels.headings.reading)}</h2>
+        ${data.reading
+          .map(
+            (s) => `
+        <h3 class="shelf-writer">${esc(s.writer)}</h3>
+        <div class="shelf">
+          ${s.books
+            .map(
+              (b) => `
+          <div class="book${b.favorite ? ' book-fav' : ''}">
+            <img class="book-cover" src="/covers/${esc(b.id)}.jpg" alt="" width="400" height="300" loading="lazy"/>
+            <div class="book-title">${esc(b.title)}</div>
+            <div class="book-year">${b.year}${b.favorite ? ` · ${esc(data.labels.favoriteBook)}` : ''}</div>
+          </div>`,
+            )
+            .join('')}
+        </div>`,
+          )
+          .join('')}
+      `;
+};
+
 export const buildSkills = (data: I18nProfile): string => {
   return `
         <div class="sec-eyebrow">${esc(data.labels.eyebrows.skills)}</div>

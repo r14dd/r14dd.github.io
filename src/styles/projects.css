@@ -678,3 +678,64 @@ html.light .proj-card-feature {
     padding: 0;
   }
 }
+
+/* Reading: one shelf of book covers per writer. */
+.shelf-writer {
+  font-size: 0.98rem;
+  font-weight: 600;
+  color: var(--text);
+  margin: 0 0 0.9rem;
+  padding: 0 0.8rem;
+}
+
+.shelf {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 1.5rem 1rem;
+  padding: 0 0.8rem;
+}
+
+.book-cover {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid rgba(var(--accent-rgb), 0.16);
+  border-radius: 3px;
+}
+
+.book-fav .book-cover {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.book-title {
+  margin-top: 0.55rem;
+  font-size: 0.8rem;
+  line-height: 1.3;
+  color: var(--text);
+}
+
+.book-year {
+  margin-top: 0.15rem;
+  font-size: 0.7rem;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.book-fav .book-year {
+  color: var(--accent);
+}
+
+@media (max-width: 640px) {
+  .shelf {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 480px) {
+  .shelf-writer,
+  .shelf {
+    padding: 0;
+  }
+}

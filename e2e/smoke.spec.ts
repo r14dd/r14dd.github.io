@@ -304,6 +304,25 @@ test.describe('prerendered locales (no JavaScript)', () => {
     }
   });
 
+  test('the reading shelf has ten titled books whose covers exist, in every locale', async ({
+    page,
+  }) => {
+    for (const path of ['/', '/ru/', '/az/']) {
+      await page.goto(path);
+      for (const t of await page.locator('#reading .book-title').allTextContents())
+        expect(t.trim(), path).not.toBe('');
+      const srcs = await page
+        .locator('#reading .book-cover')
+        .evaluateAll((imgs) => imgs.map((i) => i.getAttribute('src')!));
+      expect(srcs, path).toHaveLength(10);
+      await expect(page.locator('#reading .book-title')).toHaveCount(10);
+      for (const src of srcs) {
+        const res = await page.request.get(src);
+        expect(res.headers()['content-type'], src).toBe('image/jpeg');
+      }
+    }
+  });
+
   test('every content section is actually visible without JavaScript', async ({ page }) => {
     // Playwright's toBeVisible() ignores opacity: this shipped as a blank
     // page below the hero while the no-JS tests stayed green. Assert the

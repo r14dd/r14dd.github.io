@@ -45,6 +45,14 @@ export type Testimonial = {
   linkedin?: string;
 };
 
+export type Shelf = {
+  /** Stable key used to attach RU/AZ translations, never rendered. */
+  id: string;
+  writer: string;
+  /** A book's `id` also names its cover, public/covers/<id>.jpg. */
+  books: { id: string; title: string; year: number; favorite?: boolean }[];
+};
+
 export type Profile = {
   hero: {
     name: string;
@@ -71,6 +79,8 @@ export type Profile = {
     groups: { label: string; tier?: string; items: string[] }[];
   }[];
   testimonials: Testimonial[];
+  /** Books read, one shelf per writer; a shelf lists its books oldest first. */
+  reading: Shelf[];
   /** Resume-only facts. Everything else in the PDF comes from the fields above. */
   resume: {
     phone: string;
@@ -627,6 +637,25 @@ export const profile: Profile = {
       quote:
         "I attest to Riad's work ethics, skill, performance, and communication. I do not hesitate to recommend Riad to any employer.",
       linkedin: 'https://www.linkedin.com/in/farshad-ghanei/',
+    },
+  ],
+
+  reading: [
+    {
+      id: 'remarque',
+      writer: 'Erich Maria Remarque',
+      books: [
+        { id: 'quiet', title: 'All Quiet on the Western Front', year: 1929 },
+        { id: 'comrades', title: 'Three Comrades', year: 1936 },
+        { id: 'arch', title: 'Arch of Triumph', year: 1945 },
+        { id: 'spark', title: 'Spark of Life', year: 1952 },
+        { id: 'time', title: 'A Time to Love and a Time to Die', year: 1954 },
+        { id: 'obelisk', title: 'The Black Obelisk', year: 1956 },
+        { id: 'heaven', title: 'Heaven Has No Favorites', year: 1961 },
+        { id: 'lisbon', title: 'The Night in Lisbon', year: 1962, favorite: true },
+        { id: 'shadows', title: 'Shadows in Paradise', year: 1971 },
+        { id: 'promised', title: 'The Promised Land', year: 1998 },
+      ],
     },
   ],
 };

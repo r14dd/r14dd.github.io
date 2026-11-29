@@ -49,7 +49,9 @@ export const initNav = () => {
 
     if (mobileLabel && current?.id) {
       const mobileActive = mobileMenuLinks.find((a) => a.getAttribute('href') === `#${current.id}`);
-      mobileLabel.textContent = mobileActive ? mobileActive.textContent : current.id;
+      mobileLabel.textContent = mobileActive
+        ? mobileActive.textContent
+        : current.dataset.label || current.id;
       mobileMenuLinks.forEach((a) => a.classList.toggle('active', a === mobileActive));
     }
   };

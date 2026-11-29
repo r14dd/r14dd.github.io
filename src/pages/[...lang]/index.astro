@@ -13,6 +13,7 @@ import {
   buildOpenSource,
   buildTeaching,
   buildEducation,
+  buildReading,
   buildSkills,
   buildRecommendations,
   buildConnect,
@@ -410,6 +411,10 @@ const structuredData = JSON.stringify({
           </div>
         )
       }
+    </section>
+
+    <section id="reading" class="section-block" data-label={profile.labels.headings.reading}>
+      <Fragment set:html={buildReading(profile)} />
     </section>
 
     <section id="connect" class="connect-footer">
