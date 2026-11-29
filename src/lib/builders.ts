@@ -498,7 +498,9 @@ export const buildEducation = (data: I18nProfile): string => {
 
 // Each book's picture is the painting from its publisher's cover, cropped clear
 // of the lettering: /covers/<book id>.jpg. The title sits under it as text, so
-// the image carries no alt.
+// the image carries no alt. A book is a <details>: click, tap or Enter opens its
+// one-line `about` with no script, and the shared name keeps one open at a time.
+// The favourite starts open, which is also the only hint that the rest open too.
 export const buildReading = (data: I18nProfile): string => {
   return `
         <div class="sec-eyebrow">${esc(data.labels.eyebrows.reading)}</div>
@@ -511,11 +513,14 @@ export const buildReading = (data: I18nProfile): string => {
           ${s.books
             .map(
               (b) => `
-          <div class="book${b.favorite ? ' book-fav' : ''}">
-            <img class="book-cover" src="/covers/${esc(b.id)}.jpg" alt="" width="400" height="300" loading="lazy"/>
-            <div class="book-title">${esc(b.title)}</div>
-            <div class="book-year">${b.year}${b.favorite ? ` · ${esc(data.labels.favoriteBook)}` : ''}</div>
-          </div>`,
+          <details class="book${b.favorite ? ' book-fav' : ''}" name="book"${b.favorite ? ' open' : ''}>
+            <summary>
+              <img class="book-cover" src="/covers/${esc(b.id)}.jpg" alt="" width="400" height="300" loading="lazy"/>
+              <span class="book-title">${esc(b.title)}</span>
+              <span class="book-year">${b.year}${b.favorite ? ` · ${esc(data.labels.favoriteBook)}` : ''}</span>
+            </summary>
+            ${b.about ? `<p class="book-about">${esc(b.about)}</p>` : ''}
+          </details>`,
             )
             .join('')}
         </div>`,

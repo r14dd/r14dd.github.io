@@ -96,6 +96,12 @@ export const initCmdPalette = () => {
       },
       {
         group: chrome.navigateGroup || 'Navigate',
+        label: state.currentProfile?.labels?.headings?.reading,
+        icon: 'nav',
+        action: () => scrollCmd('reading'),
+      },
+      {
+        group: chrome.navigateGroup || 'Navigate',
         label: nav.connect,
         icon: 'nav',
         action: () => scrollCmd('connect'),
@@ -279,7 +285,8 @@ export const initCmdPalette = () => {
 
   const renderCmd = (query, fromMarks = false) => {
     if (!cmdResultsEl) return;
-    const all = getCommands();
+    // A locale JSON cached from before a section shipped has no label for it.
+    const all = getCommands().filter((c) => c.label);
     const q = query.trim();
     let grouped = true;
     if (!fromMarks) schedulePageMarks(q);
@@ -486,6 +493,9 @@ export const initCmdPalette = () => {
     pageMarks.forEach((m, i) => m.classList.toggle('search-highlight-active', i === findIdx));
     const cur = pageMarks[findIdx];
     if (cur) {
+      // A match inside a closed <details> (a book's description) is invisible.
+      const closed = cur.closest('details:not([open])');
+      if (closed) closed.open = true;
       cur.scrollIntoView({ behavior: scrollBehavior, block: 'center' });
     }
     const el = document.getElementById('find-nav-count');

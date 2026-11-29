@@ -63,6 +63,17 @@ test.describe('reduced-motion path (deterministic)', () => {
       .toBeGreaterThan(0);
   });
 
+  test('find opens the closed book its match is in', async ({ page }) => {
+    const arch = page.locator('#reading details.book', { hasText: 'Arch of Triumph' });
+    await expect(arch).toHaveJSProperty('open', false);
+    await page.keyboard.press('ControlOrMeta+k');
+    await page.locator('#cmd-input').fill('surgeon');
+    await page.locator('.cmd-item', { hasText: /match(es)? on page/ }).click();
+    await expect(page.locator('#find-nav-count')).toHaveText('1 / 1');
+    await expect(arch).toHaveJSProperty('open', true);
+    await expect(page.locator('mark.search-highlight-active')).toBeVisible();
+  });
+
   test('palette find commits to find-nav bar', async ({ page }) => {
     await page.keyboard.press('ControlOrMeta+k');
     await page.locator('#cmd-input').fill('Rust');
@@ -320,6 +331,35 @@ test.describe('prerendered locales (no JavaScript)', () => {
         const res = await page.request.get(src);
         expect(res.headers()['content-type'], src).toBe('image/jpeg');
       }
+    }
+  });
+
+  test('a book opens its description by click or Enter, one at a time', async ({ page }) => {
+    for (const path of ['/', '/ru/']) {
+      await page.goto(path);
+      const open = page.locator('#reading details.book[open]');
+      const fav = page.locator('#reading details.book-fav');
+      const first = page.locator('#reading details.book').first();
+
+      await expect(page.locator('#reading .book-about')).toHaveCount(10);
+      for (const t of await page.locator('#reading .book-about').allTextContents())
+        expect(t.trim(), path).not.toBe('');
+
+      // The favourite starts open: the only hint that the others open too.
+      await expect(open).toHaveCount(1);
+      await expect(fav).toHaveJSProperty('open', true);
+      await expect(fav.locator('.book-about')).toBeVisible();
+
+      await first.locator('summary').click();
+      await expect(first).toHaveJSProperty('open', true);
+      await expect(first.locator('.book-about')).toBeVisible();
+      await expect(fav).toHaveJSProperty('open', false);
+      await expect(open).toHaveCount(1);
+
+      await first.locator('summary').press('Enter');
+      await expect(open).toHaveCount(0);
+      await fav.locator('summary').press('Enter');
+      await expect(fav).toHaveJSProperty('open', true);
     }
   });
 

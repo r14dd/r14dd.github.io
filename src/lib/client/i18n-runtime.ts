@@ -238,6 +238,7 @@ export const initI18n = () => {
       data.labels.nav.education,
       data.labels.nav.recommendations,
       data.labels.nav.posts,
+      data.labels.headings.reading,
       data.labels.nav.connect,
     ];
     navLinks.forEach((link, idx) => {

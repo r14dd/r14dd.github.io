@@ -32,9 +32,14 @@ const translateProjects = (tr: Record<string, ProjectTr>) =>
   });
 
 // Same merge by stable id for the reading shelves: a language supplies the
-// writer's name and one title per book; ids, years and the favorite flag are
+// writer's name, and one title and one `about` line per book; ids, years and the favorite flag are
 // typed once, in profile.ts.
-const translateReading = (tr: Record<string, { writer: string; titles: Record<string, string> }>) =>
+const translateReading = (
+  tr: Record<
+    string,
+    { writer: string; titles: Record<string, string>; about: Record<string, string> }
+  >,
+) =>
   profile.reading.map((s) => {
     const t = tr[s.id];
     if (!t) throw new Error(`profile-i18n: missing shelf translation for "${s.id}"`);
@@ -43,8 +48,10 @@ const translateReading = (tr: Record<string, { writer: string; titles: Record<st
       writer: t.writer,
       books: s.books.map((b) => {
         const title = t.titles[b.id];
+        const about = t.about[b.id];
         if (!title) throw new Error(`profile-i18n: shelf "${s.id}" has no title for "${b.id}"`);
-        return { ...b, title };
+        if (!about) throw new Error(`profile-i18n: shelf "${s.id}" has no about for "${b.id}"`);
+        return { ...b, title, about };
       }),
     };
   });
@@ -700,6 +707,21 @@ export const profiles: Record<string, I18nProfile> = {
           lisbon: 'Ночь в Лиссабоне',
           shadows: 'Тени в раю',
           promised: 'Земля обетованная',
+        },
+        about: {
+          quiet: 'Класс немецких школьников уходит в окопы Первой мировой.',
+          comrades:
+            'Трое ветеранов держат автомастерскую в Германии конца двадцатых; один из них влюбляется.',
+          arch: 'Немецкий хирург без документов тайно оперирует в Париже накануне войны.',
+          spark: 'Последние недели немецкого концлагеря глазами заключённых.',
+          time: 'Немецкий солдат приезжает в отпуск с русского фронта в разбомблённый город.',
+          obelisk: 'Молодой ветеран продаёт надгробия в Германии времён гиперинфляции 1923 года.',
+          heaven:
+            'Автогонщик и женщина, которая уходит из санатория, чтобы прожить оставшееся время.',
+          lisbon:
+            'Одна ночь 1942 года: незнакомец отдаёт два билета на пароход за то, чтобы его выслушали.',
+          shadows: 'Немецкие эмигранты в Нью-Йорке в последние годы войны.',
+          promised: 'Последний, неоконченный роман: беженец приезжает в Нью-Йорк в 1944 году.',
         },
       },
     }),

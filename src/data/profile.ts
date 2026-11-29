@@ -49,8 +49,8 @@ export type Shelf = {
   /** Stable key used to attach RU/AZ translations, never rendered. */
   id: string;
   writer: string;
-  /** A book's `id` also names its cover, public/covers/<id>.jpg. */
-  books: { id: string; title: string; year: number; favorite?: boolean }[];
+  /** A book's `id` also names its cover, public/covers/<id>.jpg; `about` is one line on what it is about. */
+  books: { id: string; title: string; year: number; about: string; favorite?: boolean }[];
 };
 
 export type Profile = {
@@ -645,16 +645,68 @@ export const profile: Profile = {
       id: 'remarque',
       writer: 'Erich Maria Remarque',
       books: [
-        { id: 'quiet', title: 'All Quiet on the Western Front', year: 1929 },
-        { id: 'comrades', title: 'Three Comrades', year: 1936 },
-        { id: 'arch', title: 'Arch of Triumph', year: 1945 },
-        { id: 'spark', title: 'Spark of Life', year: 1952 },
-        { id: 'time', title: 'A Time to Love and a Time to Die', year: 1954 },
-        { id: 'obelisk', title: 'The Black Obelisk', year: 1956 },
-        { id: 'heaven', title: 'Heaven Has No Favorites', year: 1961 },
-        { id: 'lisbon', title: 'The Night in Lisbon', year: 1962, favorite: true },
-        { id: 'shadows', title: 'Shadows in Paradise', year: 1971 },
-        { id: 'promised', title: 'The Promised Land', year: 1998 },
+        {
+          id: 'quiet',
+          title: 'All Quiet on the Western Front',
+          year: 1929,
+          about: 'A class of German schoolboys goes to the trenches of the First World War.',
+        },
+        {
+          id: 'comrades',
+          title: 'Three Comrades',
+          year: 1936,
+          about: 'Three veterans run a garage in late-1920s Germany; one of them falls in love.',
+        },
+        {
+          id: 'arch',
+          title: 'Arch of Triumph',
+          year: 1945,
+          about: 'A German surgeon without papers operates in secret in Paris on the eve of war.',
+        },
+        {
+          id: 'spark',
+          title: 'Spark of Life',
+          year: 1952,
+          about: 'The last weeks of a German concentration camp, seen by its prisoners.',
+        },
+        {
+          id: 'time',
+          title: 'A Time to Love and a Time to Die',
+          year: 1954,
+          about: 'A German soldier comes home on leave from the Russian front to a bombed city.',
+        },
+        {
+          id: 'obelisk',
+          title: 'The Black Obelisk',
+          year: 1956,
+          about: 'A young veteran sells tombstones through the German hyperinflation of 1923.',
+        },
+        {
+          id: 'heaven',
+          title: 'Heaven Has No Favorites',
+          year: 1961,
+          about: 'A racing driver and a woman who leaves a sanatorium to live the time she has.',
+        },
+        {
+          id: 'lisbon',
+          title: 'The Night in Lisbon',
+          year: 1962,
+          about:
+            'One night in 1942, a stranger trades two ship tickets for a listener to his story.',
+          favorite: true,
+        },
+        {
+          id: 'shadows',
+          title: 'Shadows in Paradise',
+          year: 1971,
+          about: 'German exiles in New York during the last years of the war.',
+        },
+        {
+          id: 'promised',
+          title: 'The Promised Land',
+          year: 1998,
+          about: 'His last novel, left unfinished: a refugee arrives in New York in 1944.',
+        },
       ],
     },
   ],
