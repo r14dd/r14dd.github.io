@@ -7,7 +7,8 @@ on:
     branches: [main]
   # sync-linkedin.yml starts this after committing new posts; its push can't.
   workflow_dispatch:
-  # Refreshes the merged-PR counts, which are read from GitHub at build time.
+  # Refreshes the merged-PR counts and the star and download badges, which are
+  # read from GitHub and crates.io at build time.
   schedule:
     - cron: '0 6 * * *'
 

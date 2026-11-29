@@ -2,10 +2,15 @@
 // Project modal: card click delegation (survives language re-renders),
 // view-transition morph between card and modal, SMIL stripping under
 // reduced motion, and the sim quick-look hand-off.
-import { buildProjectSim, getLogoUrl as getLogoUrlJS, esc as escData } from '../builders';
+import {
+  buildProjectSim,
+  getLogoUrl as getLogoUrlJS,
+  esc as escData,
+  badgeCount,
+} from '../builders';
 import * as sfx from './sfx';
 import * as focusTrap from './focus-trap';
-import { fetchBadges } from './badges';
+import { animateBadges } from './badges';
 import { state } from './state';
 import { openSimOverlay } from './sim-overlay';
 
@@ -68,7 +73,7 @@ export const initProjectModal = () => {
     const badgesHtml = (p.badges || [])
       .map(
         (b) =>
-          `<span class="badge-stat proj-badge-live" data-badge-api="${b.api || ''}"><a class="badge-link" href="${b.link || '#'}" target="_blank" rel="noopener"><span class="badge-count">–</span> ${b.pillLabel}</a> ${b.platform}</span>`,
+          `<span class="badge-stat"><a class="badge-link" href="${b.link || '#'}" target="_blank" rel="noopener">${badgeCount(b.count)} ${b.pillLabel}</a> ${b.platform}</span>`,
       )
       .join(' · ');
     const badgeStats = badgesHtml ? `<p class="proj-stats">${badgesHtml}</p>` : '';
@@ -94,7 +99,7 @@ export const initProjectModal = () => {
       sv.classList.add('active');
       if (reduceMotion()) sv.querySelectorAll('animate').forEach((a) => a.remove());
     }
-    fetchBadges(projModalCard);
+    animateBadges(projModalCard);
   };
 
   const showProjModal = () => {

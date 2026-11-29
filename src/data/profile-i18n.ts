@@ -6,7 +6,7 @@ type ProjectTr = {
   impact?: string;
   date?: string;
   bullets: string[];
-  badges?: Project['badges'];
+  badges?: Omit<NonNullable<Project['badges']>[number], 'count'>[];
 };
 
 // The hero stat sums the per-repo counts, so the number is typed once per repo.
@@ -20,7 +20,15 @@ const translateProjects = (tr: Record<string, ProjectTr>) =>
   profile.projects.map((p) => {
     const t = tr[p.id];
     if (!t) throw new Error(`profile-i18n: missing project translation for "${p.id}"`);
-    return { ...p, ...t };
+    // A translated badge carries words only; its number comes from the EN
+    // badge with the same `api`, so each count is typed once.
+    const { badges: words, ...rest } = t;
+    const badges = words?.map((b) => {
+      const base = p.badges?.find((x) => x.api === b.api);
+      if (!base) throw new Error(`profile-i18n: "${p.id}" badge ${b.api} has no EN badge`);
+      return { ...b, count: base.count };
+    });
+    return { ...p, ...rest, ...(badges && { badges }) };
   });
 
 type Labels = {

@@ -280,12 +280,11 @@ const deadSpots = (page: Page) =>
 
 const deadSpot = async (page: Page) => (await deadSpots(page))[0] ?? null;
 
-// The page keeps moving after first paint: the Spotify line, the visitor
-// number and the GitHub/crates badge counts all arrive over the network, and
-// the badges land inside project cards, which are full of links. Sample the
-// grid before they arrive and a point that was empty is a link by the time it
-// is clicked: the egg ignores links, so the hit silently never happens. Pin
-// the responses so the layout stops moving under the sampler.
+// The page keeps moving after first paint: the Spotify line and the visitor
+// number arrive over the network. Sample the grid before they arrive and a
+// point that was empty is a link by the time it is clicked: the egg ignores
+// links, so the hit silently never happens. Pin the responses so the layout
+// stops moving under the sampler.
 const pinLiveContent = async (page: Page) => {
   const json = (body: unknown) => ({
     contentType: 'application/json',
@@ -295,10 +294,6 @@ const pinLiveContent = async (page: Page) => {
     r.fulfill(json({ playing: false })),
   );
   await page.route('**/toy-api.riad-mrv.workers.dev/**', (r) => r.fulfill(json({ number: 1234 })));
-  await page.route('**/api.github.com/repos/**', (r) => r.fulfill(json({ stargazers_count: 12 })));
-  await page.route('**/crates.io/api/v1/crates/**', (r) =>
-    r.fulfill(json({ crate: { downloads: 3400 } })),
-  );
 };
 
 // Sampling a point and clicking it are two different moments. Check the point

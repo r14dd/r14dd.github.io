@@ -90,6 +90,19 @@ for (const { path, main, homepage } of routes) {
   });
 }
 
+// Star and download counts are written into the page at build time. Fetched
+// from the browser they hit GitHub's 60/hour anonymous limit and logged a 403.
+test('the homepage asks neither GitHub nor crates.io for badge counts', async ({ page }) => {
+  const calls: string[] = [];
+  page.on('request', (r) => {
+    if (/api\.github\.com|crates\.io\/api/.test(r.url())) calls.push(r.url());
+  });
+  await page.goto('/');
+  await ready(page);
+  await settle(page);
+  expect(calls).toEqual([]);
+});
+
 // 404.astro has no <main>: it's a standalone page, not the shared layout.
 test('/404.html is a real, directly-servable page', async ({ page }) => {
   const response = await page.goto('/404.html');

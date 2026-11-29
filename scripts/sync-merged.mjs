@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// Rewrites each openSource `merged:` count in src/data/profile.ts from GitHub.
-// Run in CI before the build; the result is deployed, not committed. A failed
-// lookup leaves the hand-set number alone, so the build never breaks on it.
+// Rewrites each openSource `merged:` count and each project badge `count:` in
+// src/data/profile.ts from GitHub and crates.io. Run in CI before the build;
+// the result is deployed, not committed. A failed lookup leaves the hand-set
+// number alone, so the build never breaks on it.
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -23,6 +24,23 @@ for (const [whole, repo, old] of [...src.matchAll(entry)]) {
     console.log(`${repo}: ${old} -> ${n}`);
   } catch (e) {
     console.warn(`${repo}: kept ${old} (${e.message})`);
+  }
+}
+
+// Badge counts: stars for a GitHub `api:` url, downloads for a crates.io one.
+const badge = /api: '([^']+)',\n\s+count: (\d+),/g;
+for (const [whole, api, old] of [...src.matchAll(badge)]) {
+  try {
+    const github = new URL(api).hostname === 'api.github.com';
+    const res = await fetch(api, { headers: github ? headers : { 'User-Agent': 'site-build' } });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const n = github ? data.stargazers_count : data.crate?.downloads;
+    if (!Number.isInteger(n)) throw new Error('no count in the response');
+    src = src.replace(whole, whole.replace(`count: ${old},`, `count: ${n},`));
+    console.log(`${api}: ${old} -> ${n}`);
+  } catch (e) {
+    console.warn(`${api}: kept ${old} (${e.message})`);
   }
 }
 writeFileSync(file, src);

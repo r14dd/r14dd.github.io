@@ -23,7 +23,7 @@ import {
 import * as timeAware from './time-aware';
 import { renderSpotify } from './spotify';
 import { initCarousel } from './carousel';
-import { fetchBadges } from './badges';
+import { animateBadges } from './badges';
 import { state } from './state';
 import { weightReveal, heroWordsStill } from './hero-reveal';
 import { typeH2, morphScript } from './reveal-fx';
@@ -260,7 +260,7 @@ export const initI18n = () => {
     if (expSection) expSection.innerHTML = buildExperience(data);
     if (projSection) {
       projSection.innerHTML = buildProjects(data);
-      fetchBadges(projSection);
+      animateBadges(projSection);
     }
     if (ossSection) ossSection.innerHTML = buildOpenSource(data);
     if (teachSection) teachSection.innerHTML = buildTeaching(data);

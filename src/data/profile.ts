@@ -14,7 +14,8 @@ export type Project = {
     crates?: string;
     docs?: string;
   };
-  badges?: { api: string; pillLabel: string; platform: string; link?: string }[];
+  /** `count` is typed here once, on the line after `api`: CI finds it there and refreshes it before each build. */
+  badges?: { api: string; count: number; pillLabel: string; platform: string; link?: string }[];
 };
 
 export type OpenSource = {
@@ -195,12 +196,14 @@ export const profile: Profile = {
       badges: [
         {
           api: 'https://api.github.com/repos/r14dd/patent',
+          count: 570,
           pillLabel: 'stars',
           platform: 'on GitHub',
           link: 'https://github.com/r14dd/patent',
         },
         {
           api: 'https://crates.io/api/v1/crates/patent',
+          count: 1099,
           pillLabel: 'downloads',
           platform: 'on crates.io',
           link: 'https://crates.io/crates/patent',

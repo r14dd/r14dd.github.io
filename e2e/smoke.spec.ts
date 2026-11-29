@@ -295,6 +295,15 @@ test.describe('prerendered locales (no JavaScript)', () => {
     await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
   });
 
+  test('badge counts are numbers in the raw HTML, in every locale', async ({ page }) => {
+    for (const path of ['/', '/ru/', '/az/']) {
+      await page.goto(path);
+      const counts = page.locator('#projects .badge-count');
+      await expect(counts).toHaveCount(2);
+      for (const text of await counts.allTextContents()) expect(text, path).toMatch(/^\d/);
+    }
+  });
+
   test('every content section is actually visible without JavaScript', async ({ page }) => {
     // Playwright's toBeVisible() ignores opacity: this shipped as a blank
     // page below the hero while the no-JS tests stayed green. Assert the

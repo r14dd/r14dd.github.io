@@ -105,6 +105,18 @@ export const skillLogoMap: Record<string, string> = {
   Jest: '/logos/si-jest.svg',
 };
 
+// Badge counts: 1099 reads "1.1k". `scale` lets the count-up keep the final
+// number's unit from its first frame.
+export const formatCount = (n: number, scale = n): string =>
+  scale >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : String(n);
+
+// A language file cached from before counts were built in has none: show a
+// dash for it, never "undefined".
+export const badgeCount = (n?: number): string =>
+  n == null
+    ? '<span class="badge-count">–</span>'
+    : `<span class="badge-count" data-badge-raw="${n}">${formatCount(n)}</span>`;
+
 // All profile data is interpolated into HTML strings, so escape it uniformly.
 // Safe for both element content and double-quoted attribute values.
 export const esc = (s: string): string =>
@@ -329,7 +341,7 @@ export const buildProjects = (data: I18nProfile): string => {
     const badges = (p.badges || [])
       .map(
         (b) =>
-          `<span class="badge-stat proj-badge-live" data-badge-api="${esc(b.api || '')}"><a class="badge-link" href="${esc(b.link || '#')}" target="_blank" rel="noopener"><span class="badge-count">–</span> ${esc(b.pillLabel)}</a> ${esc(b.platform)}</span>`,
+          `<span class="badge-stat"><a class="badge-link" href="${esc(b.link || '#')}" target="_blank" rel="noopener">${badgeCount(b.count)} ${esc(b.pillLabel)}</a> ${esc(b.platform)}</span>`,
       )
       .join(' · ');
     const badgeStats = badges ? `<p class="proj-stats">${badges}</p>` : '';
