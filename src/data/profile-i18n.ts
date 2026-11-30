@@ -1275,6 +1275,60 @@ export const profiles: Record<string, I18nProfile> = {
         skills: profile.teaching[5].skills,
       },
     ],
+    reading: translateReading({
+      remarque: {
+        writer: 'Erix Maria Remark',
+        titles: {
+          quiet: 'Qərb cəbhəsində yenilik yoxdur',
+          comrades: 'Üç yoldaş',
+          arch: 'Zəfər tağı',
+          spark: 'Həyat qığılcımı',
+          time: 'Yaşamaq və ölmək zamanı',
+          obelisk: 'Qara obelisk',
+          heaven: 'Borc həyat',
+          lisbon: 'Lissabon gecəsi',
+          shadows: 'Cənnətdə kölgələr',
+          promised: 'Vəd edilmiş torpaq',
+        },
+        about: {
+          quiet:
+            'Alman məktəblilərindən ibarət bir sinif Birinci Dünya müharibəsinin səngərlərinə yollanır.',
+          comrades:
+            'Üç veteran iyirminci illərin sonunda Almaniyada avtomobil emalatxanası işlədir; onlardan biri aşiq olur.',
+          arch: 'Sənədsiz alman cərrahı müharibə ərəfəsində Parisdə gizlicə əməliyyat aparır.',
+          spark: 'Alman konsentrasiya düşərgəsinin son həftələri, məhbusların gözü ilə.',
+          time: 'Alman əsgəri rus cəbhəsindən məzuniyyətə, bombalanmış şəhərə gəlir.',
+          obelisk:
+            '1923-cü ilin hiperinflyasiyası dövründə Almaniyada gənc veteran qəbir daşları satır.',
+          heaven:
+            'Avtomobil yarışçısı və qalan vaxtını yaşamaq üçün sanatoriyadan çıxıb gedən qadın.',
+          lisbon:
+            '1942-ci ilin bir gecəsi: yad bir adam dinlənilmək müqabilində gəmiyə iki bilet verir.',
+          shadows: 'Müharibənin son illərində Nyu-Yorkda alman mühacirləri.',
+          promised: 'Son, yarımçıq qalmış roman: qaçqın 1944-cü ildə Nyu-Yorka gəlir.',
+        },
+        more: {
+          quiet:
+            'Paul Boymer və sinif yoldaşları müəllimlərinin təkidi ilə cəbhəyə könüllü gedirlər. Məzuniyyətə gələn Paul anlayır ki, evdə artıq yaddır.',
+          comrades:
+            'Robert Lokamp, Otto Kester və onların cəbhə yoldaşı emalatxananı və «Karl» adlı yarış avtomobilini bölüşürlər. Patrisiya Holmana sanatoriya lazım olanda Kester xərcini ödəmək üçün «Karl»ı satır.',
+          arch: 'Ravik Parisdə özü kimi yersiz-yurdsuz qalmış aktrisa Joan Madu ilə yaxınlaşır. Sonra şəhərdə onun keçmişindən olan gestapoçu Xaake peyda olur və Ravik qisas almağa hazırlaşır.',
+          spark:
+            'Düşərgənin adı Mellerndir, baş qəhrəmanı isə yalnız nömrəsi ilə tanıyırlar: 509. Düşərgənin artıq işləyə bilməyənlərin göndərildiyi hissəsində o və daha bir neçə köhnə məhbus müqavimət göstərməyə başlayır.',
+          time: 'Əsgər 1944-cü ildə üç həftəlik məzuniyyət alır və valideynlərinin evinin yerində xarabalıq tapır; valideynləri itkin düşüb. Onları axtararkən bir qızla rastlaşır və bu üç həftə elə həmin yaşamaq zamanına çevrilir.',
+          obelisk:
+            'Baş qəhrəman pulun gündən-günə dəyərdən düşdüyü kiçik bir şəhərdə qəbir daşları firmasında işləyir. Əlavə qazanc üçün ruhi xəstəxananın kilsəsində orqan çalır və orada müalicə alan gənc bir qadınla yaxınlaşır.',
+          heaven:
+            'Yarışçı keçmiş komanda yoldaşına baş çəkmək üçün İsveçrə Alplarındakı sanatoriyaya gəlir və vərəmli bir qadınla tanış olur. Qadın onunla Parisə gedir: həyatı qorumaq yox, xərcləmək niyyətindədir.',
+          lisbon:
+            'Yad adam özünü Yozef Şvars kimi təqdim edir: bu ad ona ölmüş bir adamın pasportu ilə birlikdə qalıb. O, arvadı Helenin dalınca Almaniyaya necə qayıtdığını və ikisinin Avropanı keçib Lissabona necə qaçdığını danışır.',
+          shadows:
+            'Hekayəçi Nyu-Yorka gəlir, rəsm tacirinin yanında iş tapır və bir manekençi qızla tanış olur. Roman Remarkın ölümündən sonra çıxıb: nəşriyyat onun bitirmədiyi əlyazmanı ixtisar edib yenidən işləyib.',
+          promised:
+            'Qaçqın həlak olmuş dostunun adı və pasportu ilə Nyu-Yorkun göründüyü Ellis adasında gözləyir. Bu, «Cənnətdə kölgələr» ilə eyni hekayədir, amma Remarkın qoyub getdiyi şəkildə: mətn onun kağızları əsasında bərpa olunub.',
+        },
+      },
+    }),
     testimonials: [
       {
         name: 'Oliver Kennedy',

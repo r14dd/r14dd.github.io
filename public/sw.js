@@ -1,4 +1,4 @@
-const CACHE = 'portfolio-v7';
+const CACHE = 'portfolio-v8';
 const CORE = ['/'];
 
 self.addEventListener('install', (e) => {

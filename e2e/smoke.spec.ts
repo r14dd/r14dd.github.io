@@ -172,6 +172,7 @@ test.describe('reduced-motion path (deterministic)', () => {
     for (const [path, title, more, dialog] of [
       ['/', 'Three Comrades', 'Köster sells Karl', 'Project detail'],
       ['/ru/', 'Три товарища', 'Кестер продаёт «Карла»', 'Детали проекта'],
+      ['/az/', 'Üç yoldaş', 'ödəmək üçün «Karl»ı satır', 'Layihə təfərrüatı'],
     ]) {
       await page.goto(path);
       await page.waitForLoadState('load');
