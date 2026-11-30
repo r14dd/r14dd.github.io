@@ -381,7 +381,7 @@ test.describe('prerendered locales (no JavaScript)', () => {
   });
 
   test('a book opens its description by click or Enter, one at a time', async ({ page }) => {
-    for (const path of ['/', '/ru/']) {
+    for (const path of ['/', '/ru/', '/az/']) {
       await page.goto(path);
       const open = page.locator('#reading details.book[open]');
       const fav = page.locator('#reading details.book-fav');
