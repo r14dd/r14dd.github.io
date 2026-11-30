@@ -501,6 +501,8 @@ export const buildEducation = (data: I18nProfile): string => {
 // the image carries no alt. A book is a <details>: click, tap or Enter opens its
 // one-line `about` with no script, and the shared name keeps one open at a time.
 // The favourite starts open, which is also the only hint that the rest open too.
+// With script, a click opens the project modal on the longer text instead; that
+// text is looked up by `data-book` and never rendered here.
 export const buildReading = (data: I18nProfile): string => {
   return `
         <div class="sec-eyebrow">${esc(data.labels.eyebrows.reading)}</div>
@@ -513,7 +515,7 @@ export const buildReading = (data: I18nProfile): string => {
           ${s.books
             .map(
               (b) => `
-          <details class="book${b.favorite ? ' book-fav' : ''}" name="book"${b.favorite ? ' open' : ''}>
+          <details class="book${b.favorite ? ' book-fav' : ''}" name="book" data-book="${esc(b.id)}"${b.favorite ? ' open' : ''}>
             <summary>
               <img class="book-cover" src="/covers/${esc(b.id)}.jpg" alt="" width="400" height="300" loading="lazy"/>
               <span class="book-title">${esc(b.title)}</span>

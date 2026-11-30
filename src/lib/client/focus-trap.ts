@@ -8,10 +8,12 @@ let handler: ((_e: KeyboardEvent) => void) | null = null;
 const visible = (el: HTMLElement) =>
   el.offsetWidth > 0 || el.offsetHeight > 0 || el === document.activeElement;
 
-export function activate(el: HTMLElement) {
+// `from` is where focus goes back on deactivate; the caller passes it when
+// focus may have left the opener before the trap goes up.
+export function activate(el: HTMLElement, from?: Element | null) {
   deactivate();
   container = el;
-  opener = document.activeElement;
+  opener = from ?? document.activeElement;
   handler = (e: KeyboardEvent) => {
     if (e.key !== 'Tab' || !container) return;
     const f = Array.from(container.querySelectorAll<HTMLElement>(SEL)).filter(visible);

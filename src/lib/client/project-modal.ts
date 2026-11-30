@@ -1,7 +1,8 @@
 // @ts-nocheck: verbatim move of the (never type-checked) inline script.
 // Project modal: card click delegation (survives language re-renders),
 // view-transition morph between card and modal, SMIL stripping under
-// reduced motion, and the sim quick-look hand-off.
+// reduced motion, and the sim quick-look hand-off. The reading shelf opens
+// its books in the same modal.
 import {
   buildProjectSim,
   getLogoUrl as getLogoUrlJS,
@@ -51,6 +52,9 @@ export const initProjectModal = () => {
 
   const populateProject = (p) => {
     if (!projModalCard) return;
+    // A book leaves its title as the dialog's name; a project takes the label back.
+    const label = state.currentProfile?.labels?.chrome?.projectDetail;
+    if (label) projModal?.setAttribute('aria-label', label);
     const tech = (p.tech || [])
       .map((t) => {
         const logo = getLogoUrlJS(t);
@@ -102,7 +106,27 @@ export const initProjectModal = () => {
     animateBadges(projModalCard);
   };
 
-  const showProjModal = () => {
+  // The cover is 400x300 on disk and is shown smaller, never stretched.
+  const populateBook = (b, writer) => {
+    if (!projModalCard) return;
+    unmountLiveRaft();
+    projModal?.setAttribute('aria-label', b.title);
+    projModalCard.innerHTML = `
+      <div class="book-modal">
+        <img class="book-modal-cover" src="/covers/${escData(b.id)}.jpg" alt="" width="400" height="300" />
+        <div class="book-modal-text">
+          <div class="proj-modal-head">
+            <h3>${escData(b.title)}</h3>
+          </div>
+          <p class="book-modal-meta">${escData(writer)} · ${b.year}</p>
+          <p>${escData(b.about)}</p>
+          <p>${escData(b.more)}</p>
+        </div>
+      </div>
+    `;
+  };
+
+  const showProjModal = (from) => {
     sfx.whoosh(true);
     projBackdrop?.classList.add('open');
     projModal?.classList.add('open');
@@ -110,7 +134,7 @@ export const initProjectModal = () => {
     projBackdrop?.setAttribute('aria-hidden', 'false');
     document.body.classList.add('proj-lock');
     state.projOpen = true;
-    if (projModal) focusTrap.activate(projModal);
+    if (projModal) focusTrap.activate(projModal, from);
     projClose?.focus();
   };
 
@@ -126,25 +150,39 @@ export const initProjectModal = () => {
     focusTrap.deactivate();
   };
 
-  const openProject = (p, card) => {
+  // `populate` fills the modal card; `card` is the element it grows out of.
+  // The view transition sets `state.projOpen` a frame late: `pending` covers
+  // the gap so a second call cannot open twice. The second press of a
+  // double-click lands on the root during that gap and blurs the opener, so
+  // the element to return focus to is read here, not when the modal shows.
+  let pending = false;
+  const openModal = (populate, card) => {
+    if (state.projOpen || pending) return;
     projLastCard = card;
+    const from = document.activeElement;
     if (!card || !supportsVT || reduceMotion()) {
-      populateProject(p);
-      showProjModal();
+      populate();
+      showProjModal(from);
       return;
     }
     card.style.transform = '';
     card.style.viewTransitionName = PROJ_VT;
+    pending = true;
     const t = document.startViewTransition(() => {
       card.style.viewTransitionName = '';
-      populateProject(p);
-      showProjModal();
+      populate();
+      showProjModal(from);
       projModalCard.style.viewTransitionName = PROJ_VT;
     });
+    // Closing mid-morph skips this transition and rejects `ready`; that is fine.
+    t.ready.catch(() => {});
     t.finished.finally(() => {
+      pending = false;
       if (projModalCard) projModalCard.style.viewTransitionName = '';
     });
   };
+
+  const openProject = (p, card) => openModal(() => populateProject(p), card);
 
   closeProject = () => {
     if (!state.projOpen) return;
@@ -158,6 +196,7 @@ export const initProjectModal = () => {
       hideProjModal();
       if (projLastCard) projLastCard.style.viewTransitionName = PROJ_VT;
     });
+    t.ready.catch(() => {});
     t.finished.finally(() => {
       if (projLastCard) projLastCard.style.viewTransitionName = '';
     });
@@ -212,6 +251,31 @@ export const initProjectModal = () => {
       // to the name button, not wherever it happened to be (often <body>).
       card.querySelector('.proj-open')?.focus({ preventScroll: true });
       openProject(p, card);
+    }
+  });
+  // A book is a <details>; with script its summary opens the modal instead of
+  // toggling. A locale JSON cached from before `more` shipped has none, and
+  // that book keeps its native toggle.
+  const readingSection = document.getElementById('reading');
+  readingSection?.addEventListener('click', (e) => {
+    const summary = e.target.closest?.('.book > summary');
+    if (!summary || !readingSection.contains(summary)) return;
+    // Dragging across a title to copy it ends in a click too: keep the
+    // selection, open nothing. A keyboard click has no detail and passes.
+    if (e.detail && window.getSelection?.()?.toString()) {
+      e.preventDefault();
+      return;
+    }
+    const el = summary.parentElement;
+    const shelves = state.currentProfile?.reading || state.I18N.en?.reading || [];
+    for (const s of shelves) {
+      const b = s.books.find((x) => x.id === el.dataset.book);
+      if (!b?.more) continue;
+      e.preventDefault();
+      // Close returns focus to whatever had it at open: make that the summary.
+      summary.focus({ preventScroll: true });
+      openModal(() => populateBook(b, s.writer), el);
+      return;
     }
   });
   projBackdrop?.addEventListener('click', closeProject);

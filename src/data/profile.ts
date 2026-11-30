@@ -49,8 +49,15 @@ export type Shelf = {
   /** Stable key used to attach RU/AZ translations, never rendered. */
   id: string;
   writer: string;
-  /** A book's `id` also names its cover, public/covers/<id>.jpg; `about` is one line on what it is about. */
-  books: { id: string; title: string; year: number; about: string; favorite?: boolean }[];
+  /** A book's `id` also names its cover, public/covers/<id>.jpg; `about` is one line on what it is about, `more` the two sentences its modal adds. */
+  books: {
+    id: string;
+    title: string;
+    year: number;
+    about: string;
+    more: string;
+    favorite?: boolean;
+  }[];
 };
 
 export type Profile = {
@@ -650,42 +657,49 @@ export const profile: Profile = {
           title: 'All Quiet on the Western Front',
           year: 1929,
           about: 'A class of German schoolboys goes to the trenches of the First World War.',
+          more: 'Paul Bäumer and his classmates enlist at the urging of their teacher, Kantorek. On home leave Paul finds that the town he grew up in no longer feels like his.',
         },
         {
           id: 'comrades',
           title: 'Three Comrades',
           year: 1936,
           about: 'Three veterans run a garage in late-1920s Germany; one of them falls in love.',
+          more: 'Robert Lohkamp, Otto Köster and Gottfried Lenz share the workshop and a racing car they call Karl. When Patrice Hollmann needs a sanatorium, Köster sells Karl to pay for it.',
         },
         {
           id: 'arch',
           title: 'Arch of Triumph',
           year: 1945,
           about: 'A German surgeon without papers operates in secret in Paris on the eve of war.',
+          more: 'Ravic falls in with Joan Madou, an actress as adrift in Paris as he is. Then Haake, the Gestapo man from his past, turns up in the city, and Ravic starts planning revenge.',
         },
         {
           id: 'spark',
           title: 'Spark of Life',
           year: 1952,
           about: 'The last weeks of a German concentration camp, seen by its prisoners.',
+          more: 'The camp is Mellern, and the man at the centre is known only by his number, 509. In the Little Camp, where prisoners too weak to work are sent, he and a few other veterans begin to resist.',
         },
         {
           id: 'time',
           title: 'A Time to Love and a Time to Die',
           year: 1954,
           about: 'A German soldier comes home on leave from the Russian front to a bombed city.',
+          more: "Ernst Graeber gets three weeks of leave in 1944 and finds his parents' house gone and his parents missing. Searching for them he meets Elisabeth Kruse, and the three weeks become the time to love of the title.",
         },
         {
           id: 'obelisk',
           title: 'The Black Obelisk',
           year: 1956,
           about: 'A young veteran sells tombstones through the German hyperinflation of 1923.',
+          more: 'Ludwig Bodmer works for the firm of Heinrich Kroll and Sons in the town of Werdenbrück, where money loses value by the day. He earns extra playing the organ in the chapel of an asylum, and grows close to a patient who calls herself Isabelle.',
         },
         {
           id: 'heaven',
           title: 'Heaven Has No Favorites',
           year: 1961,
           about: 'A racing driver and a woman who leaves a sanatorium to live the time she has.',
+          more: 'Clerfayt comes to a sanatorium in the Swiss Alps to visit his former co-driver and meets Lillian, who has tuberculosis. She leaves with him for Paris, set on spending her life rather than saving it.',
         },
         {
           id: 'lisbon',
@@ -693,6 +707,7 @@ export const profile: Profile = {
           year: 1962,
           about:
             'One night in 1942, a stranger trades two ship tickets for a listener to his story.',
+          more: "The stranger calls himself Josef Schwarz, a name that came with a dead man's passport. His story is of going back into Germany for his wife Helen, and of their flight across Europe to Lisbon.",
           favorite: true,
         },
         {
@@ -700,12 +715,14 @@ export const profile: Profile = {
           title: 'Shadows in Paradise',
           year: 1971,
           about: 'German exiles in New York during the last years of the war.',
+          more: "Robert Ross arrives in New York, finds work with an art dealer and meets Natasha. The novel came out after Remarque's death, cut and reworked by its publisher from a manuscript he never finished.",
         },
         {
           id: 'promised',
           title: 'The Promised Land',
           year: 1998,
           about: 'His last novel, left unfinished: a refugee arrives in New York in 1944.',
+          more: "Ludwig Sommer, carrying a dead friend's name and passport, is held on Ellis Island within sight of New York. This is the same story as Shadows in Paradise as Remarque left it, reconstructed from his papers.",
         },
       ],
     },

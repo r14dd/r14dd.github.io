@@ -438,6 +438,54 @@ body.proj-lock {
   margin: 0.35rem 0 0.2rem;
 }
 
+.book-modal {
+  display: flex;
+  align-items: flex-start;
+  gap: 1.3rem;
+}
+
+.book-modal-cover {
+  width: 240px;
+  max-width: 100%;
+  height: auto;
+  flex-shrink: 0;
+  border: 1px solid rgba(var(--accent-rgb), 0.16);
+  border-radius: 3px;
+}
+
+.book-modal-text {
+  min-width: 0;
+}
+
+.book-modal-text h3 {
+  padding-right: 2.6rem;
+}
+
+.book-modal-meta {
+  margin: 0.2rem 0 0.9rem;
+  font-size: 0.72rem;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.book-modal-text p:not(.book-modal-meta) {
+  margin: 0 0 0.7rem;
+  font-size: 0.9rem;
+  line-height: 1.55;
+  color: var(--text-soft);
+}
+
+@media (max-width: 640px) {
+  .book-modal {
+    flex-direction: column;
+    gap: 1rem;
+  }
+  .book-modal-text h3 {
+    padding-right: 0;
+  }
+}
+
 .proj-modal .sim-visual.active {
   max-height: 220px;
   margin-top: 1rem;

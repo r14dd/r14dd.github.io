@@ -166,6 +166,51 @@ test.describe('reduced-motion path (deterministic)', () => {
     await expect(page.locator('#proj-modal')).toHaveClass(/open/);
   });
 
+  test('a book opens in the modal with its longer text, then a project still does', async ({
+    page,
+  }) => {
+    for (const [path, title, more, dialog] of [
+      ['/', 'Three Comrades', 'Köster sells Karl', 'Project detail'],
+      ['/ru/', 'Три товарища', 'Кестер продаёт «Карла»', 'Детали проекта'],
+    ]) {
+      await page.goto(path);
+      await page.waitForLoadState('load');
+      await ready(page);
+      const modal = page.locator('#proj-modal');
+      const book = page.locator('#reading details.book', { hasText: title });
+      const summary = book.locator('summary');
+      await summary.scrollIntoViewIfNeeded();
+      await summary.click();
+      await expect(modal).toHaveClass(/open/);
+      await expect(modal).toHaveAttribute('aria-label', title);
+      await expect(page.locator('#proj-modal-card h3')).toHaveText(title);
+      await expect(page.locator('#proj-modal-card')).toContainText(more);
+      await expect(page.locator('#proj-modal-card .book-modal-cover')).toBeVisible();
+      // The click opened the modal instead of toggling: the favourite is still
+      // the only open book.
+      await expect(book).toHaveJSProperty('open', false);
+      await expect(page.locator('#reading details.book[open]')).toHaveCount(1);
+      await expect(page.locator('#reading details.book-fav')).toHaveJSProperty('open', true);
+      await page.keyboard.press('Escape');
+      await expect(modal).not.toHaveClass(/open/);
+      await expect(summary).toBeFocused();
+
+      await summary.press('Enter');
+      await expect(modal).toHaveClass(/open/);
+      await page.keyboard.press('Escape');
+      await expect(modal).not.toHaveClass(/open/);
+
+      const card = page.locator('#projects .proj-card').first();
+      await card.scrollIntoViewIfNeeded();
+      await card.click();
+      await expect(modal).toHaveClass(/open/);
+      await expect(modal).toHaveAttribute('aria-label', dialog);
+      await expect(page.locator('#proj-modal-card .book-modal')).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await expect(modal).not.toHaveClass(/open/);
+    }
+  });
+
   test('keyboard shortcuts: g-nav, ?, backslash theme', async ({ page }) => {
     await page.keyboard.press('g');
     await page.keyboard.press('p');
@@ -498,4 +543,29 @@ test.describe('animated path', () => {
     await toggle.click();
     await expect(page.locator('.sim-overlay')).toHaveClass(/open/);
   });
+
+  // The second press of a double-click lands on the root while the view
+  // transition is up and blurs the opener: close must still return focus to it.
+  for (const [what, selector] of [
+    ['book', '#reading .book > summary'],
+    ['project', '#projects .proj-card .proj-open'],
+  ]) {
+    test(`double-clicking a ${what} still returns focus to it on Escape`, async ({ page }) => {
+      await page.goto('/');
+      await ready(page);
+      const animated = await page.evaluate(
+        () =>
+          typeof document.startViewTransition === 'function' &&
+          !matchMedia('(prefers-reduced-motion: reduce)').matches,
+      );
+      expect(animated).toBe(true);
+      const opener = page.locator(selector).first();
+      await opener.scrollIntoViewIfNeeded();
+      await opener.dblclick();
+      await expect(page.locator('#proj-modal')).toHaveClass(/open/);
+      await page.keyboard.press('Escape');
+      await expect(page.locator('#proj-modal')).not.toHaveClass(/open/);
+      await expect(opener).toBeFocused();
+    });
+  }
 });
