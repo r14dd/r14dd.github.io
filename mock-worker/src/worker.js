@@ -31,7 +31,7 @@
 
 import GUIDE from './guide.txt';
 
-const MODEL = 'gpt-5.4-mini';
+const MODEL = 'gpt-6-luna';
 const VERSION = 'g5'; // bump when the prompt or formula changes, so cached grades expire
 const EXAM_SIZE = 4; // default; GET /exam takes n from 1 to MAX_EXAM
 const MAX_EXAM = 6;
