@@ -7,7 +7,7 @@
 // drafts and settings snapshot, and past attempts all come back from
 // localStorage, the passcode from sessionStorage only.
 // Everything the worker returns is rendered with textContent, never innerHTML.
-// On localhost or riad.cc, add ?local to the URL to talk to the local grader (mock-worker `npm run local`) on port 8799.
+// ?local → local grader on port 8799. ?grader=<url> → any grader (e.g. cloudflared tunnel).
 ---
 
 <!doctype html>
@@ -563,10 +563,12 @@
 
     <script is:inline>
       (() => {
+        const params = new URLSearchParams(location.search);
+        const grader = params.get('grader');
         const local =
-          /^(localhost|127\.0\.0\.1|riad\.cc)$/.test(location.hostname) &&
-          new URLSearchParams(location.search).has('local');
-        const API = local ? 'http://localhost:8799' : 'https://mock-api.riad-mrv.workers.dev';
+          /^(localhost|127\.0\.0\.1|riad\.cc)$/.test(location.hostname) && params.has('local');
+        const API =
+          grader || (local ? 'http://localhost:8799' : 'https://mock-api.riad-mrv.workers.dev');
         const KEY = 'mock-exam-v2';
         const RECENT = 'mock-recent';
         const SETTINGS = 'mock-settings-v1';
