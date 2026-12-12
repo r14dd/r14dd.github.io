@@ -42,7 +42,7 @@ You do not need page numbers or perfect quotes: a few exact words are enough, an
 **All homes are nests inside one earth.** (a) A door added to a cave leads to heating and cooling that work against the earth. (b) A bird's nest holds her daughter's hair.
 
 ### Dillard, *Seeing*
-**Seeing is a gift and a limited, risky skill.** (a) Pennies: free sights for the attentive. (b) The frog she misses: "I see what I expect." {Dillard:3L}.
+**Seeing is a gift and a limited, risky skill.** (a) Pennies: free sights for the attentive. (b) The frog she cannot find at first: "I see what I expect." {Dillard:3L}.
 
 ### Kingsolver, *Knowing Our Place* and *My Desert Pond*
 **Place makes us; humans are part of nature, not owners.** (a) "the truth is, these places own me" {Place:4R}. (b) The pond she has made fills with life that ignores her.
@@ -82,7 +82,7 @@ You do not need page numbers or perfect quotes: a few exact words are enough, an
 | **Symbols, objects** | Walker: quilts, churn. Guterson: cedar tree, snow. Hours: cake, flowers. Cheever: pools, empty house. Updike: tennis court. Hogan: nest | One object, two uses or two owners: say who reads it how |
 | **Weather, seasons** | Guterson: fog and snow. Cheever: the season turns during one swim. Kingsolver: desert pond. Dillard: night creek | Weather as hidden actor of the plot (Guterson) vs. a mirror of lost time (Cheever) |
 | **War** | Guterson: faces, phantom arm. Anaya: war-sick man. Walker: scrap of a Civil War uniform in a quilt. Hours: Woolf's wartime death in the prologue | War continues in bodies after it ends |
-| **Race, prejudice** | Guterson: courtroom. Walker: not looking white men in the eye. Silko: 'Indian' thief. Chavez: Hispanic staff mock a Mexican patient | Open slurs vs. polite exclusion |
+| **Race, prejudice** | Guterson: courtroom. Walker: not looking white men in the eye. Silko: 'Indian' thief. Chavez: nurses and secretaries mock a patient as an illegal alien | Open slurs vs. polite exclusion |
 | **Class, American dream, suburbia** | Cheever, Updike, Chandler (class in crime). Contrast Walker, Kingsolver | Success that is empty (Cheever) vs. comfort that is not enough (Updike) |
 | **Religion, spirituality** | Anaya: Ultima and doubt. Momaday: killed god. Tobia: church. Walker: Mama's spirit moment | Institution vs. lived spirit |
 | **Memory, time** | Hours: three days. Cheever: lost years. Chavez: dated summer. Momaday: grandmother's memory | One day can hold a life, or hide years |
@@ -93,7 +93,7 @@ You do not need page numbers or perfect quotes: a few exact words are enough, an
 ## Ready-made pairs
 
 - **Walker + Kingston:** an educated daughter and a mother who hold different ideas of heritage.
-- **Momaday + Silko:** Momaday records a tale of a girl taken by the sun; Silko makes a modern woman live a similar one.
+- **Momaday + Silko:** Momaday records a tale of a girl carried into the sky by a redbird to be a wife; Silko makes a modern woman live a similar one.
 - **Cheever + Updike:** one man loses his house without admitting it; the other repairs it while choosing to leave.
 - **Anaya + Chavez:** inherited healing wisdom vs. care invented on the job.
 - **Guterson + Walker:** who gets to define what a family or a face means.
@@ -121,7 +121,7 @@ You do not need page numbers or perfect quotes: a few exact words are enough, an
 5. **Mama chooses use.** *Scene:* she has promised the quilts to Maggie; Dee protests that Maggie would be "backward enough to put them to everyday use" {Walker:4L} (the title), and Mama answers with a skill, not ownership: "Maggie knows how to quilt." {Walker:4L}. Only after Maggie offers to give them up does Mama, moved like in church, snatch them back and drop them in Maggie's lap. Dee leaves saying her mother does not understand "Your heritage" {Walker:4R}.
 
 6. **Heritage as fashion.** *Scene:* the mother remembers that Dee once refused a quilt for college: "she had told me they were old-fashioned, out of style." {Walker:4L}. The quilts did not change; the fashion did.
-7. **Use leaves marks.** *Scene:* the churn dasher Dee wants for decoration has hollows worn by generations of hands: "you could see where thumbs and fingers had sunk into the wood" {Walker:4L}. The history is in the wear that display would stop.
+7. **Use leaves marks.** *Scene:* the churn dasher Dee wants for decoration has sinks worn into the wood by hands pushing it up and down: "you could see where thumbs and fingers had sunk into the wood" {Walker:4L}. The history is in the wear that display would stop.
 
 **Say this to sound original:** Maggie offering to give up the quilts is what proves she deserves them: for her, heritage lives in memory and hands, so it cannot be taken away.
 
@@ -172,10 +172,10 @@ You do not need page numbers or perfect quotes: a few exact words are enough, an
 
 **Chavez examples**
 
-1. **"I never wanted to be a nurse." {Chavez:2R}** The story begins with refusal: as a child she danced round her dying great-aunt, who cried "Let me jump" {Chavez:14L}. *Scene:* at the hospital she first sees a territory of "white women, whiter men with square faces" {Chavez:4R}; the job tests where she belongs.
+1. **"I never wanted to be a nurse." {Chavez:2R}** The story begins with refusal: at thirteen, in her dreams, she danced round her dying great-aunt, who cried "Let me jump" {Chavez:14L}. *Scene:* at the hospital she first sees a territory of "white women, whiter men with square faces" {Chavez:4R}; the job tests where she belongs.
 2. **A mirror, not a stranger.** *Scene:* a young woman patient shouts at her, and "in her I saw myself, all life, all suffering" {Chavez:9R}.
 3. **Care without powers.** She has no remedy; she can only receive anger. *Scene:* with an abusive patient, "I was her white wall. I was her whipping girl" {Chavez:11L}.
-4. **Language as rank, inside one group.** *Scene:* Hispanic nurses and secretaries mock a Mexican patient as an illegal alien who speaks "no Engleesh!" {Chavez:12R}; she answers by giving him back his name: "His name is Juan María Mejía" {Chavez:12R}. Yet a colleague envies her: "You're so lucky that you can speak Spanish" {Chavez:7L}.
+4. **Language as rank, inside one group.** *Scene:* nurses and secretaries mock a patient as an illegal alien who speaks "no Engleesh!" {Chavez:12R}; she answers by giving him back his name: "His name is Juan María Mejía" {Chavez:12R}. Yet a colleague envies her: "You're so lucky that you can speak Spanish" {Chavez:7L}.
 5. **Roles reversed.** *Scene:* after a car accident she is the angry patient herself: "No one took my menu order." {Chavez:15L}. Knowing others' pain does not stop her behaving like them.
 
 **Anaya examples**
@@ -188,7 +188,7 @@ You do not need page numbers or perfect quotes: a few exact words are enough, an
 
 **Effect of the two languages on the reader:** Spanish words enter without apology, so an English-only reader is made a partial outsider, which is the position the characters know from the other side.
 
-**Say this to sound original:** both grow up at a border (llano and town; a Mexican American girl in a hospital where even Hispanic staff look down on a Mexican patient), but Antonio inherits a guide and a myth, while Rocío has to invent her own way of caring.
+**Say this to sound original:** both grow up at a border (llano and town; a girl in a hospital where the staff look down on a patient called an illegal alien), but Antonio inherits a guide and a myth, while Rocío has to invent her own way of caring.
 
 ## Native American literature: the class 'main issues'
 
@@ -254,7 +254,7 @@ You do not need page numbers or perfect quotes: a few exact words are enough, an
 
 1. **Pennies.** The less you demand, the more the world gives. *Scene:* as a child she hid coins for strangers; now small sights are such coins: "The world is fairly studded and strewn with pennies" {Dillard:2L}.
 2. **Knowledge makes things visible.** *Scene:* at a ranch, her drawing of a horse looks wrong to everyone: "The lover can see, and the knowledgeable." {Dillard:3L}.
-3. **We see what we expect.** *Scene:* she cannot find a bullfrog because it is bigger than she expects; told to look for green, she finds it is the colour of wet bark: "I see what I expect." {Dillard:3L}.
+3. **We see what we expect.** *Scene:* she needs three minutes to find a bullfrog because it is bigger than she expects; told to look for green, she finds it is the colour of wet bark: "I see what I expect." {Dillard:3L}.
 4. **Looking can swallow you.** *Scene:* at the creek her own reflection startles her: "I'm dizzy, I fall in. This looking business is risky." {Dillard:4R}.
 5. **Imagination starts where sight stops.** *Scene:* in the dark creek, half-seen shapes "gave great suggestion of lurking beings." {Dillard:3R}.
 
@@ -269,7 +269,7 @@ You do not need page numbers or perfect quotes: a few exact words are enough, an
 3. **Property reversed.** *Scene:* she has deeds and mortgages, but "the truth is, these places own me" {Place:4R}.
 4. **Wild quiet feeds art.** *Scene:* on the Appalachian porch she wrote a book set in Africa; there she can "think straight, remember, and properly invent." {Place:4R}.
 5. **Naming what we destroyed.** *Scene:* housing estates are named 'after whatever it was that got killed there': Willows, Elk Meadows. Nature survives as a brand.
-6. **The bobcat.** *Scene:* at her second home in Arizona a young bobcat looks in at her window while she writes; the wild reminds her of lives that are not ours. Her thesis: among the greatest "gifts is to know our place." {Place:6L}.
+6. **The bobcat.** *Scene:* at her Arizona home a young bobcat looks in at her window while she writes; the wild reminds her of lives that are not ours. Her thesis: among the greatest "gifts is to know our place." {Place:6L}.
 
 **Say this to sound original:** for Kingsolver, storytelling began as survival knowledge of land, so a society that forgets places also loses its source of stories.
 
@@ -331,7 +331,7 @@ You do not need page numbers or perfect quotes: a few exact words are enough, an
 3. **Plain speech is crafted art.** Hammett's style "only looks like speech" {Chandler:10R}.
 4. **No dull subjects.** Against snobbery: "there are no dull subjects, only dull minds" {Chandler:9L}.
 5. **The hero.** "a man must go who is not himself mean" {Chandler:12L}: poor, lonely, honest. Realism for the world, an ideal for the man.
-6. **Gender.** Toughness is coded male; soft readers are mocked as "flustered old ladies - of both sexes (or no sex)" {Chandler:11L}.
+6. **Gender.** The hero is always a man, and the readers Chandler mocks are "flustered old ladies - of both sexes (or no sex)" {Chandler:11L}.
 
 **Say this to sound original:** Chandler attacks one fantasy (the genteel puzzle) and replaces it with another (the knight in mean streets).
 
@@ -345,7 +345,7 @@ You do not need page numbers or perfect quotes: a few exact words are enough, an
 2. *Four zones* (my grouping, the book has no such label; check your class notes): **sea** (Carl and Kabuo fish; the death, the handshake: 10, 11), **town** (courthouse, jail, Ishmael's newspaper, the sheriff; the trial: 1, 5), **strawberry fields** (land, farming, the motive: 3, 13), **cedar woods and shore** (Ishmael and Hatsue: 6, 7). Characters measure themselves by these places (7, 9, 13).
 3. *Weather and snow:* fog hides the truth and causes the death; snow blurs, isolates, brings back memory, and erases property lines (2, 3, 4).
 4. *Cedar tree:* childhood love outside racial rules; a shelter that is also a trap; letting go of it is healing (6, 7).
-5. *War:* haunts Ishmael, Kabuo, Carl, Horace and the community (examples 4, 5, 8, 11). Images: Ishmael, the Tarawa landing, a friend bleeding to death in the surf, his lost arm; Kabuo, the young German soldier he shot, who died begging for help; Carl, who survived the sinking of the *Canton*; Horace the coroner, dead soldiers in the water; community, internment and war-film faces.
+5. *War:* haunts Ishmael, Kabuo, Carl, Horace and the community (examples 4, 5, 8, 11). Images: Ishmael, the Tarawa landing, a fellow soldier bleeding to death in the surf, his lost arm; Kabuo, the young German soldier he shot, who died begging for help; Carl, who survived the sinking of the *Canton*; Horace the coroner, dead soldiers in the water; community, internment and war-film faces.
 6. *Prejudice and cohabitation:* open slurs, polite exclusion, law, and reading faces; also real neighbourliness and friendship (1, 5, 10, 11, 13).
 7. *Japanese American heritage* (standard meanings; the novel hardly uses these words): **Issei** = born in Japan, immigrated (Hatsue's parents); **Nisei** = their US-born children (Hatsue, Kabuo); **Sansei** = grandchildren (their children). Heritage: calm and endurance, kendo, the family sword, tea ceremony, Buddhism; and the land (9, 13).
 8. *Healing:* private and partial. Kabuo and Carl at sea, Hatsue and Ishmael at the end; the community itself barely changes (7, 10, 12).
@@ -355,7 +355,7 @@ You do not need page numbers or perfect quotes: a few exact words are enough, an
 1. **Peaceful history, quiet violence.** *Scene:* no law makes the Japanese sit at the back of the courtroom: "San Piedro required it of them without calling it a law." {Guterson:40L}. An old census listed workers as numbers.
 2. **Fog as the real cause.** *Scene:* a freighter lost in fog sends the wave that throws Carl; Ishmael reconstructs that "he never saw the wall of water the Corona threw at him" {Guterson:211L}.
 3. **Snow cancels the land fight.** *Scene:* driving in the storm, Ishmael sees no field borders: "All human claims to the landscape were superseded" {Guterson:150R}.
-4. **Same snow, two meanings.** *Scene:* in the courtroom, watching the snow, the accused Kabuo remembers their wedding night at the Manzanar camp: "Whenever it snows I think of that." {Guterson:45R}. Hatsue says the camp was jail too; he answers that compared with his cell "it wasn't jail" {Guterson:45R}, and she agrees.
+4. **Same snow, two meanings.** *Scene:* in the courtroom, watching the snow, the accused Kabuo remembers their wedding night at the Manzanar camp: "Whenever it snows I think of that." {Guterson:45R}. Hatsue says the camp was jail too; he answers "It wasn't jail" {Guterson:45R}: they thought so "because we didn't know any better" {Guterson:45R}, and she knows he is right.
 5. **A face read through war.** *Scene:* even Ishmael thinks Kabuo's calm face could serve in propaganda: "They could have used his face for one of their propaganda films" {Guterson:161R}. The sheriff sees "the eyes of a man hiding something" {Guterson:126L}.
 6. **The hollow cedar.** *Scene:* the teenagers hide in it from rain and from island rules: "The inside of the tree felt private." {Guterson:55R}. Later Hatsue sees the limit: "We're trapped inside this tree." {Guterson:98R}.
 7. **Leaving the tree.** *Scene:* on the last night Ishmael sits in it and sees "he had no place in the tree any longer" {Guterson:204R}. Right after, he takes the hidden evidence to Hatsue.
@@ -364,13 +364,13 @@ You do not need page numbers or perfect quotes: a few exact words are enough, an
 10. **Blood on the gaff is the blood of peace.** *Scene:* Kabuo testifies that he lent Carl a battery and Carl cut his palm while fitting it, using Kabuo's gaff; then they agree on the land and shake hands: "there was the blood from Carl's cut palm in it" {Guterson:188L}.
 11. **War puts a racial label on both.** *Scene:* in that talk Carl uses the word Jap and Kabuo hits back by calling him a Nazi; Kabuo also admits "I killed men who looked just like you" {Guterson:187R}.
 12. **Live.** *Scene:* Hatsue releases Ishmael: "Have children, Ishmael. Live." {Guterson:206L}. But Ishmael only photographs the freed couple's kiss, from outside.
-13. **The land dispute: legal is not right.** The law stopped the Japanese-born parents from owning land, so the deal for seven acres was informal; during the internment Etta Heine sold the land. *Scene:* her husband had defended the sale to the Miyamotos ("People is people, comes down to it." {Guterson:59R}); she justifies breaking it with "We're in a war with them." {Guterson:62L}; Kabuo answers, "You haven't done anything illegal" {Guterson:67R}: wrong is a different matter.
+13. **The land dispute: legal is not right.** The law stopped the Japanese-born parents from owning land, so the deal for seven acres was a written eight-year lease-to-own with a $500 down payment; during the internment Etta Heine sold the land. *Scene:* her husband had defended the sale to the Miyamotos ("People is people, comes down to it." {Guterson:59R}); Etta, on the evacuation, tells Carl "We're in a war with them." {Guterson:62L}; when she sold the land she defended it: "I haven't done anything a bank wouldn't do." {Guterson:67R}; Kabuo answers, "You haven't done anything illegal" {Guterson:67R}: wrong is a different matter.
 
 **Say this to sound original:** the court never finds the truth; the sea, a coast guard file and one man's private choice do. The last line separates the two: accident rules "every corner of the universe except the chambers of the human heart" {Guterson:212L}.
 
 ## Michael Cunningham, *The Hours*
 
-**Main issue:** Virginia Woolf's *Mrs. Dalloway* links three single days (Woolf in 1923, Laura Brown in 1949, Clarissa Vaughan in the 1990s) and asks whether an ordinary day, or an hour of happiness, is enough to live for.
+**Main issue:** Cunningham's *The Hours*, built on Woolf's *Mrs. Dalloway*, links three single days (Woolf in 1923, Laura Brown in 1949, Clarissa Vaughan in the 1990s) and asks whether an ordinary day, or an hour of happiness, is enough to live for.
 
 **Likely questions (mine, not the professor's)**
 
