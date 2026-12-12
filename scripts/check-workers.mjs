@@ -58,6 +58,13 @@ const PROBES = [
     proves: 'the AI and Durable Object bindings and the FOOD_TOKEN secret are all present',
     breaks: 'the AI button on /food',
   },
+  {
+    name: 'mock-api',
+    dir: 'mock-worker',
+    url: 'https://mock-api.riad-mrv.workers.dev/health',
+    proves: 'the AI and Durable Object bindings and the MOCK_PASS secret are all present',
+    breaks: 'grading and dealing questions on /mock',
+  },
 ];
 
 /**

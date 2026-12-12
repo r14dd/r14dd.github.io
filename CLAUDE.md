@@ -30,7 +30,7 @@ work (explicitly declined).
 
 ## Workers
 
-Five Cloudflare workers (toy APIs), all answering `GET /health`. CI deploys
+Six Cloudflare workers (toy APIs), all answering `GET /health`. CI deploys
 them on pushes that touch a worker, and Deploy Workers on main is green
 (never handle the token value). Wrangler creds exist on this machine. Run
 worker deploys locally instead of handing Riad commands.

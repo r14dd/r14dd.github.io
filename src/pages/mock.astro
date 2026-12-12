@@ -1,0 +1,1411 @@
+---
+// Mock exam: riad.cc/mock (noindex, excluded from sitemap). Standalone like
+// /food: no BaseLayout, forced dark theme, no Web Analytics beacon. The page
+// asks the mock-api worker for practice questions (settings: how many, which
+// kinds, timer, exam or practice mode, word guide) and sends the answers back
+// to be graded. Nothing is fetched on load: settings, a saved exam with its
+// drafts and settings snapshot, and past attempts all come back from
+// localStorage, the passcode from sessionStorage only.
+// Everything the worker returns is rendered with textContent, never innerHTML.
+// On localhost or riad.cc, add ?local to the URL to talk to the local grader (mock-worker `npm run local`) on port 8799.
+---
+
+<!doctype html>
+<html lang="en" translate="no">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex" />
+    <meta name="theme-color" content="#050505" />
+    <title>Mock exam: riad.cc</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preload" href="/fonts/manrope-latin.woff2" as="font" type="font/woff2" crossorigin />
+
+    <style is:global>
+      @font-face {
+        font-family: 'Manrope';
+        font-style: normal;
+        font-weight: 200 800;
+        font-display: swap;
+        src: url(/fonts/manrope-latin.woff2) format('woff2');
+      }
+
+      :root {
+        --bg: #050505;
+        --text: #eeeeee;
+        --soft: #a1a1a1;
+        --faint: #6f6f6f;
+        --accent: #c9a55a;
+        --border: rgba(255, 255, 255, 0.1);
+        --surface: rgba(255, 255, 255, 0.035);
+        --bad: #e07a6b;
+        --good: #7fc29b;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: 'Manrope', system-ui, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        padding: 28px 16px 64px;
+        display: flex;
+        justify-content: center;
+      }
+      main {
+        width: 100%;
+        max-width: 680px;
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+      }
+      .eyebrow {
+        font-size: 0.72rem;
+        font-weight: 600;
+        letter-spacing: 0.28em;
+        text-transform: uppercase;
+        color: var(--accent);
+      }
+      h1 {
+        margin: 4px 0 0;
+        font-size: 1.9rem;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+      }
+      h2 {
+        margin: 0;
+        font-size: 1.05rem;
+        font-weight: 600;
+        line-height: 1.45;
+      }
+      p {
+        margin: 0;
+        line-height: 1.55;
+        color: var(--soft);
+      }
+      .rules {
+        margin: 0;
+        padding-left: 18px;
+        color: var(--soft);
+        line-height: 1.55;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .rules[hidden] {
+        display: none;
+      }
+      .rules b {
+        color: var(--text);
+        font-weight: 600;
+      }
+      input,
+      select,
+      textarea,
+      button {
+        font: inherit;
+        color: var(--text);
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 10px 12px;
+        min-height: 44px;
+      }
+      input,
+      textarea {
+        font-size: 16px; /* below 16px, iOS zooms on focus */
+      }
+      textarea {
+        width: 100%;
+        min-height: 190px;
+        resize: vertical;
+        line-height: 1.55;
+      }
+      :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      button {
+        cursor: pointer;
+        font-weight: 600;
+        color: var(--accent);
+      }
+      button.primary {
+        background: rgba(201, 165, 90, 0.12);
+        border-color: rgba(201, 165, 90, 0.4);
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      .row {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+      .row input[type='password'] {
+        flex: 1 1 180px;
+      }
+      .check {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        min-height: 44px;
+        color: var(--soft);
+        font-size: 0.92rem;
+      }
+      .check input {
+        min-height: 0;
+        width: 20px;
+        height: 20px;
+        flex: none;
+        accent-color: var(--accent);
+      }
+      .check small {
+        display: block;
+        color: var(--faint);
+        font-size: 0.8rem;
+      }
+      .card {
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        background: var(--surface);
+      }
+      .meta {
+        font-size: 0.8rem;
+        color: var(--soft);
+      }
+      .qhead {
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+        font-size: 0.78rem;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--faint);
+      }
+      .count {
+        font-size: 0.82rem;
+        color: var(--faint);
+        min-height: 1.3em;
+        font-variant-numeric: tabular-nums;
+      }
+      .count.ok {
+        color: var(--good);
+      }
+      .count.warn {
+        color: var(--bad);
+      }
+      .actions {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      .status {
+        font-size: 0.85rem;
+        color: var(--soft);
+      }
+      .status.err {
+        color: var(--bad);
+      }
+      .score {
+        font-size: 1.7rem;
+        font-weight: 700;
+        color: var(--accent);
+        font-variant-numeric: tabular-nums;
+      }
+      .score small {
+        font-size: 0.95rem;
+        color: var(--soft);
+        font-weight: 600;
+      }
+      .crit {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+        gap: 8px;
+      }
+      .crit div {
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 8px 10px;
+        font-size: 0.85rem;
+        color: var(--soft);
+      }
+      .crit b {
+        display: block;
+        color: var(--text);
+        font-size: 1.05rem;
+        font-variant-numeric: tabular-nums;
+      }
+      .crit .neg b {
+        color: var(--bad);
+      }
+      .result {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        border-top: 1px solid var(--border);
+        padding-top: 12px;
+      }
+      .result h3 {
+        margin: 4px 0 0;
+        font-size: 0.74rem;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--accent);
+      }
+      .result ul {
+        margin: 0;
+        padding-left: 18px;
+        color: var(--soft);
+        line-height: 1.5;
+      }
+      .result .first {
+        color: var(--text);
+      }
+      .wrong li {
+        color: var(--bad);
+      }
+      .wrong li span {
+        color: var(--soft);
+      }
+      details {
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 10px 12px;
+      }
+      summary {
+        cursor: pointer;
+        color: var(--accent);
+        font-weight: 600;
+        font-size: 0.9rem;
+      }
+      details p {
+        margin-top: 8px;
+      }
+      .stale {
+        color: var(--faint);
+        font-size: 0.82rem;
+      }
+      .err {
+        color: var(--bad);
+      }
+      .timer {
+        position: sticky;
+        top: 0;
+        z-index: 5;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        min-height: 60px;
+        padding: 8px 12px;
+        background: var(--bg);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        font-variant-numeric: tabular-nums;
+        color: var(--soft);
+        font-size: 0.95rem;
+      }
+      .timer.soon {
+        color: var(--accent);
+        border-color: rgba(201, 165, 90, 0.45);
+      }
+      .timer button {
+        flex: none;
+      }
+      .sr {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+      fieldset {
+        margin: 0;
+        padding: 0;
+        border: 0;
+        min-width: 0;
+      }
+      legend {
+        padding: 0;
+        margin-bottom: 4px;
+        font-size: 0.8rem;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--faint);
+      }
+      .settings {
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+        margin-top: 12px;
+      }
+      .field {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px;
+      }
+      .field label {
+        color: var(--soft);
+        font-size: 0.92rem;
+      }
+      .field input[type='number'],
+      .field select {
+        width: 84px;
+      }
+      .chip {
+        min-width: 52px;
+        padding: 8px 12px;
+        border-radius: 999px;
+        font-size: 0.9rem;
+      }
+      .chip[aria-pressed='true'] {
+        background: rgba(201, 165, 90, 0.14);
+        border-color: rgba(201, 165, 90, 0.5);
+      }
+      .setnote {
+        min-height: 1.3em;
+        font-size: 0.85rem;
+        color: var(--soft);
+      }
+      .setnote.err {
+        color: var(--bad);
+      }
+      .trend {
+        display: flex;
+        align-items: flex-end;
+        gap: 4px;
+        height: 28px;
+      }
+      .trend span {
+        width: 8px;
+        background: var(--accent);
+        opacity: 0.7;
+        border-radius: 2px;
+      }
+      .attempts {
+        margin: 0;
+        padding-left: 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        color: var(--soft);
+        font-size: 0.88rem;
+        font-variant-numeric: tabular-nums;
+      }
+      .attempts b {
+        color: var(--text);
+        font-weight: 600;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        html {
+          scroll-behavior: smooth;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main id="mock">
+      <header>
+        <div class="eyebrow">American Literature</div>
+        <h1>Mock exam</h1>
+      </header>
+
+      <ul class="rules">
+        <li>
+          <b id="r-n">Four practice questions</b> (written for this guide, not the professor's). No notes.
+        </li>
+        <li>
+          For each, one short paragraph of <b id="r-w">about 120 to 200 words</b>: a claim, one
+          scene with a few exact words, and what it shows.
+        </li>
+        <li>No plot summary and no explaining who is who: that scores nothing.</li>
+        <li>
+          Out of 10: analysis 4, scene evidence 4, originality 2. A fact the guide contradicts costs
+          2.
+        </li>
+        <li id="r-mode">
+          Exam mode: no feedback until you press Submit. No timer. Change this in Settings.
+        </li>
+      </ul>
+
+      <form id="start" class="card" novalidate>
+        <label class="meta" for="pass">Passcode</label>
+        <div class="row">
+          <input id="pass" type="password" autocomplete="off" required />
+          <button id="go" class="primary" type="submit">Start</button>
+        </div>
+        <p id="msg" class="err" role="alert" hidden></p>
+      </form>
+
+      <details id="settings">
+        <summary>Settings</summary>
+        <div class="settings">
+          <p id="setnote" class="setnote" role="status">Saved on this device.</p>
+
+          <div class="field">
+            <label for="s-n">Number of questions</label>
+            <select id="s-n">
+              <option>1</option>
+              <option>2</option>
+              <option>3</option>
+              <option selected>4</option>
+              <option>5</option>
+              <option>6</option>
+            </select>
+          </div>
+
+          <fieldset>
+            <legend>Question types</legend>
+            <label class="check"
+              ><input type="checkbox" name="kind" value="one" checked /> One text</label
+            >
+            <label class="check"
+              ><input type="checkbox" name="kind" value="two" checked /> Compare two texts</label
+            >
+            <label class="check"
+              ><input type="checkbox" name="kind" value="open" checked /> Open choice (you pick the text)</label
+            >
+          </fieldset>
+
+          <fieldset>
+            <legend>Timer</legend>
+            <label class="check"><input id="s-timer" type="checkbox" /> Time me</label>
+            <div class="field">
+              <label for="s-min">Minutes</label>
+              <input
+                id="s-min"
+                type="number"
+                inputmode="numeric"
+                min="1"
+                max="240"
+                value="60"
+                disabled
+              />
+              <button class="chip" type="button" data-min="30" disabled>30</button>
+              <button class="chip" type="button" data-min="45" disabled>45</button>
+              <button class="chip" type="button" data-min="60" disabled>60</button>
+              <button class="chip" type="button" data-min="90" disabled>90</button>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend>Mode</legend>
+            <label class="check">
+              <input type="radio" name="mode" value="exam" checked />
+              <span
+                >Exam mode<small
+                  >No feedback until you press Submit. No pause. Like the real test.</small
+                ></span
+              >
+            </label>
+            <label class="check">
+              <input type="radio" name="mode" value="practice" />
+              <span
+                >Practice mode<small>A Grade button for each answer. You can pause the timer.</small
+                ></span
+              >
+            </label>
+          </fieldset>
+
+          <fieldset>
+            <legend>Word guide</legend>
+            <div class="field">
+              <label for="s-wmin">From</label>
+              <input id="s-wmin" type="number" inputmode="numeric" min="1" max="999" value="120" />
+              <label for="s-wmax">to</label>
+              <input id="s-wmax" type="number" inputmode="numeric" min="2" max="1000" value="200" />
+              <span class="meta">words. Only a hint: it never blocks you.</span>
+            </div>
+          </fieldset>
+
+          <div class="actions">
+            <button id="reset" type="button">Reset to defaults</button>
+          </div>
+        </div>
+      </details>
+
+      <div id="timer" class="timer" hidden>
+        <span id="clock"></span>
+        <button id="pause" type="button" hidden>Pause</button>
+        <button id="timeup" class="primary" type="button" hidden>Grade all</button>
+      </div>
+      <p id="timer-sr" class="sr" role="status" aria-live="polite"></p>
+      <p id="examnote" class="meta" role="status" hidden></p>
+      <section id="exam" aria-label="Questions" hidden></section>
+
+      <div id="bar" class="actions" hidden>
+        <button id="all" class="primary" type="button">Submit exam</button>
+        <button id="again" type="button">New exam</button>
+        <button id="open-settings" type="button">Settings</button>
+        <span id="allstatus" class="status" role="status"></span>
+      </div>
+
+      <section id="total" class="card" aria-live="polite" tabindex="-1" hidden></section>
+
+      <section id="history" class="card" aria-label="Your attempts" hidden></section>
+    </main>
+
+    <script is:inline>
+      (() => {
+        const local =
+          /^(localhost|127\.0\.0\.1|riad\.cc)$/.test(location.hostname) &&
+          new URLSearchParams(location.search).has('local');
+        const API = local ? 'http://localhost:8799' : 'https://mock-api.riad-mrv.workers.dev';
+        const KEY = 'mock-exam-v2';
+        const RECENT = 'mock-recent';
+        const SETTINGS = 'mock-settings-v1';
+        const HISTORY = 'mock-history-v1';
+        const HISTORY_MAX = 20;
+        const MAX = 3000;
+        const KINDS = ['one', 'two', 'open'];
+        const DEFAULTS = {
+          n: 4,
+          kinds: KINDS,
+          timer: false,
+          minutes: 60,
+          mode: 'exam',
+          min: 120,
+          max: 200,
+        };
+        const SOON_MS = 5 * 60 * 1000;
+
+        const $ = (id) => document.getElementById(id);
+        const pass = $('pass');
+        pass.value = sessionStorage.getItem('mock-pass') || '';
+
+        const el = (tag, text, cls) => {
+          const n = document.createElement(tag);
+          if (text !== undefined && text !== null) n.textContent = String(text);
+          if (cls) n.className = cls;
+          return n;
+        };
+        const say = (t) => {
+          $('msg').textContent = t || '';
+          $('msg').hidden = !t;
+        };
+        const wordCount = (s) => (s.match(/[\p{L}\p{N}'-]+/gu) || []).length;
+
+        const readJson = (key) => {
+          try {
+            return JSON.parse(localStorage.getItem(key) || 'null');
+          } catch {
+            return null;
+          }
+        };
+        const writeJson = (key, value) => {
+          try {
+            localStorage.setItem(key, JSON.stringify(value));
+          } catch {
+            /* storage full or blocked: the page still works, it just won't survive a reload */
+          }
+        };
+
+        // ------------------------------------------------------------ settings
+
+        const whole = (v, lo, hi, fallback) => {
+          const x = Math.round(Number(v));
+          return Number.isFinite(x) && v !== '' && v !== null
+            ? Math.min(hi, Math.max(lo, x))
+            : fallback;
+        };
+        // Any stored or typed settings object becomes a valid one.
+        const clean = (s) => {
+          s = s && typeof s === 'object' ? s : {};
+          let kinds = Array.isArray(s.kinds) ? KINDS.filter((k) => s.kinds.includes(k)) : [];
+          if (!kinds.length) kinds = [...KINDS];
+          let min = whole(s.min, 1, 999, DEFAULTS.min);
+          let max = whole(s.max, 2, 1000, DEFAULTS.max);
+          if (max <= min) [min, max] = [DEFAULTS.min, DEFAULTS.max];
+          return {
+            n: whole(s.n, 1, 6, DEFAULTS.n),
+            kinds,
+            timer: s.timer === true,
+            minutes: whole(s.minutes, 1, 240, DEFAULTS.minutes),
+            mode: s.mode === 'practice' ? 'practice' : 'exam',
+            min,
+            max,
+          };
+        };
+        let settings = clean(readJson(SETTINGS));
+
+        const inputs = () => ({
+          n: $('s-n').value,
+          kinds: [...document.querySelectorAll('input[name=kind]:checked')].map((i) => i.value),
+          timer: $('s-timer').checked,
+          minutes: $('s-min').value,
+          mode: document.querySelector('input[name=mode]:checked').value,
+          min: $('s-wmin').value,
+          max: $('s-wmax').value,
+        });
+        const paint = (s) => {
+          $('s-n').value = String(s.n);
+          document.querySelectorAll('input[name=kind]').forEach((i) => {
+            i.checked = s.kinds.includes(i.value);
+          });
+          $('s-timer').checked = s.timer;
+          $('s-min').value = String(s.minutes);
+          document.querySelector('input[name=mode][value=' + s.mode + ']').checked = true;
+          $('s-wmin').value = String(s.min);
+          $('s-wmax').value = String(s.max);
+          $('s-min').disabled = !s.timer;
+          document.querySelectorAll('.chip').forEach((c) => {
+            c.disabled = !s.timer;
+            c.setAttribute('aria-pressed', String(Number(c.dataset.min) === s.minutes));
+          });
+        };
+        const setNote = (t, err) => {
+          const n = $('setnote');
+          n.textContent = t;
+          n.className = 'setnote' + (err ? ' err' : '');
+        };
+        const idleNote = () =>
+          setNote(
+            state
+              ? 'Saved. Changes apply to your next exam, not this one.'
+              : 'Saved on this device.',
+          );
+
+        const NUMBER_WORD = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six'];
+        // The rules list describes the running exam, or the next one if none runs.
+        const paintRules = () => {
+          const c = state ? state.cfg : settings;
+          $('r-n').textContent =
+            NUMBER_WORD[c.n] + (c.n === 1 ? ' practice question' : ' practice questions');
+          $('r-w').textContent = 'about ' + c.min + ' to ' + c.max + ' words';
+          $('r-mode').textContent =
+            (c.mode === 'exam'
+              ? 'Exam mode: no feedback until you press Submit. '
+              : 'Practice mode: grade each answer when you like. ') +
+            (c.timer
+              ? 'Timer: ' + c.minutes + (c.minutes === 1 ? ' minute. ' : ' minutes. ')
+              : 'No timer. ') +
+            (state ? 'Your settings apply to the next exam.' : 'Change this in Settings.');
+        };
+
+        // Read the fields, tell her about anything we had to fix, store the result.
+        const takeSettings = () => {
+          const raw = inputs();
+          // An emptied field goes back to what it was.
+          ['minutes', 'min', 'max'].forEach((k) => {
+            if (String(raw[k]).trim() === '') raw[k] = settings[k];
+          });
+          const next = clean(raw);
+          let note = '';
+          if (!raw.kinds.length) {
+            next.kinds = [...settings.kinds];
+            note = 'Keep at least one question type.';
+          } else if (Number(raw.min) >= Number(raw.max)) {
+            next.min = settings.min;
+            next.max = settings.max;
+            note = 'The longest length must be more than the shortest.';
+          } else if (raw.timer && String(next.minutes) !== String(raw.minutes))
+            note = 'Minutes go from 1 to 240.';
+          settings = next;
+          writeJson(SETTINGS, settings);
+          paint(settings);
+          paintRules();
+          if (note) setNote(note, true);
+          else idleNote();
+        };
+        paint(settings);
+
+        document
+          .querySelectorAll('#settings input, #settings select')
+          .forEach((i) => i.addEventListener('change', takeSettings));
+        document.querySelectorAll('.chip').forEach((c) =>
+          c.addEventListener('click', () => {
+            $('s-min').value = c.dataset.min;
+            takeSettings();
+          }),
+        );
+        $('reset').addEventListener('click', () => {
+          settings = clean(null);
+          writeJson(SETTINGS, settings);
+          paint(settings);
+          paintRules();
+          setNote('Back to the defaults.');
+        });
+        $('open-settings').addEventListener('click', () => {
+          $('settings').open = true;
+          $('settings').scrollIntoView({ block: 'start' });
+          $('settings').querySelector('summary').focus({ preventScroll: true });
+        });
+
+        // ------------------------------------------------------------ saved exam
+
+        // { id, questions, drafts: {id: text}, results: {id: {text, r}}, start,
+        //   cfg (settings snapshot), deadline | left (paused), paused, submitted }
+        let state = null;
+        const load = () => {
+          const s = readJson(KEY);
+          if (!s || !Array.isArray(s.questions) || !s.questions.length) return null;
+          s.drafts = s.drafts || {};
+          s.results = s.results || {};
+          // An exam saved before settings existed: four-question practice, fixed 40 minutes.
+          if (!s.cfg) {
+            s.cfg = { ...clean(null), n: s.questions.length, mode: 'practice', minutes: 40 };
+            s.cfg.timer = Boolean(s.timed);
+            s.deadline = (s.start || Date.now()) + 40 * 60 * 1000;
+          }
+          s.cfg = clean(s.cfg);
+          s.id = s.id || s.start || Date.now();
+          return s;
+        };
+        const save = () => writeJson(KEY, state);
+        const isExam = () => state.cfg.mode === 'exam';
+        // Exam mode shows no feedback until the exam is submitted.
+        const feedbackOpen = () => !isExam() || Boolean(state.submitted);
+
+        class ApiError extends Error {
+          constructor(code, message) {
+            super(message);
+            this.code = code;
+          }
+        }
+        const MESSAGES = {
+          unauthorized: 'Wrong passcode.',
+          locked: 'Too many wrong passcodes. Wait an hour and try again.',
+          daily_cap: 'The daily grading limit is reached. Your answers are saved; grade tomorrow.',
+          ai_quota: 'The free AI allowance for today is used up. Your answers are saved.',
+          model: 'The grader failed this time. Your answer is saved; try again.',
+          too_long: 'This answer is too long. Cut it to one paragraph.',
+        };
+        const call = async (path, init) => {
+          let res;
+          try {
+            res = await fetch(API + path, {
+              ...init,
+              headers: {
+                Authorization: 'Bearer ' + pass.value,
+                'Content-Type': 'application/json',
+              },
+            });
+          } catch {
+            throw new ApiError('network', 'No connection. Your answer is saved; try again.');
+          }
+          const body = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            const code = body.code || (res.status === 401 ? 'unauthorized' : 'error');
+            throw new ApiError(code, MESSAGES[code] || body.error || 'Something went wrong.');
+          }
+          return body;
+        };
+
+        // ------------------------------------------------------------ results
+
+        const CRIT = [
+          ['analysis', 'Analysis', 4],
+          ['evidence', 'Scene evidence', 4],
+          ['original', 'Originality', 2],
+        ];
+        const FIX = {
+          analysis:
+            'Open every answer with a claim (X does Y, which shows Z) and cut sentences that only retell events.',
+          evidence:
+            'Tie each claim to one specific moment and a few exact words from it, not to the text in general.',
+          original:
+            'Push one step past the obvious: compare two texts, or say what a scene shows that a first reading misses.',
+          accuracy: 'Check your facts against the guide: some details went against it.',
+        };
+
+        const list = (title, items, cls) => {
+          const frag = document.createDocumentFragment();
+          if (!items || !items.length) return frag;
+          frag.append(el('h3', title));
+          const ul = el('ul', undefined, cls);
+          items.forEach((t) => ul.append(t instanceof Node ? t : el('li', t)));
+          frag.append(ul);
+          return frag;
+        };
+
+        const critGrid = (r, scale = 1) => {
+          const g = el('div', undefined, 'crit');
+          CRIT.forEach(([k, name, max]) => {
+            const d = el('div', name);
+            d.prepend(el('b', r[k] + ' / ' + max * scale));
+            g.append(d);
+          });
+          if (r.accuracy) {
+            const d = el('div', 'Against the guide', 'neg');
+            d.prepend(el('b', String(r.accuracy)));
+            g.append(d);
+          }
+          return g;
+        };
+
+        const renderResult = (r, box) => {
+          const score = el('div', r.total, 'score');
+          score.append(el('small', ' / 10'));
+          const parts = [score];
+          if (r.graded !== 'code') parts.push(critGrid(r));
+          if (r.top) parts.push(el('h3', 'Fix this first'), el('p', r.top, 'first'));
+          parts.push(list('Also', r.fixes));
+          if (r.errors && r.errors.length) {
+            const items = r.errors.map((e) => {
+              const li = el('li', 'You wrote: ' + e.said);
+              li.append(el('br'), el('span', 'The guide: ' + e.guide));
+              return li;
+            });
+            parts.push(list('Against the guide', items, 'wrong'));
+          }
+          parts.push(list('Notes', r.notes));
+          if (r.strength) parts.push(el('h3', 'What works'), el('p', r.strength));
+          if (r.better) parts.push(el('h3', 'A stronger sentence'), el('p', r.better));
+          if (r.model && r.model.line) {
+            const d = el('details');
+            d.append(el('summary', 'From the guide: ' + r.model.text));
+            d.append(el('p', r.model.line));
+            if (r.model.original) d.append(el('p', 'An original angle: ' + r.model.original));
+            parts.push(d);
+          }
+          box.replaceChildren(...parts);
+          box.hidden = false;
+        };
+
+        // ------------------------------------------------------------ attempts
+
+        const history = () => {
+          const h = readJson(HISTORY);
+          return Array.isArray(h)
+            ? h.filter((e) => e && typeof e.total === 'number' && e.max > 0)
+            : [];
+        };
+        // One entry per exam: grading again or reloading updates it, never adds one.
+        const record = () => {
+          const qs = state.questions;
+          const scores = qs.map((q) => {
+            const x = state.results[q.id];
+            return x ? x.r.total : isExam() ? 0 : null;
+          });
+          const graded = scores.filter((x) => x !== null);
+          if (!graded.length) return;
+          const entry = {
+            id: state.id,
+            t: state.start,
+            mode: state.cfg.mode,
+            ids: qs.map((q) => q.id),
+            scores,
+            total: graded.reduce((a, b) => a + b, 0),
+            max: graded.length * 10,
+          };
+          const rest = history().filter((e) => e.id !== entry.id);
+          writeJson(HISTORY, [entry, ...rest].sort((a, b) => b.t - a.t).slice(0, HISTORY_MAX));
+          showHistory();
+        };
+
+        const showHistory = () => {
+          const box = $('history');
+          const all = history();
+          if (!all.length) {
+            box.hidden = true;
+            box.replaceChildren();
+            return;
+          }
+          const avg = (e) => (e.total / e.max) * 10;
+          const last = all.slice(0, 5).reverse();
+          const bars = el('div', undefined, 'trend');
+          bars.hidden = last.length < 2;
+          bars.setAttribute('aria-hidden', 'true');
+          last.forEach((e) => {
+            const b = el('span');
+            b.style.height = Math.max(2, Math.round(avg(e) * 2.8)) + 'px';
+            bars.append(b);
+          });
+          const ol = el('ol', undefined, 'attempts');
+          all.forEach((e) => {
+            const when = new Date(e.t).toLocaleString('en-GB', {
+              day: 'numeric',
+              month: 'short',
+              hour: '2-digit',
+              minute: '2-digit',
+            });
+            const li = el('li');
+            const parts = (e.scores || []).map((x) => (x === null ? '-' : x)).join(', ');
+            li.append(
+              el('b', e.total + ' / ' + e.max),
+              ' ' + (e.mode === 'exam' ? 'Exam' : 'Practice') + ', ' + when + ' (' + parts + ')',
+            );
+            ol.append(li);
+          });
+          const clear = el('button', 'Clear history');
+          clear.type = 'button';
+          clear.addEventListener('click', () => {
+            if (!confirm('Delete all your saved attempts on this device?')) return;
+            writeJson(HISTORY, []);
+            showHistory();
+          });
+          const actions = el('div', undefined, 'actions');
+          actions.append(clear);
+          box.replaceChildren(
+            el('h2', 'Your attempts'),
+            el(
+              'p',
+              'Average per answer out of 10, oldest to newest: ' +
+                last.map((e) => avg(e).toFixed(1)).join(' → '),
+              'meta',
+            ),
+            bars,
+            ol,
+            actions,
+          );
+          box.hidden = false;
+        };
+
+        // ------------------------------------------------------------ total
+
+        const unsaved = () =>
+          Boolean(state) &&
+          state.questions.some((q) => {
+            const text = (state.drafts[q.id] || '').trim();
+            const saved = state.results[q.id];
+            return text && !(saved && saved.text === text && feedbackOpen());
+          });
+
+        const showTotal = () => {
+          const box = $('total');
+          const qs = state ? state.questions : [];
+          const done = qs.map((q) => state.results[q.id]).filter(Boolean);
+          if (!done.length || !feedbackOpen()) {
+            box.hidden = true;
+            return;
+          }
+          const finished = isExam() && state.submitted;
+          const den = finished ? qs.length : done.length;
+          const sum = (k) => done.reduce((a, x) => a + (x.r[k] || 0), 0);
+          const totals = {
+            total: sum('total'),
+            analysis: sum('analysis'),
+            evidence: sum('evidence'),
+            original: sum('original'),
+            accuracy: sum('accuracy'),
+          };
+          const score = el('div', totals.total, 'score');
+          score.append(el('small', ' / ' + den * 10));
+          const blank = qs.length - done.length;
+          const parts = [
+            el('h2', done.length === qs.length || finished ? 'Your result' : 'So far'),
+            score,
+            el(
+              'p',
+              done.length +
+                ' of ' +
+                qs.length +
+                ' answers graded' +
+                (finished && blank ? ', ' + blank + ' left blank (0 points)' : ''),
+              'meta',
+            ),
+          ];
+          const model = done.filter((x) => x.r.graded !== 'code');
+          if (model.length) {
+            parts.push(critGrid(totals, den));
+            // The weakest criterion across the exam, as a share of its maximum.
+            const gap = [
+              ['accuracy', totals.accuracy ? 1 : 0],
+              ['analysis', 1 - totals.analysis / (4 * den)],
+              ['evidence', 1 - totals.evidence / (4 * den)],
+              ['original', 1 - totals.original / (2 * den)],
+            ].sort((a, b) => b[1] - a[1])[0];
+            if (gap[1] >= 0.25) parts.push(el('h3', 'The one thing to fix'), el('p', FIX[gap[0]]));
+          }
+          if (finished || done.length === qs.length) {
+            const again = el('button', 'Start a new exam', 'primary');
+            again.type = 'button';
+            again.addEventListener('click', startAgain);
+            const actions = el('div', undefined, 'actions');
+            actions.append(again);
+            parts.push(actions);
+          }
+          box.replaceChildren(...parts);
+          box.hidden = false;
+        };
+
+        // ------------------------------------------------------------ cards
+
+        const cards = {};
+
+        const counter = (ta, out) => {
+          const { min, max } = state.cfg;
+          const n = wordCount(ta.value);
+          out.textContent =
+            n === 0
+              ? 'Aim for ' + min + ' to ' + max + ' words'
+              : n +
+                ' words' +
+                (n < min
+                  ? ', keep going'
+                  : n > max + 60
+                    ? ', too long: cut'
+                    : n > max
+                      ? ', over your guide'
+                      : '');
+          out.className = 'count' + (n >= min && n <= max ? ' ok' : n > max + 60 ? ' warn' : '');
+        };
+
+        const markStale = (q) => {
+          const c = cards[q.id];
+          const saved = state.results[q.id];
+          const stale = saved && saved.text !== c.ta.value.trim() && feedbackOpen();
+          c.stale.hidden = !stale;
+          c.btn.textContent = saved ? 'Grade again' : 'Grade this answer';
+        };
+
+        const grade = async (q) => {
+          const c = cards[q.id];
+          const text = c.ta.value.trim();
+          if (!text) {
+            c.status.textContent = 'Write your answer first.';
+            c.status.className = 'status err';
+            c.ta.focus();
+            return 'empty';
+          }
+          if (!pass.value) {
+            say('Enter the passcode to grade.');
+            pass.focus();
+            throw new ApiError('unauthorized', 'Enter the passcode to grade.');
+          }
+          c.btn.disabled = true;
+          c.card.setAttribute('aria-busy', 'true');
+          c.status.className = 'status';
+          c.status.textContent = isExam() ? '' : 'Grading, about 10 seconds...';
+          try {
+            const r = await call('/grade', {
+              method: 'POST',
+              body: JSON.stringify({ id: q.id, answer: text }),
+            });
+            sessionStorage.setItem('mock-pass', pass.value);
+            state.results[q.id] = { text, r };
+            save();
+            c.status.textContent = '';
+            // Exam mode keeps the feedback back until the whole exam is submitted.
+            if (feedbackOpen()) {
+              renderResult(r, c.res);
+              markStale(q);
+              showTotal();
+            }
+            if (!isExam()) record();
+            return 'ok';
+          } catch (e) {
+            c.status.textContent = e.message;
+            c.status.className = 'status err';
+            if (e.code === 'unauthorized' || e.code === 'locked') {
+              say(e.message);
+              pass.focus();
+            }
+            throw e;
+          } finally {
+            c.btn.disabled = false;
+            c.card.removeAttribute('aria-busy');
+          }
+        };
+
+        const card = (q, i) => {
+          const card = el('article', undefined, 'card');
+          const head = el('div', undefined, 'qhead');
+          head.append(el('span', 'Question ' + (i + 1)), el('span', q.kind || ''));
+          const h = el('h2', q.q);
+          h.id = 'q-' + q.id;
+          const ta = el('textarea');
+          ta.id = 'a-' + q.id;
+          ta.maxLength = MAX;
+          ta.readOnly = isExam() && Boolean(state.submitted);
+          ta.setAttribute('aria-labelledby', h.id);
+          ta.setAttribute('aria-describedby', 'c-' + q.id);
+          ta.placeholder = 'Claim, one scene with a few exact words, what it shows.';
+          ta.value = state.drafts[q.id] || '';
+          const count = el('div', undefined, 'count');
+          count.id = 'c-' + q.id;
+          const btn = el('button', 'Grade this answer');
+          btn.type = 'button';
+          btn.hidden = isExam();
+          const status = el('span', '', 'status');
+          status.setAttribute('role', 'status');
+          const stale = el('span', 'Edited since grading', 'stale');
+          stale.hidden = true;
+          const actions = el('div', undefined, 'actions');
+          actions.append(btn, status, stale);
+          const res = el('div', undefined, 'result');
+          res.setAttribute('aria-live', 'polite');
+          res.hidden = true;
+          card.append(head, h, ta, count, actions, res);
+          cards[q.id] = { card, ta, btn, status, stale, res };
+
+          let t;
+          ta.addEventListener('input', () => {
+            counter(ta, count);
+            markStale(q);
+            clearTimeout(t);
+            t = setTimeout(() => {
+              state.drafts[q.id] = ta.value;
+              save();
+            }, 300);
+          });
+          btn.addEventListener('click', () => grade(q).catch(() => {}));
+          counter(ta, count);
+          const saved = state.results[q.id];
+          if (saved && feedbackOpen()) renderResult(saved.r, res);
+          else if (isExam() && state.submitted) {
+            res.replaceChildren(el('p', 'No answer was written. This counts as 0 out of 10.'));
+            res.hidden = false;
+          }
+          return card;
+        };
+
+        // ------------------------------------------------------------ timer
+
+        let tick;
+        let lastMinute = null;
+        const timeLeft = () => (state.paused ? state.left : state.deadline - Date.now());
+        const clock = (ms) => {
+          const total = Math.ceil(ms / 1000);
+          const h = Math.floor(total / 3600);
+          const m = Math.floor((total % 3600) / 60);
+          const s = total % 60;
+          const two = (x) => String(x).padStart(2, '0');
+          return h ? h + ':' + two(m) + ':' + two(s) : m + ':' + two(s);
+        };
+        const announce = (t) => {
+          $('timer-sr').textContent = t;
+        };
+        const runTimer = () => {
+          clearInterval(tick);
+          lastMinute = null;
+          const box = $('timer');
+          if (!state || !state.cfg.timer || (isExam() && state.submitted)) {
+            box.hidden = true;
+            return;
+          }
+          const canPause = !isExam();
+          const draw = () => {
+            const left = timeLeft();
+            const up = left <= 0;
+            $('timeup').hidden = !up;
+            $('pause').hidden = up || !canPause;
+            box.classList.toggle('soon', left <= SOON_MS);
+            if (up) {
+              $('clock').textContent = 'Time is up';
+              if (lastMinute !== 0) announce('Time is up. Use Grade all when you are ready.');
+              lastMinute = 0;
+              clearInterval(tick);
+              return;
+            }
+            $('clock').textContent = (state.paused ? 'Paused ' : 'Time left ') + clock(left);
+            $('pause').textContent = state.paused ? 'Resume' : 'Pause';
+            const minute = Math.ceil(left / 60000);
+            if (!state.paused && minute !== lastMinute) {
+              lastMinute = minute;
+              announce(minute <= 1 ? 'Less than one minute left.' : minute + ' minutes left.');
+            }
+          };
+          box.hidden = false;
+          draw();
+          if (!state.paused) tick = setInterval(draw, 1000);
+        };
+
+        $('pause').addEventListener('click', () => {
+          if (!state || isExam()) return;
+          if (state.paused) {
+            state.deadline = Date.now() + state.left;
+            state.paused = false;
+            announce('Timer running.');
+          } else {
+            state.left = Math.max(0, state.deadline - Date.now());
+            state.paused = true;
+            announce('Timer paused.');
+          }
+          save();
+          runTimer();
+        });
+
+        // ------------------------------------------------------------ exam
+
+        const syncBar = () => {
+          $('all').textContent = isExam() ? 'Submit exam' : 'Grade all answers';
+          $('all').hidden = isExam() && Boolean(state.submitted);
+        };
+
+        const show = () => {
+          Object.keys(cards).forEach((k) => delete cards[k]);
+          $('exam').replaceChildren(...state.questions.map(card));
+          $('exam').hidden = false;
+          $('bar').hidden = false;
+          document.querySelector('.rules').hidden = true;
+          $('go').textContent = 'New exam';
+          const note = $('examnote');
+          const short = state.cfg.n > state.questions.length;
+          note.textContent = short
+            ? 'You asked for ' +
+              state.cfg.n +
+              ' questions, but only ' +
+              state.questions.length +
+              ' match your question types. Turn on more types in Settings for the next exam.'
+            : '';
+          note.hidden = !short;
+          syncBar();
+          state.questions.forEach(markStale);
+          showTotal();
+          showHistory();
+          paintRules();
+          idleNote();
+          runTimer();
+        };
+
+        const newExam = async () => {
+          if (!pass.value) {
+            say('Enter the passcode.');
+            pass.focus();
+            return;
+          }
+          if (unsaved() && !confirm('Start a new exam? Your current answers will be cleared.'))
+            return;
+          takeSettings();
+          const cfg = { ...settings, kinds: [...settings.kinds] };
+          $('go').disabled = true;
+          $('again').disabled = true;
+          say('');
+          try {
+            const recent = localStorage.getItem(RECENT) || '';
+            const { questions } = await call(
+              '/exam?n=' +
+                cfg.n +
+                '&kinds=' +
+                cfg.kinds.join(',') +
+                '&avoid=' +
+                encodeURIComponent(recent),
+            );
+            if (!Array.isArray(questions) || !questions.length)
+              throw new ApiError('error', 'No questions came back. Try again.');
+            sessionStorage.setItem('mock-pass', pass.value);
+            localStorage.setItem(RECENT, questions.map((q) => q.id).join(','));
+            const now = Date.now();
+            state = {
+              id: now,
+              questions,
+              drafts: {},
+              results: {},
+              start: now,
+              cfg,
+              deadline: now + cfg.minutes * 60 * 1000,
+              paused: false,
+              submitted: false,
+            };
+            save();
+            show();
+            $('allstatus').textContent = '';
+            $('total').hidden = true;
+            cards[questions[0].id].ta.focus();
+          } catch (e) {
+            say(e.message);
+          } finally {
+            $('go').disabled = false;
+            $('again').disabled = false;
+          }
+        };
+        const startAgain = () => {
+          window.scrollTo({ top: 0 });
+          newExam();
+        };
+
+        $('start').addEventListener('submit', (e) => {
+          e.preventDefault();
+          newExam();
+        });
+        $('again').addEventListener('click', startAgain);
+
+        // Exam mode: everything is graded here, and only then does any feedback
+        // show and the answers lock.
+        const finish = () => {
+          state.submitted = true;
+          save();
+          show();
+          record();
+        };
+
+        const timeIsUp = () => state.cfg.timer && !state.paused && timeLeft() <= 0;
+
+        // Grade every answer that is written and not yet graded in its current
+        // form, one at a time. A failed answer does not undo the others. Used by
+        // Grade all (practice), Submit exam and the Time is up button.
+        const gradeAll = async () => {
+          if (!state) return;
+          const out = $('allstatus');
+          const qs = state.questions;
+          qs.forEach((q) => (state.drafts[q.id] = cards[q.id].ta.value));
+          save();
+          const written = qs.filter((q) => cards[q.id].ta.value.trim());
+          if (!written.length) {
+            out.textContent = 'Write an answer first.';
+            return;
+          }
+          const blank = qs.length - written.length;
+          if (
+            isExam() &&
+            blank &&
+            !timeIsUp() &&
+            !confirm(blank + ' answer(s) are empty and count as 0. Submit anyway?')
+          )
+            return;
+          const todo = qs.filter((q) => {
+            const text = cards[q.id].ta.value.trim();
+            const saved = state.results[q.id];
+            return text && !(saved && saved.text === text);
+          });
+          if (!todo.length && !isExam()) {
+            out.textContent = blank ? 'Write an answer first.' : 'Everything is graded.';
+            return;
+          }
+          $('all').disabled = true;
+          $('timeup').disabled = true;
+          let failed = 0;
+          for (const [i, q] of todo.entries()) {
+            out.textContent = 'Grading ' + (i + 1) + ' of ' + todo.length + '...';
+            try {
+              await grade(q);
+            } catch (e) {
+              failed++;
+              if (['unauthorized', 'locked', 'daily_cap', 'ai_quota'].includes(e.code)) {
+                out.textContent = e.message;
+                $('all').disabled = false;
+                $('timeup').disabled = false;
+                return;
+              }
+            }
+          }
+          $('all').disabled = false;
+          $('timeup').disabled = false;
+          out.textContent = failed
+            ? failed + ' answer(s) could not be graded; try them again.'
+            : isExam()
+              ? 'Submitted.'
+              : 'Done.';
+          if (failed) return;
+          if (isExam()) finish();
+          $('total').scrollIntoView({ block: 'start' });
+          $('total').focus({ preventScroll: true });
+        };
+        $('all').addEventListener('click', gradeAll);
+        $('timeup').addEventListener('click', gradeAll);
+
+        state = load();
+        if (state) show();
+        else paintRules();
+        showHistory();
+      })();
+    </script>
+  </body>
+</html>

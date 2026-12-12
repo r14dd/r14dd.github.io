@@ -42,6 +42,7 @@ playwright-report/
 # workers
 .wrangler/
 .dev.vars
+.local-system-prompt.txt
 
 # system
 *.orig

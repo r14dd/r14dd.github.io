@@ -12,7 +12,8 @@ export default defineConfig({
         !page.includes('/poll') &&
         !page.includes('/lab') &&
         !page.includes('/admin') &&
-        !page.includes('/food'),
+        !page.includes('/food') &&
+        !page.includes('/mock'),
     }),
   ],
   build: {
