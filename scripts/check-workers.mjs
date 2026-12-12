@@ -62,7 +62,8 @@ const PROBES = [
     name: 'mock-api',
     dir: 'mock-worker',
     url: 'https://mock-api.riad-mrv.workers.dev/health',
-    proves: 'the AI and Durable Object bindings and the MOCK_PASS secret are all present',
+    proves:
+      'the Durable Object binding and the MOCK_PASS and OPENAI_API_KEY secrets are all present',
     breaks: 'grading and dealing questions on /mock',
   },
 ];

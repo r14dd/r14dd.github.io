@@ -1,7 +1,7 @@
 /**
  * mock-api: Cloudflare Worker for /mock. Two jobs: deal a mock exam (one to six
  * practice questions, four by default) and grade one short answer against the study guide with
- * an open model on Workers AI (free daily allocation, no API key).
+ * OpenAI (OPENAI_API_KEY secret).
  *
  * Gate, in order, for GET /exam and POST /grade:
  *   1. An IP with too many failed passcodes is refused (429 locked) first.
@@ -31,7 +31,7 @@
 
 import GUIDE from './guide.txt';
 
-const MODEL = '@cf/google/gemma-4-26b-a4b-it';
+const MODEL = 'gpt-4.1';
 const VERSION = 'g5'; // bump when the prompt or formula changes, so cached grades expire
 const EXAM_SIZE = 4; // default; GET /exam takes n from 1 to MAX_EXAM
 const MAX_EXAM = 6;
@@ -41,7 +41,7 @@ const MIN_WORDS = 25; // below this, no model call
 const SHORT_WORDS = 80; // below this, the score is capped
 const LONG_WORDS = 280; // above this, a paragraph has become an essay
 const REF_BUDGET = 16000; // chars of guide text per grade (about 4k tokens)
-const DAILY_CAP = 150; // model grades per UTC day, whole worker (shares the account's free AI allocation with /food)
+const DAILY_CAP = 150; // model grades per UTC day, whole worker (caps OpenAI spend)
 const FAIL_LIMIT = 10; // wrong passcodes per IP per hour before 429
 const HOUR_MS = 60 * 60 * 1000;
 const CACHE_MS = 7 * 24 * HOUR_MS;
@@ -996,21 +996,27 @@ async function sha(s) {
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+function strict(s) {
+  if (Array.isArray(s)) return s.map(strict);
+  if (!s || typeof s !== 'object') return s;
+  const o = Object.fromEntries(Object.entries(s).map(([k, v]) => [k, strict(v)]));
+  return o.type === 'object' ? { ...o, additionalProperties: false } : o;
+}
+
 async function judge(env, ref, item, pre) {
   const numbered = pre.sents.map((s, i) => `[${i + 1}] ${s}`).join('\n');
   const user = `REFERENCE\n\n${ref.text}\n\nQUESTION: ${item.q}\n\n<answer>\n${numbered}\n</answer>\n\nThe answer has ${pre.sents.length} sentences; label all of them.`;
   const input = {
+    model: env.MOCK_MODEL || MODEL,
     messages: [
       { role: 'system', content: RULES },
       { role: 'user', content: user },
     ],
     max_tokens: 1200,
     temperature: 0,
-    seed: 42,
-    chat_template_kwargs: { enable_thinking: false },
     response_format: {
       type: 'json_schema',
-      json_schema: { name: 'judgment', strict: true, schema: SCHEMA },
+      json_schema: { name: 'judgment', strict: true, schema: strict(SCHEMA) },
     },
   };
   let usage = 0;
@@ -1018,8 +1024,17 @@ async function judge(env, ref, item, pre) {
   let lastErr;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const out = await env.AI.run(env.MOCK_MODEL || MODEL, { ...input, seed: 42 + attempt });
-      usage += out?.usage?.neurons || 0;
+      const res = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${env.OPENAI_API_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ ...input, seed: 42 + attempt }),
+      });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(`openai ${res.status}: ${out?.error?.message || ''}`);
+      usage += out?.usage?.total_tokens || 0;
       const j = parseJudgment(replyText(out));
       if (j) return { j, usage };
     } catch (e) {
@@ -1046,11 +1061,11 @@ export default {
     const { pathname } = url;
 
     if (pathname === '/health' && request.method === 'GET') {
-      const ok = Boolean(env.AI && env.GATE && env.MOCK_PASS);
+      const ok = Boolean(env.OPENAI_API_KEY && env.GATE && env.MOCK_PASS);
       return json(
         {
           ok,
-          ai: Boolean(env.AI),
+          ai: Boolean(env.OPENAI_API_KEY),
           gate: Boolean(env.GATE),
           pass: Boolean(env.MOCK_PASS),
         },
@@ -1140,9 +1155,9 @@ export default {
     try {
       res = await judge(env, ref, item, pre);
     } catch (e) {
-      const quota = /neuron|quota|limit|4006|capacity/i.test(String(e?.message || e));
+      const quota = /quota|billing|insufficient/i.test(String(e?.message || e));
       return quota
-        ? fail('ai_quota', 'The free AI allowance for today is used up. Try again tomorrow.', 503)
+        ? fail('ai_quota', 'The OpenAI account is out of credit.', 503)
         : fail('model', 'The grader failed. Try again in a minute.', 502);
     }
     if (!res.j) return fail('model', 'The grader returned nonsense. Try again in a minute.', 502);
@@ -1151,7 +1166,7 @@ export default {
     if (useCache) await call('cache-put', key, JSON.stringify(grade));
     const debug =
       env.MOCK_DEBUG === '1'
-        ? { debug: { neurons: res.usage, sections: ref.used, raw: res.j } }
+        ? { debug: { tokens: res.usage, sections: ref.used, raw: res.j } }
         : {};
     return json({ ...grade, model, ...debug });
   },
