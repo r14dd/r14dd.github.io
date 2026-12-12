@@ -31,7 +31,7 @@
 
 import GUIDE from './guide.txt';
 
-const MODEL = 'gpt-4.1';
+const MODEL = 'gpt-5.4-mini';
 const VERSION = 'g5'; // bump when the prompt or formula changes, so cached grades expire
 const EXAM_SIZE = 4; // default; GET /exam takes n from 1 to MAX_EXAM
 const MAX_EXAM = 6;
@@ -1012,15 +1012,15 @@ async function judge(env, ref, item, pre) {
       { role: 'system', content: RULES },
       { role: 'user', content: user },
     ],
-    max_tokens: 1200,
-    temperature: 0,
+    max_completion_tokens: 4000,
+    reasoning_effort: 'low',
     response_format: {
       type: 'json_schema',
       json_schema: { name: 'judgment', strict: true, schema: strict(SCHEMA) },
     },
   };
   let usage = 0;
-  // One retry, with a new seed, on bad JSON or a thrown error.
+  // One retry on bad JSON or a thrown error.
   let lastErr;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
@@ -1030,7 +1030,7 @@ async function judge(env, ref, item, pre) {
           Authorization: `Bearer ${env.OPENAI_API_KEY}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ ...input, seed: 42 + attempt }),
+        body: JSON.stringify(input),
       });
       const out = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(`openai ${res.status}: ${out?.error?.message || ''}`);
