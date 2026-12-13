@@ -220,7 +220,7 @@ export const profile: Profile = {
         },
         {
           api: 'https://crates.io/api/v1/crates/patent',
-          count: 1102,
+          count: 1107,
           pillLabel: 'downloads',
           platform: 'on crates.io',
           link: 'https://crates.io/crates/patent',
