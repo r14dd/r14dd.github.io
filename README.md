@@ -44,7 +44,7 @@ Minimalist personal portfolio built to present AI and software engineering work 
 - **Compute:** Rust → WebAssembly, raw `rustc --target wasm32-unknown-unknown` (843-byte artifact, committed; CI does not compile Rust)
 - **Fonts:** Manrope · Cormorant Garamond · JetBrains Mono, self-hosted with unicode-range subsetting
 - **Runtime dependencies:** 1 (`lenis`), re-derived from `package.json` on every build by `scripts/check-claims.mjs`
-- **Backend:** 6 Cloudflare Workers (Spotify proxy, analytics proxy, poll, toys, food, mock exam); the toy worker holds 2 Durable Objects
+- **Backend:** 5 Cloudflare Workers (Spotify proxy, analytics proxy, poll, toys, food); the toy worker holds 2 Durable Objects
 
 ## Backend
 
