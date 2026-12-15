@@ -76,7 +76,6 @@ html.light .mini-map-light {
   border-radius: 50%;
   border: 1.5px solid var(--accent);
   opacity: 0;
-  animation: map-ping 2s ease-out infinite;
 }
 
 .mini-map-dot::after {
@@ -86,7 +85,15 @@ html.light .mini-map-light {
   border-radius: 50%;
   border: 1px solid var(--accent);
   opacity: 0;
-  animation: map-ping 2s ease-out infinite 0.4s;
+}
+
+/* A few pings once the section is on screen, not forever. */
+#connect.section-revealed .mini-map-dot::before {
+  animation: map-ping 2s ease-out 3;
+}
+
+#connect.section-revealed .mini-map-dot::after {
+  animation: map-ping 2s ease-out 3 0.4s;
 }
 
 @keyframes map-ping {
@@ -116,8 +123,8 @@ html.light .mini-map-light {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mini-map-dot::before,
-  .mini-map-dot::after {
+  #connect.section-revealed .mini-map-dot::before,
+  #connect.section-revealed .mini-map-dot::after {
     animation: none;
   }
 }

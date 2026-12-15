@@ -283,8 +283,10 @@ body.lang-switching .hero-about {
   will-change: opacity;
 }
 
-.cta-btn:not(:hover)::after {
-  animation: cta-pulse 3s ease-in-out infinite;
+/* Pulses a few times once the contact section is on screen, then rests:
+   an endless pulse keeps the page repainting for as long as it is open. */
+#connect.section-revealed .cta-btn:not(:hover)::after {
+  animation: cta-pulse 3s ease-in-out 3;
 }
 
 @keyframes cta-pulse {
@@ -351,7 +353,7 @@ body.lang-switching .hero-about {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cta-btn:not(:hover)::after {
+  #connect.section-revealed .cta-btn:not(:hover)::after {
     animation: none;
   }
 }
