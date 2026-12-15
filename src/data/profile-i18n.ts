@@ -12,6 +12,18 @@ type ProjectTr = {
 // The hero stat sums the per-repo counts, so the number is typed once per repo.
 const mergedTotal = profile.openSource.reduce((n, o) => n + o.merged, 0);
 
+// Translated open-source bullets carry only words; each takes its PR numbers
+// from the EN bullet at the same position, so the numbers are typed once.
+const ossBullets = (i: number, texts: string[]) => {
+  const base = profile.openSource[i].bullets;
+  if (texts.length !== base.length) {
+    throw new Error(
+      `profile-i18n: openSource[${i}] has ${base.length} bullets, got ${texts.length}`,
+    );
+  }
+  return texts.map((text, j) => ({ text, prs: base[j].prs }));
+};
+
 // Merge a language's project translations over the canonical EN projects by
 // stable id. Positional (index-based) coupling silently attached the wrong
 // links/tech when EN projects were reordered; this throws at build time when
@@ -523,16 +535,20 @@ export const profiles: Record<string, I18nProfile> = {
       {
         ...profile.openSource[0],
         period: 'Сен – Окт 2026',
-        bullets: [
-          'Исправил потоковую передачу вызовов инструментов и разбор ответов в адаптерах AI Gateway для Anthropic, Gemini, LiteLLM и Bedrock',
-        ],
+        bullets: ossBullets(0, [
+          'Исправил потоковую передачу вызовов инструментов в адаптерах AI Gateway для Anthropic, Gemini, LiteLLM и Bedrock: параллельные вызовы делили один индекс, и OpenAI-совместимые клиенты теряли или склеивали все вызовы, кроме первого',
+          'Исправил ответы Gemini, в которых молча пропадали текст или вызовы инструментов, а также вызовы инструментов Anthropic и Gemini, которые отдавались с finish_reason "stop" и преждевременно завершали циклы агента',
+          'Начал передавать токены prompt-кэша Bedrock в usage шлюза: попадания в кэш раньше были невидимы',
+          'Сохранил трассируемые строковые результаты, похожие на JSON, строками в SQL-хранилище и экспорте OTLP, чтобы повторная оценка сохранённых трейсов через mlflow.genai.evaluate возвращала то, что вернуло приложение',
+        ]),
       },
       {
         ...profile.openSource[1],
         period: 'Сен 2026',
-        bullets: [
+        bullets: ossBullets(1, [
           'Исправил утечку файлового дескриптора D-Bus без SOCK_CLOEXEC в контейнеры при systemd cgroups',
-        ],
+          'Исправил rootless create, который завершался успешно, пока процесс оставался вне запрошенной cgroup: теперь он падает с ошибкой прав доступа',
+        ]),
       },
     ],
     projects: translateProjects({
@@ -1098,16 +1114,20 @@ export const profiles: Record<string, I18nProfile> = {
       {
         ...profile.openSource[0],
         period: 'Sen – Okt 2026',
-        bullets: [
-          'AI Gateway-in Anthropic, Gemini, LiteLLM və Bedrock adapterlərində tool-call axınını və cavabların təhlilini düzəltdim',
-        ],
+        bullets: ossBullets(0, [
+          'AI Gateway-in Anthropic, Gemini, LiteLLM və Bedrock adapterlərində tool-call axınını düzəltdim: paralel çağırışlar eyni indeksi bölüşürdü, ona görə OpenAI üslublu klientlər birincidən başqa hamısını itirir və ya birləşdirirdi',
+          'Mətni və ya tool-call-ları səssizcə atan Gemini cavablarını, həmçinin finish_reason "stop" kimi bildirilən və agent dövrlərini vaxtından əvvəl bitirən Anthropic və Gemini tool-call-larını düzəltdim',
+          'Bedrock prompt-cache tokenlərini gateway usage-ında göstərməyə başladım: cache-ə düşmələr əvvəl görünmürdü',
+          'JSON-a bənzəyən izlənmiş string nəticələri SQL anbarında və OTLP ixracında string kimi saxladım ki, saxlanmış trace-lərin mlflow.genai.evaluate ilə yenidən qiymətləndirilməsi tətbiqin qaytardığını geri versin',
+        ]),
       },
       {
         ...profile.openSource[1],
         period: 'Sen 2026',
-        bullets: [
+        bullets: ossBullets(1, [
           'SOCK_CLOEXEC olmadan açılan D-Bus soketinin fd-sinin systemd cgroups altında konteynerlərə sızmasını düzəltdim',
-        ],
+          'Prosesin tələb olunan cgroup-dan kənarda qalmasına baxmayaraq uğurla bitən rootless create-i düzəltdim: indi icazə xətası ilə uğursuz olur',
+        ]),
       },
     ],
     projects: translateProjects({

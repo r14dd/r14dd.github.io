@@ -37,9 +37,10 @@ const esc = (s) =>
     .replace(/⌋/g, '$\\rfloor$')
     .replace(/\^/g, '\\textasciicircum{}');
 
-const bullets = (items) =>
+// `raw` items are already LaTeX (they carry \href links); the rest are escaped here.
+const bullets = (items, raw = false) =>
   items.length
-    ? `\\resumeItemListStart\n${items.map((b) => `  \\resumeItem{${esc(b)}}`).join('\n')}\n\\resumeItemListEnd`
+    ? `\\resumeItemListStart\n${items.map((b) => `  \\resumeItem{${raw ? b : esc(b)}}`).join('\n')}\n\\resumeItemListEnd`
     : '';
 
 // Every role, with p.resume's bullet counts: the page fits by cutting, not shrinking.
@@ -56,7 +57,13 @@ const openSource = p.openSource
   .filter((o) => o.onResume !== false)
   .map((o) => {
     const head = `\\textbf{${esc(o.name)}} \\href{${esc(o.url)}}{\\textit{${esc(p.labels.mergedPrs.replace('{n}', o.merged))}}} $|$ \\emph{${esc(o.tech.join(', '))}}`;
-    return `\\resumeProjectHeading{${head}}{${esc(o.period)}}\n${bullets(o.bullets)}`;
+    return `\\resumeProjectHeading{${head}}{${esc(o.period)}}\n${bullets(
+      o.bullets.map(
+        (b) =>
+          `${esc(b.text)} (${b.prs.map((n) => `\\href{https://github.com/${o.repo}/pull/${n}}{\\#${n}}`).join(', ')})`,
+      ),
+      true,
+    )}`;
   })
   .join('\n');
 

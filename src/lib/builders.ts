@@ -399,6 +399,9 @@ export const buildProjects = (data: I18nProfile): string => {
       `;
 };
 
+const prLinks = (repo: string, prs: number[]): string =>
+  `(${prs.map((n) => `<a href="https://github.com/${esc(repo)}/pull/${n}" target="_blank" rel="noopener">#${n}</a>`).join(', ')})`;
+
 export const buildOpenSource = (data: I18nProfile): string => {
   return `
         <div class="sec-eyebrow">${esc(data.labels.eyebrows.openSource)}</div>
@@ -418,7 +421,7 @@ export const buildOpenSource = (data: I18nProfile): string => {
                 <div class="tl-period">${esc(o.period)}</div>
                 <div class="feat-pills">${o.tech.map(pill).join('')}</div>
                 <ul class="feat-bullets">
-                  ${o.bullets.map((b) => `<li>${esc(b)}</li>`).join('')}
+                  ${o.bullets.map((b) => `<li>${esc(b.text)} ${prLinks(o.repo, b.prs)}</li>`).join('')}
                 </ul>
               </div>
             </div>`,

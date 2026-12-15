@@ -47,7 +47,7 @@ writeFileSync(file, src);
 
 // Flag upstream repos with merged PRs that have no openSource entry. Course
 // and hackathon orgs are not upstream work; add new ones here if they show up.
-const NOT_UPSTREAM = ['cse442-at-ub', 'xsolla-baku-gametech-hackathon', 'aykhanstoic'];
+const NOT_UPSTREAM = ['cse442-at-ub', 'xsolla-baku-gametech-hackathon', 'aykhanstoic', 'ratatui'];
 const listed = new Set([...src.matchAll(entry)].map((m) => m[1].toLowerCase()));
 // An entry whose url searches a whole org (org%3Aratatui) covers every repo in it.
 const listedOrgs = new Set([...src.matchAll(/org%3A([\w-]+)/g)].map((m) => m[1].toLowerCase()));

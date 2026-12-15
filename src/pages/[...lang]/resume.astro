@@ -154,7 +154,16 @@ const canonical = `https://riad.cc${resumePath(lang)}`;
                 </div>
                 <ul>
                   {o.bullets.map((b) => (
-                    <li>{b}</li>
+                    <li>
+                      {b.text} (
+                      {b.prs.map((n, k) => (
+                        <>
+                          {k > 0 && ', '}
+                          <a href={`https://github.com/${o.repo}/pull/${n}`}>#{n}</a>
+                        </>
+                      ))}
+                      )
+                    </li>
                   ))}
                 </ul>
               </div>

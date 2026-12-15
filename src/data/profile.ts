@@ -18,8 +18,12 @@ export type Project = {
   badges?: { api: string; count: number; pillLabel: string; platform: string; link?: string }[];
 };
 
+export type OssBullet = { text: string; prs: number[] };
+
 export type OpenSource = {
   name: string;
+  /** owner/repo; the bullets' PR numbers link to its pull pages. */
+  repo: string;
   /** Merged-PR search for the repo, so the count stays checkable. */
   url: string;
   /** Merged upstream PRs; labels.mergedPrs renders it and the hero stat sums it. */
@@ -28,7 +32,7 @@ export type OpenSource = {
   onResume?: boolean;
   tech: string[];
   period: string;
-  bullets: string[];
+  bullets: OssBullet[];
 };
 
 export type Teaching = {
@@ -510,34 +514,46 @@ export const profile: Profile = {
   openSource: [
     {
       name: 'MLflow',
+      repo: 'mlflow/mlflow',
       url: 'https://github.com/mlflow/mlflow/pulls?q=is%3Apr+author%3Ar14dd+is%3Amerged',
       merged: 9,
       tech: ['Python', 'AI Gateway'],
       period: 'Sep – Nov 2026',
       bullets: [
-        "Fixed tool-call streaming and parsing in AI Gateway's Anthropic, Gemini, LiteLLM and Bedrock adapters",
+        {
+          text: "Fixed streamed tool calls in the AI Gateway's Anthropic, Gemini, LiteLLM and Bedrock adapters: parallel calls shared one index, so OpenAI-style clients lost or merged all but the first",
+          prs: [26269, 26270, 26526],
+        },
+        {
+          text: 'Fixed Gemini replies that silently dropped text or tool calls, and Anthropic and Gemini tool calls reported as finish_reason "stop", which ended agent loops early',
+          prs: [26109, 26446, 26390],
+        },
+        {
+          text: 'Reported Bedrock prompt-cache tokens in gateway usage, where cache hits had been invisible',
+          prs: [26835],
+        },
+        {
+          text: 'Kept traced string outputs that look like JSON as strings in the SQL store and OTLP export, so re-scoring stored traces with mlflow.genai.evaluate gets back what the app returned',
+          prs: [26968, 27085],
+        },
       ],
     },
     {
       name: 'youki',
+      repo: 'youki-dev/youki',
       url: 'https://github.com/youki-dev/youki/pulls?q=is%3Apr+author%3Ar14dd+is%3Amerged',
       merged: 5,
       tech: ['Rust', 'OCI runtime', 'cgroups'],
       period: 'Sep – Nov 2026',
       bullets: [
-        'Fixed a D-Bus socket opened without SOCK_CLOEXEC leaking its fd into containers under systemd cgroups',
-        'Fixed rootless create succeeding while the process stayed outside its requested cgroup, so it now fails with the permission error',
-      ],
-    },
-    {
-      name: 'ratatui',
-      url: 'https://github.com/pulls?q=is%3Apr+author%3Ar14dd+org%3Aratatui+is%3Amerged',
-      merged: 2,
-      onResume: false,
-      tech: ['Rust', 'TUI'],
-      period: 'Jun – Sep 2026',
-      bullets: [
-        'Added patent, my Rust terminal UI, to the ratatui showcase and the awesome-ratatui index',
+        {
+          text: 'Fixed a D-Bus socket opened without SOCK_CLOEXEC leaking its fd into containers under systemd cgroups',
+          prs: [3744],
+        },
+        {
+          text: 'Fixed rootless create succeeding while the process stayed outside its requested cgroup, so it now fails with the permission error',
+          prs: [3803],
+        },
       ],
     },
   ],
