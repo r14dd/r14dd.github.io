@@ -545,8 +545,8 @@ test.describe('animated path', () => {
     await expect(page.locator('.sim-overlay')).toHaveClass(/open/);
   });
 
-  // The second press of a double-click lands on the root while the view
-  // transition is up and blurs the opener: close must still return focus to it.
+  // The second press of a double-click lands on the backdrop: it must not
+  // close the modal, and close must still return focus to the opener.
   for (const [what, selector] of [
     ['book', '#reading .book > summary'],
     ['project', '#projects .proj-card .proj-open'],
@@ -554,12 +554,6 @@ test.describe('animated path', () => {
     test(`double-clicking a ${what} still returns focus to it on Escape`, async ({ page }) => {
       await page.goto('/');
       await ready(page);
-      const animated = await page.evaluate(
-        () =>
-          typeof document.startViewTransition === 'function' &&
-          !matchMedia('(prefers-reduced-motion: reduce)').matches,
-      );
-      expect(animated).toBe(true);
       const opener = page.locator(selector).first();
       await opener.scrollIntoViewIfNeeded();
       await opener.dblclick();

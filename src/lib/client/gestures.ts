@@ -123,48 +123,53 @@ export const initGestures = () => {
       const modalCard = modal?.querySelector('.proj-modal-card');
       if (modal && modalCard) {
         let mStartY = 0,
-          mDragging = false;
+          mDragging = false,
+          mClear = 0;
         modal.addEventListener(
           'touchstart',
           (e) => {
             if (modalCard.scrollTop > 5) return;
+            clearTimeout(mClear);
             mStartY = e.touches[0].clientY;
             mDragging = true;
           },
           { passive: true },
         );
+        // The open modal eases its transform in CSS: drop that while the finger
+        // drives it, and on dismiss let it fade where it was let go.
+        const release = (dismiss: boolean) => {
+          mDragging = false;
+          modal.style.transition = '';
+          if (dismiss) {
+            closeProject();
+            mClear = window.setTimeout(() => (modal.style.transform = ''), 200);
+          } else {
+            modal.style.transform = '';
+          }
+        };
         modal.addEventListener(
           'touchmove',
           (e) => {
             if (!mDragging) return;
             const dy = e.touches[0].clientY - mStartY;
             if (dy > 0) {
+              modal.style.transition = 'none';
               modal.style.transform = `translate(-50%, calc(-50% + ${dy}px))`;
             } else {
-              mDragging = false;
-              modal.style.transform = '';
+              release(false);
             }
           },
           { passive: true },
         );
-        const endDrag = (e: TouchEvent) => {
-          if (!mDragging) return;
-          mDragging = false;
-          const dy = e.changedTouches[0].clientY - mStartY;
-          if (dy > 100) {
-            closeProject();
-          }
-          modal.style.transform = '';
-        };
-        modal.addEventListener('touchend', endDrag, { passive: true });
         modal.addEventListener(
-          'touchcancel',
-          () => {
-            mDragging = false;
-            modal.style.transform = '';
+          'touchend',
+          (e) => {
+            if (!mDragging) return;
+            release(e.changedTouches[0].clientY - mStartY > 100);
           },
           { passive: true },
         );
+        modal.addEventListener('touchcancel', () => release(false), { passive: true });
       }
     }
 

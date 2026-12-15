@@ -1,6 +1,6 @@
 // @ts-nocheck: verbatim move of the (never type-checked) inline script.
 // Project modal: card click delegation (survives language re-renders),
-// view-transition morph between card and modal, SMIL stripping under
+// fade+scale open/close (CSS), SMIL stripping under
 // reduced motion, and the sim quick-look hand-off. The reading shelf opens
 // its books in the same modal.
 import {
@@ -44,9 +44,6 @@ export const initProjectModal = () => {
   const projModal = document.getElementById('proj-modal');
   const projModalCard = document.getElementById('proj-modal-card');
   const projClose = document.getElementById('proj-close');
-  let projLastCard = null;
-  const PROJ_VT = 'proj-shared';
-  const supportsVT = typeof document.startViewTransition === 'function';
   const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const stripImpact = (s) => (s || '').replace(/^(?:Impact:\s*)+/i, '');
 
@@ -129,6 +126,8 @@ export const initProjectModal = () => {
   const showProjModal = (from) => {
     sfx.whoosh(true);
     projBackdrop?.classList.add('open');
+    // A swipe dismiss leaves its drag offset on for the fade: open centred.
+    if (projModal) projModal.style.transform = '';
     projModal?.classList.add('open');
     projModal?.setAttribute('aria-hidden', 'false');
     projBackdrop?.setAttribute('aria-hidden', 'false');
@@ -150,56 +149,21 @@ export const initProjectModal = () => {
     focusTrap.deactivate();
   };
 
-  // `populate` fills the modal card; `card` is the element it grows out of.
-  // The view transition sets `state.projOpen` a frame late: `pending` covers
-  // the gap so a second call cannot open twice. The second press of a
-  // double-click lands on the root during that gap and blurs the opener, so
-  // the element to return focus to is read here, not when the modal shows.
-  let pending = false;
-  const openModal = (populate, card) => {
-    if (state.projOpen || pending) return;
-    projLastCard = card;
+  // `populate` fills the modal card. The modal fades and scales in from its own
+  // box (CSS), so a card's shape never gets stretched into the modal's.
+  // The element to return focus to is read here, before the modal takes it.
+  const openModal = (populate, _card) => {
+    if (state.projOpen) return;
     const from = document.activeElement;
-    if (!card || !supportsVT || reduceMotion()) {
-      populate();
-      showProjModal(from);
-      return;
-    }
-    card.style.transform = '';
-    card.style.viewTransitionName = PROJ_VT;
-    pending = true;
-    const t = document.startViewTransition(() => {
-      card.style.viewTransitionName = '';
-      populate();
-      showProjModal(from);
-      projModalCard.style.viewTransitionName = PROJ_VT;
-    });
-    // Closing mid-morph skips this transition and rejects `ready`; that is fine.
-    t.ready.catch(() => {});
-    t.finished.finally(() => {
-      pending = false;
-      if (projModalCard) projModalCard.style.viewTransitionName = '';
-    });
+    populate();
+    showProjModal(from);
   };
 
   const openProject = (p, card) => openModal(() => populateProject(p), card);
 
   closeProject = () => {
     if (!state.projOpen) return;
-    if (!supportsVT || reduceMotion()) {
-      hideProjModal();
-      return;
-    }
-    projModalCard.style.viewTransitionName = PROJ_VT;
-    const t = document.startViewTransition(() => {
-      projModalCard.style.viewTransitionName = '';
-      hideProjModal();
-      if (projLastCard) projLastCard.style.viewTransitionName = PROJ_VT;
-    });
-    t.ready.catch(() => {});
-    t.finished.finally(() => {
-      if (projLastCard) projLastCard.style.viewTransitionName = '';
-    });
+    hideProjModal();
   };
 
   openProjectByName = (frag) => {
@@ -278,6 +242,10 @@ export const initProjectModal = () => {
       return;
     }
   });
-  projBackdrop?.addEventListener('click', closeProject);
+  // The modal opens on the first press of a double-click, so the second press
+  // lands on the backdrop: only a single click closes.
+  projBackdrop?.addEventListener('click', (e) => {
+    if (e.detail <= 1) closeProject();
+  });
   projClose?.addEventListener('click', closeProject);
 };

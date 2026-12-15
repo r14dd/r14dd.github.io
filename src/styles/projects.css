@@ -375,7 +375,7 @@ body.proj-lock {
   position: fixed;
   top: 50%;
   left: 50%;
-  transform: translate(-50%, -50%);
+  transform: translate(-50%, -50%) scale(0.96);
   width: min(620px, calc(100vw - 2rem));
   max-height: 86vh;
   max-height: 86dvh;
@@ -393,15 +393,19 @@ body.proj-lock {
   -webkit-backdrop-filter: blur(18px);
   backdrop-filter: blur(18px);
   transition:
-    opacity 0.2s ease,
-    visibility 0s linear 0.2s;
+    opacity 0.16s ease,
+    transform 0.16s ease,
+    visibility 0s linear 0.16s;
 }
 
 .proj-modal.open {
   opacity: 1;
   visibility: visible;
   pointer-events: all;
-  transition: opacity 0.2s ease;
+  transform: translate(-50%, -50%) scale(1);
+  transition:
+    opacity 0.2s ease,
+    transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .proj-modal-card {
