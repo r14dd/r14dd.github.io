@@ -213,7 +213,7 @@ export const profile: Profile = {
       badges: [
         {
           api: 'https://api.github.com/repos/r14dd/patent',
-          count: 570,
+          count: 571,
           pillLabel: 'stars',
           platform: 'on GitHub',
           link: 'https://github.com/r14dd/patent',
