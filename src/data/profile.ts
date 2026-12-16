@@ -556,6 +556,21 @@ export const profile: Profile = {
         },
       ],
     },
+    {
+      name: 'MCP Rust SDK',
+      repo: 'modelcontextprotocol/rust-sdk',
+      url: 'https://github.com/modelcontextprotocol/rust-sdk/pulls?q=is%3Apr+author%3Ar14dd+is%3Amerged',
+      merged: 1,
+      onResume: false,
+      tech: ['Rust', 'MCP', 'Streamable HTTP'],
+      period: 'Dec 2026',
+      bullets: [
+        {
+          text: 'Made the HTTP server reject duplicate session id and protocol version headers, where it had silently used the first value',
+          prs: [1668],
+        },
+      ],
+    },
   ],
 
   resume: {

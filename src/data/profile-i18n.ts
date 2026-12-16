@@ -550,6 +550,13 @@ export const profiles: Record<string, I18nProfile> = {
           'Исправил rootless create, который завершался успешно, пока процесс оставался вне запрошенной cgroup: теперь он падает с ошибкой прав доступа',
         ]),
       },
+      {
+        ...profile.openSource[2],
+        period: 'Дек 2026',
+        bullets: ossBullets(2, [
+          'Сделал так, что HTTP-сервер отклоняет повторяющиеся заголовки с id сессии и версией протокола: раньше он молча брал первое значение',
+        ]),
+      },
     ],
     projects: translateProjects({
       aicell: {
@@ -1127,6 +1134,13 @@ export const profiles: Record<string, I18nProfile> = {
         bullets: ossBullets(1, [
           'SOCK_CLOEXEC olmadan açılan D-Bus soketinin fd-sinin systemd cgroups altında konteynerlərə sızmasını düzəltdim',
           'Prosesin tələb olunan cgroup-dan kənarda qalmasına baxmayaraq uğurla bitən rootless create-i düzəltdim: indi icazə xətası ilə uğursuz olur',
+        ]),
+      },
+      {
+        ...profile.openSource[2],
+        period: 'Dek 2026',
+        bullets: ossBullets(2, [
+          'HTTP serverin təkrarlanan sessiya id-si və protokol versiyası başlıqlarını rədd etməsini təmin etdim: əvvəllər səssizcə birinci dəyəri götürürdü',
         ]),
       },
     ],

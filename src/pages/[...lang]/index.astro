@@ -37,7 +37,16 @@ const profile = profiles[lang];
 // resumeText); the one-page cut rules and skill list are for the résumé
 // builders, which import the profile directly.
 const { phone, projects } = profile.resume;
-const clientProfile = { ...profile, resume: { phone, projects } };
+// Likewise labels: only resume.astro renders the chrome ones named resume*, and
+// meta is the document head, which the client never rewrites.
+const chrome = Object.fromEntries(
+  Object.entries(profile.labels.chrome).filter(([key]) => !/^resume[A-Z]/.test(key)),
+);
+const clientProfile = {
+  ...profile,
+  resume: { phone, projects },
+  labels: { ...profile.labels, chrome, meta: undefined },
+};
 const essays = (await getCollection('writing', ({ data }) => !data.draft)).sort(
   (a, b) => a.data.order - b.data.order,
 );
