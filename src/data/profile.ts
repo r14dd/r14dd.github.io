@@ -571,6 +571,21 @@ export const profile: Profile = {
         },
       ],
     },
+    {
+      name: 'actix-web',
+      repo: 'actix/actix-web',
+      url: 'https://github.com/actix/actix-web/pulls?q=is%3Apr+author%3Ar14dd+is%3Amerged',
+      merged: 1,
+      onResume: false,
+      tech: ['Rust', 'HTTP'],
+      period: 'Dec 2026',
+      bullets: [
+        {
+          text: 'Made Cache-Control directive names match case-insensitively, so No-Store is no longer parsed as an unknown extension',
+          prs: [4558],
+        },
+      ],
+    },
   ],
 
   resume: {

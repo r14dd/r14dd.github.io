@@ -557,6 +557,13 @@ export const profiles: Record<string, I18nProfile> = {
           'Сделал так, что HTTP-сервер отклоняет повторяющиеся заголовки с id сессии и версией протокола: раньше он молча брал первое значение',
         ]),
       },
+      {
+        ...profile.openSource[3],
+        period: 'Дек 2026',
+        bullets: ossBullets(3, [
+          'Сделал имена директив Cache-Control нечувствительными к регистру: No-Store больше не разбирается как неизвестное расширение',
+        ]),
+      },
     ],
     projects: translateProjects({
       aicell: {
@@ -1141,6 +1148,13 @@ export const profiles: Record<string, I18nProfile> = {
         period: 'Dek 2026',
         bullets: ossBullets(2, [
           'HTTP serverin təkrarlanan sessiya id-si və protokol versiyası başlıqlarını rədd etməsini təmin etdim: əvvəllər səssizcə birinci dəyəri götürürdü',
+        ]),
+      },
+      {
+        ...profile.openSource[3],
+        period: 'Dek 2026',
+        bullets: ossBullets(3, [
+          'Cache-Control direktiv adlarının böyük-kiçik hərfdən asılı olmadan tanınmasını təmin etdim: No-Store artıq naməlum genişlənmə kimi oxunmur',
         ]),
       },
     ],
