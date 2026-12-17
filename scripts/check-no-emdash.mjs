@@ -9,6 +9,8 @@ const SKIP = [
   /^graphify-out\//,
   /^wasm\//,
   /^public\/lab\/.*\.wasm$/,
+  // Slide decks exported whole from the slide engine; edited there, not here.
+  /^public\/lectures\/meeting-[^/]+\/index\.html$/,
   /\.(png|jpe?g|gif|webp|ico|woff2?|ttf|pdf|wasm|mp3|ogg)$/i,
 ];
 

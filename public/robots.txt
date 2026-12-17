@@ -1,4 +1,5 @@
 User-agent: *
 Allow: /
+Disallow: /lectures/
 
 Sitemap: https://riad.cc/sitemap-index.xml

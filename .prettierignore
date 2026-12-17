@@ -6,3 +6,4 @@ public/logos/
 package-lock.json
 .astro/
 test-results/
+public/lectures/
