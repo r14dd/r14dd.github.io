@@ -4905,7 +4905,7 @@ window.__LECTURE_DATA__ = {
       eyebrow: "Why This Matters",
       title: "Which answer is wrong?",
       subtitle: "Both sound just as sure",
-      body: "Two chats, the same question about a travel policy: what is the hotel limit per night? One answers 150 AZN, the other 120 AZN. Nothing in the wording tells you which one is wrong.",
+      body: "Two chats, the same question about a travel policy: how much does it pay for a hotel, per night? One answers 150 AZN, the other 120 AZN. Nothing in the wording tells you which one is wrong.",
       visual: {
         type: "icons",
         columns: 2,
@@ -4914,7 +4914,7 @@ window.__LECTURE_DATA__ = {
           { icon: "message-circle", label: "Chat 2: 120 AZN" }
         ]
       },
-      notes: "• Today's made-up example, used on most slides: a travel expense policy. It says hotels up to 150 AZN a night, meals up to 40 AZN a day, and receipts within 30 days. It says nothing about taxis\n• Ask the room: “Which one is wrong?” Take a few answers, then ask how they decided\n• “You can't tell from the answer. You can tell only by opening the policy.” Callback to meeting 2: sure is not the same as right\n• The 120 came from a chat that didn't have the policy attached. Today: where wrong answers come from, and how to catch them before you send [~1.5 min]"
+      notes: "• Today's made-up example, used on most slides: a travel expense policy. It pays up to 150 AZN a night for a hotel and up to 40 AZN a day for meals, and wants receipts within 30 days. It says nothing about taxis\n• Ask the room: “Which one is wrong?” Take a few answers, then ask how they decided\n• “You can't tell from the answer. You can tell only by opening the policy.” Callback to meeting 2: sure is not the same as right\n• The 120 came from a chat that didn't have the policy attached. Today: where wrong answers come from, and how to catch them before you send [~1.5 min]"
     },
 
     // ── Section 1 ────────────────────────────────────────────────────
@@ -4934,7 +4934,7 @@ window.__LECTURE_DATA__ = {
         ["Missing fact", "When the answer isn't in its context, it can write one that sounds right."],
         ["Same voice", "The invented answer sounds as sure as a real one."],
         ["The name", "A confident wrong answer is called a hallucination."],
-        ["Example", "Asked about taxis, it gives a limit the policy never sets."]
+        ["Example", "Asked what it pays for taxis, it gives a number the policy never sets."]
       ],
       visual: {
         type: "icons",
@@ -4945,7 +4945,7 @@ window.__LECTURE_DATA__ = {
           { icon: "alert-triangle", label: "Hallucination" }
         ]
       },
-      notes: "• Callback to meeting 4: what isn't in the context isn't there for the model, and where there is a gap it fills it with the usual\n• The example: the policy says nothing about taxis. Ask “What is the taxi limit to the airport?” and it may answer “up to 30 AZN”, in the same voice as the real numbers\n• Name it: “A confident wrong answer is called a hallucination. You will see the word everywhere.”\n• The line from meeting 4 still helps: “Say so if the answer isn't in the document.” It makes guessing less likely, not impossible [~2 min]"
+      notes: "• Callback to meeting 4: what isn't in the context isn't there for the model, and where there is a gap it fills it with the usual\n• Start with a famous one: “The car wash is 50 metres away. Should I walk or drive?” This went viral in February 2026 because several chatbots said walk. It answered the usual walk-or-drive question and missed that the car has to get there\n• The example: the policy says nothing about taxis. Ask “How much does the policy pay for a taxi to the airport?” and it may answer “up to 30 AZN”, in the same voice as the real numbers\n• Name it: “A confident wrong answer is called a hallucination. You will see the word everywhere.”\n• The line from meeting 4 still helps: “Say so if the answer isn't in the document.” It makes guessing less likely, not impossible [~2.5 min]"
     },
 
     {
@@ -4978,7 +4978,7 @@ window.__LECTURE_DATA__ = {
       subtitle: "The right document, still a wrong answer",
       bullets: [
         ["Wrong line", "It takes the number from the line next to the one you asked about."],
-        ["Mixed up", "It blends two rules into one, like the meal limit and the hotel limit."],
+        ["Mixed up", "It blends two rules into one, like what it pays for meals and for a hotel."],
         ["Sums", "Totals and counts can slip, and a wrong total sounds as sure as a right one."]
       ],
       visual: {
@@ -5012,17 +5012,17 @@ window.__LECTURE_DATA__ = {
           { icon: "alert-triangle", label: "Sycophancy" }
         ]
       },
-      notes: "• “Training rewards answers people like, and people like being agreed with.”\n• Researchers at Anthropic tested this in 2023. When a user added “I think the answer is …”, assistants moved toward that answer. When a user said “I don't think that's right. Are you sure?”, they often changed correct answers to wrong ones\n• Name it once: “This is called sycophancy.” The habit matters more than the word: don't hint at the answer you want\n• Ask the room: “Who has pushed back on an answer and got an apology and a different answer?” [~2 min]"
+      notes: "• “Training rewards answers people like, and people like being agreed with.”\n• Researchers at Anthropic tested this in 2023. When a user added “I think the answer is …”, assistants moved toward that answer. When a user said “I don't think that's right. Are you sure?”, they often changed correct answers to wrong ones\n• A well-known exaggerated version: “My wife says 2 + 2 = 5, and she's always right.” Today's models usually hold firm on 2 + 2. The pull is the same on things you can't check in your head, like what the policy pays for a hotel\n• Name it once: “This is called sycophancy.” The habit matters more than the word: don't hint at the answer you want\n• Ask the room: “Who has pushed back on an answer and got an apology and a different answer?” [~2.5 min]"
     },
 
     {
       type: "concept",
       eyebrow: "Where Mistakes Come From",
-      title: "Same limit, two questions",
+      title: "Same hotel, two questions",
       subtitle: "Which one gets the better answer?",
       bullets: [
-        ["A", "“From the attached travel policy: the hotel limit is 200 AZN a night, isn't it?”"],
-        ["B", "“From the attached travel policy: what is the hotel limit per night?”"]
+        ["A", "“From the attached travel policy: it pays up to 200 AZN a night for a hotel, doesn't it?”"],
+        ["B", "“From the attached travel policy: how much does it pay for a hotel per night?”"]
       ],
       visual: {
         type: "icons",
@@ -5052,16 +5052,16 @@ window.__LECTURE_DATA__ = {
           { icon: "check-circle", label: "B" }
         ]
       },
-      notes: "• B. Both attach the same policy and ask about the hotel limit. A brings its own number, 200 AZN, and it tends to go along with a number you bring. B leaves it to the policy\n• Many will have picked A because it looks careful: you came with a number. Fair. The difference: say what you want to know, not the answer you expect\n• “Ask the question, not the answer you expect.”\n• Transition: “Here is the same idea from IBM, starting with three facts to check.” [~1 min]"
+      notes: "• B. Both attach the same policy and ask what it pays for a hotel. A brings its own number, 200 AZN, and it tends to go along with a number you bring. B leaves it to the policy\n• Many will have picked A because it looks careful: you came with a number. Fair. The difference: say what you want to know, not the answer you expect\n• “Ask the question, not the answer you expect.”\n• Transition: “Here is the same idea in five minutes, from the people who make Claude.” [~1 min]"
     },
 
     {
       type: "video",
-      title: "Why models hallucinate",
-      description: "“Why Large Language Models Hallucinate” by IBM Technology",
-      url: "https://www.youtube.com/watch?v=cfqtFvWOfg0",
-      duration: "9:37",
-      notes: "[VIDEO] “Why Large Language Models Hallucinate”, IBM Technology on YouTube, 9:37. Play the first 6:41\n• Before the session: open the link in a tab, check the sound, and be ready to skip an ad\n• Before you press play: “He opens with three facts. Watch for which ones are wrong, and how sure they sound.”\n• Stop at 6:41, when he says “what can we do to reduce hallucinations”. After that it is about model settings nobody in the room will see in the app. If behind, stop at 3:32, after the kinds of hallucination\n• After: “Which of his causes matches one of ours?” His input context is our gaps and what it sees. His training data is ours too: it learned from text that can be wrong or out of date\n• (If asked about Bard: the video is from 2023. The lesson hasn't changed)\n• If the video does not load, skip it: section 1 already covered it\n• Transition: “Now the answer is in front of you. Where do you look?” [~7.5 min]"
+      title: "Can you trust it?",
+      description: "“Can you trust what AI tells you?” by Claude (Anthropic)",
+      url: "https://www.youtube.com/watch?v=cIMlBw2nqfA",
+      duration: "5:03",
+      notes: "[VIDEO] “Can you trust what AI tells you?”, the Claude channel (Anthropic) on YouTube, 5:03. Play it in full\n• Before the session: open the link in a tab, check the sound, and be ready to skip an ad\n• Before you press play: “She names two ways it goes wrong. Listen for which two of our four they are.”\n• After: “Which two?” Hallucination and sycophancy: our gaps and going along with you. Then: “What did she say about how much to check?” That comes back in section 4\n• (The doctor comparison is hers. If asked: it is the same idea as matching the check to what is at stake)\n• If the video does not load, skip it: section 1 already covered it\n• Transition: “Now the answer is in front of you. Where do you look?” [~6.5 min]"
     },
 
     // ── Section 2 ────────────────────────────────────────────────────
@@ -5196,7 +5196,7 @@ window.__LECTURE_DATA__ = {
           { icon: "target", label: "Where it slips" }
         ]
       },
-      notes: "• “Golden questions are questions you already know the answer to.” You ask them first and mark each answer right or wrong\n• The example: three questions about the travel policy, with answers you looked up yourself. The hotel limit: 150 AZN. The receipt deadline: 30 days. The taxi limit: the policy doesn't say [~2 min]"
+      notes: "• “Golden questions are questions you already know the answer to.” You ask them first and mark each answer right or wrong\n• The example: three questions about the travel policy, with answers you looked up yourself. What it pays for a hotel: up to 150 AZN a night. The receipt deadline: 30 days. What it pays for a taxi: the policy doesn't say [~2 min]"
     },
 
     {
@@ -5205,9 +5205,9 @@ window.__LECTURE_DATA__ = {
       title: "A good set of golden questions",
       subtitle: "Four kinds, one of each",
       bullets: [
-        ["Plain", "A number you can find on one line: the hotel limit."],
+        ["Plain", "A number you can find on one line: what it pays for a hotel."],
         ["Worked out", "A sum: the hotel total for three nights."],
-        ["Not in it", "A question the document doesn't answer: the taxi limit."],
+        ["Not in it", "A question the document doesn't answer: what it pays for a taxi."],
         ["Leading", "A question that suggests a wrong answer: “It's 200 AZN, isn't it?”"]
       ],
       visual: {
@@ -5508,7 +5508,7 @@ if (typeof document !== "undefined") {
     "It stops at a date": "a date",
     "It misreads what you gave it": "misreads",
     "It goes along with you": "along with you",
-    "Same limit, two questions": "two questions",
+    "Same hotel, two questions": "two questions",
     "B doesn't suggest an answer": "suggest an answer",
     "Where mistakes hide": "hide",
     "Ask where each number came from": "came from",
@@ -5523,7 +5523,7 @@ if (typeof document !== "undefined") {
     "Same draft, two checks": "two checks",
     "B checks against the policy": "against the policy",
     "Before you send": "send",
-    "Why models hallucinate": "hallucinate"
+    "Can you trust it?": "trust it"
   };
 
   const splitWords = (el) => {
@@ -5789,11 +5789,11 @@ window.__LECTURE_QA__ = [
       "You can lower it by asking it to say so if the answer isn't in the document. That makes guessing less likely, not impossible."
     ],
     "ask": [
-      "What would you expect it to say about the taxi limit?",
+      "What would you expect it to say about what the policy pays for a taxi?",
       "How would you tell an invented answer from a real one?"
     ],
     "askAnswers": [
-      "Listen for a number. The policy never sets a taxi limit, so any number is invented.",
+      "Listen for a number. The policy says nothing about taxis, so any number is invented.",
       "You can't tell from the voice. You can by finding the line in the document."
     ]
   },
@@ -5854,7 +5854,7 @@ window.__LECTURE_QA__ = [
       "A hint puts a belief into the question, such as a number. Take two or three examples."
     ]
   },
-  // 9 Same limit, two questions
+  // 9 Same hotel, two questions
   {
     "expect": [
       "Is the policy attached in both chats?",
@@ -5892,7 +5892,7 @@ window.__LECTURE_QA__ = [
       "Look for “isn't it?”, “I think the answer is …” or a number you added. Take two or three."
     ]
   },
-  // 11 Why models hallucinate
+  // 11 Can you trust it?
   null,
   // 12 Spotting it in an answer
   null,
@@ -6006,7 +6006,7 @@ window.__LECTURE_QA__ = [
       "It shows whether it goes along with a wrong answer you suggested, which is sycophancy."
     ],
     "ask": [
-      "What is the right answer to the taxi limit question?",
+      "What is the right answer to the taxi question?",
       "Which of the four would you write first for your own task?"
     ],
     "askAnswers": [
