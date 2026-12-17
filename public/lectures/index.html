@@ -1,116 +1,60 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="robots" content="noindex" />
-    <title>Lectures · Riad Mukhtarov</title>
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <style>
-      :root {
-        color-scheme: light dark;
-        --ink: #111;
-        --muted: #666;
-        --rule: #ddd;
-        --accent: #0056c4;
-        --bg: #faf9f6;
-      }
-      @media (prefers-color-scheme: dark) {
-        :root {
-          --ink: #eee;
-          --muted: #999;
-          --rule: #333;
-          --accent: #6ea8ff;
-          --bg: #111;
-        }
-      }
-      body {
-        margin: 0;
-        background: var(--bg);
-        color: var(--ink);
-        font:
-          17px/1.5 system-ui,
-          sans-serif;
-      }
-      main {
-        max-width: 640px;
-        margin: 0 auto;
-        padding: 72px 24px;
-      }
-      .eyebrow {
-        color: var(--accent);
-        font-size: 13px;
-        letter-spacing: 0.12em;
-        text-transform: uppercase;
-      }
-      h1 {
-        margin: 8px 0 40px;
-        font-size: 40px;
-      }
-      ol {
-        list-style: none;
-        margin: 0;
-        padding: 0;
-      }
-      li {
-        border-top: 1px solid var(--rule);
-      }
-      a {
-        display: block;
-        padding: 20px 0;
-        color: inherit;
-        text-decoration: none;
-      }
-      a:hover strong {
-        color: var(--accent);
-      }
-      .n {
-        color: var(--muted);
-        font-size: 13px;
-      }
-      strong {
-        display: block;
-        font-size: 22px;
-      }
-      span.sub {
-        color: var(--muted);
-      }
-    </style>
-  </head>
-  <body>
-    <main>
-      <div class="eyebrow">AI in the Workplace</div>
-      <h1>Lectures</h1>
-      <ol>
-        <li>
-          <a href="/lectures/meeting-2/">
-            <span class="n">Meeting 2</span>
-            <strong>What Sits Around the Model</strong>
-            <span class="sub">Five pieces that turn a model into a worker</span>
-          </a>
-        </li>
-        <li>
-          <a href="/lectures/meeting-3/">
-            <span class="n">Meeting 3</span>
-            <strong>Asking Well</strong>
-            <span class="sub">Four parts of a prompt, and how to fix a weak answer</span>
-          </a>
-        </li>
-        <li>
-          <a href="/lectures/meeting-4/">
-            <span class="n">Meeting 4</span>
-            <strong>What It Sees</strong>
-            <span class="sub">Context, documents and long chats</span>
-          </a>
-        </li>
-        <li>
-          <a href="/lectures/meeting-5/">
-            <span class="n">Meeting 5</span>
-            <strong>When It's Wrong</strong>
-            <span class="sub">Where mistakes come from, and how to catch them</span>
-          </a>
-        </li>
-      </ol>
-    </main>
-  </body>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Password required</title>
+<style>
+  html, body { height: 100%; margin: 0; }
+  body { display: grid; place-items: center; background: #faf9f6; color: #111; font: 17px/1.5 system-ui, sans-serif; }
+  form { display: grid; gap: 12px; width: 280px; }
+  label { font-size: 13px; letter-spacing: 0.12em; text-transform: uppercase; color: #0056c4; }
+  input, button { font: inherit; padding: 10px 12px; border-radius: 8px; border: 1px solid #ccc; }
+  button { background: #0056c4; color: #fff; border-color: #0056c4; cursor: pointer; }
+  #msg { min-height: 1.5em; color: #c0392b; font-size: 14px; }
+</style>
+</head>
+<body>
+<form id="gate" hidden>
+  <label for="pw">Password</label>
+  <input id="pw" type="password" autocomplete="current-password" autofocus required>
+  <button type="submit">Open</button>
+  <div id="msg" role="alert"></div>
+</form>
+<script id="payload" type="application/json">{"s":"8p0o/aWcgGTZ+FAJVceHRg==","i":"wQtvLUmH4t7+KN/n","n":600000,"d":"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"}</script>
+<script>
+(() => {
+  const KEY = "lectures-password";
+  const p = JSON.parse(document.getElementById("payload").textContent);
+  const bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  const form = document.getElementById("gate");
+  const msg = document.getElementById("msg");
+
+  async function open(password) {
+    const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
+    const key = await crypto.subtle.deriveKey(
+      { name: "PBKDF2", salt: bytes(p.s), iterations: p.n, hash: "SHA-256" },
+      base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes(p.i) }, key, bytes(p.d));
+    sessionStorage.setItem(KEY, password);
+    const html = new TextDecoder().decode(plain);
+    document.open();
+    document.write(html);
+    document.close();
+  }
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    msg.textContent = "";
+    try { await open(document.getElementById("pw").value); }
+    catch { msg.textContent = "Wrong password."; }
+  });
+
+  const saved = sessionStorage.getItem(KEY);
+  if (saved) open(saved).catch(() => { sessionStorage.removeItem(KEY); form.hidden = false; });
+  else form.hidden = false;
+})();
+</script>
+</body>
 </html>
