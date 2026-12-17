@@ -217,14 +217,14 @@ export const profile: Profile = {
       badges: [
         {
           api: 'https://api.github.com/repos/r14dd/patent',
-          count: 571,
+          count: 572,
           pillLabel: 'stars',
           platform: 'on GitHub',
           link: 'https://github.com/r14dd/patent',
         },
         {
           api: 'https://crates.io/api/v1/crates/patent',
-          count: 1107,
+          count: 1108,
           pillLabel: 'downloads',
           platform: 'on crates.io',
           link: 'https://crates.io/crates/patent',
@@ -575,7 +575,7 @@ export const profile: Profile = {
       name: 'actix-web',
       repo: 'actix/actix-web',
       url: 'https://github.com/actix/actix-web/pulls?q=is%3Apr+author%3Ar14dd+is%3Amerged',
-      merged: 1,
+      merged: 2,
       onResume: false,
       tech: ['Rust', 'HTTP'],
       period: 'Dec 2026',
@@ -583,6 +583,10 @@ export const profile: Profile = {
         {
           text: 'Made Cache-Control directive names match case-insensitively, so No-Store is no longer parsed as an unknown extension',
           prs: [4558],
+        },
+        {
+          text: 'Kept the query string on the actix-files trailing-slash redirect, so /dir?x=1 no longer loses its parameters',
+          prs: [4564],
         },
       ],
     },
