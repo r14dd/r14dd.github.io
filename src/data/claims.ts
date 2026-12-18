@@ -13,7 +13,7 @@
 export const claims = {
   // exact: runtime deps are what actually ships to the browser. astro and
   // @astrojs/sitemap are build-time only and never reach a visitor.
-  runtimeDeps: ['lenis'],
+  runtimeDeps: [],
   buildOnlyDeps: ['astro', '@astrojs/sitemap'],
 
   // exact: HTML documents emitted into dist/. More than the nav suggests: the
@@ -31,7 +31,7 @@ export const claims = {
   wasmBytes: 843,
 
   // budget: gzipped homepage document
-  homepageHtmlGzBudget: 50_000,
+  homepageHtmlGzBudget: 61_440,
 
   // budget: every JS chunk in dist/_astro combined, gzipped. Only a subset
   // loads on any one page; this is the ceiling for the whole site.

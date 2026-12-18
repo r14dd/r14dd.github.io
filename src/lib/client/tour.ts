@@ -130,11 +130,17 @@ export const initTour = () => {
     card.style.top = card.style.left = '';
     if (target) {
       smoothScrollTo(target);
-      // Lenis eases for ~1s; keep the spotlight glued to the target meanwhile.
-      const until = performance.now() + (prefersReducedMotion ? 0 : 1100);
+      // Native smooth scrolling takes a distance-dependent time; keep the
+      // spotlight glued to the target until scrollY holds still for 10 frames
+      // (capped at 2 s).
+      const until = performance.now() + (prefersReducedMotion ? 0 : 2000);
+      let lastY = -1;
+      let still = 0;
       const tick = () => {
         place();
-        if (performance.now() < until) requestAnimationFrame(tick);
+        still = window.scrollY === lastY ? still + 1 : 0;
+        lastY = window.scrollY;
+        if (still < 10 && performance.now() < until) requestAnimationFrame(tick);
       };
       tick();
     }

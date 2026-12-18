@@ -279,7 +279,6 @@ export const initI18n = () => {
     // chrome around them changes with the language.
     setText('posts-eyebrow', data.labels.eyebrows.posts);
     setText('posts-title', data.labels.headings.posts);
-    setText('posts-linkedin-label', data.labels.fromLinkedIn);
     // A locale JSON cached from before this section shipped has no `reading`;
     // the shelf then keeps the language it was served in.
     if (readSection && data.reading) {

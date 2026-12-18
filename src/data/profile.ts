@@ -186,7 +186,7 @@ export const profile: Profile = {
       ],
     },
     {
-      role: 'Software Engineer (part-time)',
+      role: 'Software Engineer',
       org: 'EZ Pro Billing and Collection Inc.',
       location: 'New York, NY',
       period: 'Sep 2021 – May 2023',

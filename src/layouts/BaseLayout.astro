@@ -158,28 +158,6 @@ import '../styles/ui.css';
     <slot />
 
     <script>
-      // Buttery wheel scrolling: Lenis eases wheel input toward its target on
-      // an rAF loop. Loaded as a pointer-gated dynamic import so touch-only
-      // devices (which keep native scrolling anyway) never download the chunk;
-      // reduced-motion users keep instant scrolling. Scroll events still fire
-      // natively so every existing scroll listener works unchanged. Exposed as
-      // window.__lenis so anchor navigation routes through it: any external
-      // per-frame scrollTo animation would fight the lerp.
-      if (
-        !window.matchMedia('(prefers-reduced-motion: reduce)').matches &&
-        window.matchMedia('(pointer: fine)').matches
-      ) {
-        import('lenis').then(({ default: Lenis }) => {
-          const lenis = new Lenis({ duration: 1.1, smoothWheel: true, syncTouch: false });
-          (window as any).__lenis = lenis;
-          const raf = (time: number) => {
-            lenis.raf(time);
-            requestAnimationFrame(raf);
-          };
-          requestAnimationFrame(raf);
-        });
-      }
-
       document.addEventListener('click', (e) => {
         const target = e.target as Element;
         if (target.closest('.section-block h2')) {
@@ -191,15 +169,17 @@ import '../styles/ui.css';
       // Fresh loads start at the top unless the URL names a section. A hash
       // is the visitor's stated destination (a shared /#projects link, a
       // bookmark); resetting it here silently broke every deep link the site
-      // itself mints via pushState.
+      // itself mints via pushState. 'instant' because html carries
+      // scroll-behavior: smooth, which would otherwise glide a restored
+      // mid-page reload back to the top.
       window.addEventListener('pageshow', (e) => {
         if (e.persisted && !location.hash) {
-          window.scrollTo(0, 0);
+          window.scrollTo({ top: 0, behavior: 'instant' });
         }
       });
 
       window.addEventListener('load', () => {
-        if (!location.hash) window.scrollTo(0, 0);
+        if (!location.hash) window.scrollTo({ top: 0, behavior: 'instant' });
         const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         document.body.classList.add('intro-done');
         if (prefersReduced) {

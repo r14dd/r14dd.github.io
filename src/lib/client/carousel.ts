@@ -5,7 +5,6 @@ let carouselAbort: AbortController | null = null;
 let scrollEndTimer: ReturnType<typeof setTimeout> | null = null;
 let hintObs: IntersectionObserver | null = null;
 let autoObs: IntersectionObserver | null = null;
-const DOT_COUNT = 5;
 
 const prefersReducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -58,19 +57,12 @@ export function initCarousel() {
 
   const slideLabel = state.currentProfile?.labels?.chrome?.carouselSlide || 'Slide {n}';
   dotsEl.innerHTML = '';
-  for (let i = 0; i < DOT_COUNT; i++) {
+  for (let i = 0; i < count; i++) {
     const d = document.createElement('button');
     d.type = 'button';
     d.className = 'car-dot' + (i === 0 ? ' on' : '');
     d.setAttribute('aria-label', slideLabel.replace('{n}', String(i + 1)));
-    d.addEventListener(
-      'click',
-      () => {
-        const cardIdx = Math.round((i / (DOT_COUNT - 1)) * (count - 1));
-        goTo(cardIdx);
-      },
-      { signal },
-    );
+    d.addEventListener('click', () => goTo(i), { signal });
     dotsEl.appendChild(d);
   }
 
@@ -89,12 +81,9 @@ export function initCarousel() {
     return (((physIdx - 1) % count) + count) % count;
   };
 
-  const cardToDot = (cardIdx: number) => Math.round((cardIdx / (count - 1)) * (DOT_COUNT - 1));
-
   const syncDots = () => {
     const logical = getLogicalIndex();
-    const dotIdx = cardToDot(logical);
-    dotsEl.querySelectorAll('.car-dot').forEach((d, j) => d.classList.toggle('on', j === dotIdx));
+    dotsEl.querySelectorAll('.car-dot').forEach((d, j) => d.classList.toggle('on', j === logical));
     return logical;
   };
 

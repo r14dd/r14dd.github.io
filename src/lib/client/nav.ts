@@ -1,14 +1,14 @@
 // @ts-nocheck: verbatim move of the (never type-checked) inline script.
-// Section navigation: hash deep-links, side-nav active tracking, Lenis-aware
-// smooth anchor scrolling, the mobile nav pill, and the hero parallax that
+// Section navigation: hash deep-links, side-nav active tracking, smooth
+// anchor scrolling, the mobile nav pill, and the hero parallax that
 // shares the same rAF-throttled scroll handler.
-import { prefersReducedMotion, scrollBehavior } from './motion';
+import { scrollBehavior } from './motion';
 
 export let navLinks = [];
 export let mobileMenuLinks = [];
 export let setActiveLink = () => {};
 export let refreshActiveLink = () => {};
-export let smoothScrollTo = (_el, _duration = 480) => {};
+export let smoothScrollTo = (_el) => {};
 
 export const initNav = () => {
   const openFromHash = () => {
@@ -16,7 +16,7 @@ export const initNav = () => {
     if (!id) return;
     const section = document.getElementById(id);
     if (!section) return;
-    section.scrollIntoView({ behavior: scrollBehavior, block: 'start' });
+    smoothScrollTo(section);
   };
 
   window.addEventListener('hashchange', openFromHash);
@@ -60,26 +60,34 @@ export const initNav = () => {
     setActiveLink();
   };
 
-  smoothScrollTo = (el, duration = 480) => {
-    const lenis = window.__lenis;
-    if (lenis) {
-      lenis.scrollTo(el, { offset: -24 });
-      return;
-    }
-    const end = el.getBoundingClientRect().top + window.scrollY - 24;
-    if (prefersReducedMotion) {
-      window.scrollTo(0, end);
-      return;
-    }
-    const start = window.scrollY;
-    const startTime = performance.now();
-    const easeOutQuart = (t) => 1 - Math.pow(1 - t, 4);
-    const step = (now) => {
-      const elapsed = Math.min((now - startTime) / duration, 1);
-      window.scrollTo(0, start + (end - start) * easeOutQuart(elapsed));
-      if (elapsed < 1) requestAnimationFrame(step);
+  // Native scroll to 24px above the target. Sections use content-visibility:
+  // auto, so the ones a smooth scroll passes get their real height mid-flight
+  // and move the target; re-aim whenever it moves until the scroll arrives.
+  // Any user scroll input, or a newer call, retires the running re-aim loop
+  // so it never pulls the page back against the visitor.
+  let scrollGen = 0;
+  const retire = () => scrollGen++;
+  for (const type of ['wheel', 'touchstart', 'keydown'])
+    window.addEventListener(type, retire, { capture: true, passive: true });
+  smoothScrollTo = (el) => {
+    const gen = ++scrollGen;
+    const dest = () => el.getBoundingClientRect().top + window.scrollY - 24;
+    let top = dest();
+    window.scrollTo({ top, behavior: scrollBehavior });
+    if (scrollBehavior !== 'smooth') return;
+    const until = performance.now() + 3000;
+    const check = () => {
+      if (gen !== scrollGen) return;
+      const next = dest();
+      if (Math.abs(next - top) > 1) {
+        top = next;
+        window.scrollTo({ top, behavior: 'smooth' });
+      }
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      if (Math.abs(window.scrollY - Math.min(top, max)) > 1 && performance.now() < until)
+        requestAnimationFrame(check);
     };
-    requestAnimationFrame(step);
+    requestAnimationFrame(check);
   };
 
   navLinks.forEach((link) => {

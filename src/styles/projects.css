@@ -248,6 +248,23 @@ html.light .proj-card {
   }
 }
 
+/* Open Source entries differ a lot in length, so equal-height grid rows left a
+   hole under the shorter card of each pair. Two balanced columns let every
+   card hug its own content. The cards drop out of the parent grid here, so the
+   head-to-text spacing the subgrid used to inherit is set on the card. */
+@media (min-width: 769px) {
+  .proj-grid.oss-flow {
+    display: block;
+    columns: 2;
+    column-gap: 0.85rem;
+  }
+  .oss-flow > .proj-card {
+    row-gap: 0.85rem;
+    break-inside: avoid;
+    margin-bottom: 0.85rem;
+  }
+}
+
 .project-impact {
   margin-top: 0.6rem;
   color: var(--text-soft);
@@ -689,49 +706,6 @@ html.light .proj-card-feature {
   margin: 0;
 }
 
-/* LinkedIn posts under the essays: a label and one clipped line per post. */
-.post-feed {
-  margin-top: 1.5rem;
-  padding: 0 0.8rem;
-  font-size: var(--text-sm);
-}
-
-.post-feed .mono {
-  color: var(--muted);
-  font-size: var(--text-xs);
-}
-
-.post-feed ul {
-  list-style: none;
-  padding: 0;
-  margin: 0.4rem 0 0;
-}
-
-.post-feed a {
-  display: block;
-  padding: 0.2rem 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-soft);
-  text-decoration: none;
-  /* The global link underline is sized to the box, and this box is the row. */
-  background-image: none;
-  transition: color 0.2s var(--ease-out);
-}
-
-.post-feed a:hover {
-  color: var(--accent);
-}
-
-/* Phones run the cards full-bleed (above), so their text sits on the section
-   edge; the list follows. */
-@media (max-width: 480px) {
-  .post-feed {
-    padding: 0;
-  }
-}
-
 /* Reading: one shelf of book covers per writer. */
 .shelf-writer {
   font-size: 0.98rem;
@@ -844,8 +818,10 @@ html.light .proj-card-feature {
   background-image: none;
 }
 
-.as-list a:hover code {
-  text-decoration: underline;
+.as-list a:hover code,
+.as-list a:focus-visible code {
+  text-decoration: none;
+  color: var(--text);
 }
 
 .as-list code {

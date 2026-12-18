@@ -414,7 +414,7 @@ export const buildOpenSource = (data: I18nProfile): string => {
   return `
         <div class="sec-eyebrow">${esc(data.labels.eyebrows.openSource)}</div>
         <h2 class="sec-title">${esc(data.labels.headings.openSource)}</h2>
-        <div class="proj-grid">
+        <div class="proj-grid oss-flow">
           ${data.openSource
             .map(
               (o) => `

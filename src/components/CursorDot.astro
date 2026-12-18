@@ -11,33 +11,23 @@
     document.body.classList.add('cursor-active');
     let mouseX = 0,
       mouseY = 0,
-      dotX = 0,
-      dotY = 0,
       dotVisible = false,
       dotScale = 1;
 
-    let dotAnimId: number | null = null;
-    const animateDot = () => {
-      dotX += (mouseX - dotX) * 0.15;
-      dotY += (mouseY - dotY) * 0.15;
-      cursorDot.style.transform = `translate3d(${dotX - 2.5}px, ${dotY - 2.5}px, 0) scale(${dotScale})`;
-      if (Math.abs(mouseX - dotX) + Math.abs(mouseY - dotY) > 0.1) {
-        dotAnimId = requestAnimationFrame(animateDot);
-      } else {
-        dotAnimId = null;
-      }
+    // The dot sits exactly on the pointer: position is written straight from
+    // the event, with no easing, so it never trails the real cursor.
+    const render = () => {
+      cursorDot.style.transform = `translate3d(${mouseX - 2.5}px, ${mouseY - 2.5}px, 0) scale(${dotScale})`;
     };
 
     document.addEventListener('mousemove', (e) => {
       mouseX = e.clientX;
       mouseY = e.clientY;
       if (!dotVisible) {
-        dotX = mouseX;
-        dotY = mouseY;
         dotVisible = true;
         cursorDot.style.opacity = '1';
       }
-      if (!dotAnimId) dotAnimId = requestAnimationFrame(animateDot);
+      render();
     });
 
     document.addEventListener('mouseleave', () => {
@@ -47,6 +37,7 @@
 
     document.addEventListener('mouseover', (e) => {
       dotScale = e.target instanceof Element && e.target.closest('a, button') ? 3 : 1;
+      if (dotVisible) render();
     });
   }
 </script>

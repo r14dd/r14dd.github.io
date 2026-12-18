@@ -80,7 +80,6 @@ type Labels = {
     experience: string;
     projects: string;
     openSource: string;
-    agentSkills: string;
     teaching: string;
     education: string;
     skills: string;
@@ -100,6 +99,7 @@ type Labels = {
     experience: string;
     projects: string;
     openSource: string;
+    agentSkills: string;
     teaching: string;
     education: string;
     skills: string;
@@ -130,7 +130,6 @@ type Labels = {
   taRole: string;
   headTARole: string;
   simulate: string;
-  fromLinkedIn: string;
   projectDetails: string;
   favoriteBook: string;
   // {n}
@@ -250,7 +249,7 @@ export const profiles: Record<string, I18nProfile> = {
         education: 'Education',
         skills: 'Skills',
         recommendations: 'Recommendations',
-        posts: 'Essays',
+        posts: 'Writing',
         connect: 'Connect',
       },
       links: {
@@ -282,7 +281,7 @@ export const profiles: Record<string, I18nProfile> = {
         teaching: 'Courses taught',
         education: 'BS, Computer Science',
         recommendations: 'What colleagues say',
-        posts: 'Essays',
+        posts: 'Writing',
         reading: 'By writer',
       },
       heroEyebrow: 'AI & Software Engineer · Baku, Azerbaijan',
@@ -302,7 +301,6 @@ export const profiles: Record<string, I18nProfile> = {
       taRole: 'Teaching Assistant',
       headTARole: 'Head Teaching Assistant',
       simulate: 'Simulate',
-      fromLinkedIn: 'From LinkedIn',
       projectDetails: 'Details',
       favoriteBook: 'Favorite',
       mergedPrs: '{n} merged PRs',
@@ -388,8 +386,8 @@ export const profiles: Record<string, I18nProfile> = {
         resumeBuiltFrom: 'built from',
         resumeBack: 'riad.cc',
         resumeFull: 'Everything',
-        resumeOnePage: 'One page',
-        resumePageEnd: 'the printed page ends here',
+        resumeOnePage: 'Two pages',
+        resumePageEnd: 'page 1 ends here',
         carouselRole: 'carousel',
         slideRole: 'slide',
       },
@@ -432,8 +430,8 @@ export const profiles: Record<string, I18nProfile> = {
             text: 'Email, GitHub, LinkedIn. Or throw a paper airplane; it lands in my inbox.',
           },
           resume: {
-            title: 'The one-page version',
-            text: 'The resume is a page on this site. It prints to one sheet, in three languages.',
+            title: 'The two-page version',
+            text: 'The resume is a page on this site. It prints to two sheets, in three languages.',
             link: '/resume/',
             linkLabel: 'Open the resume',
           },
@@ -523,7 +521,7 @@ export const profiles: Record<string, I18nProfile> = {
         ],
       },
       {
-        role: 'Разработчик программного обеспечения (частичная занятость)',
+        role: 'Разработчик программного обеспечения',
         org: 'EZ Pro Billing and Collection Inc.',
         location: 'New York, NY',
         period: 'Сен 2021 – Май 2023',
@@ -846,7 +844,7 @@ export const profiles: Record<string, I18nProfile> = {
         education: 'Образование',
         skills: 'Навыки',
         recommendations: 'Рекомендации',
-        posts: 'Эссе',
+        posts: 'Статьи',
         connect: 'Связь',
       },
       links: {
@@ -878,7 +876,7 @@ export const profiles: Record<string, I18nProfile> = {
         teaching: 'Курсы, которые я вёл',
         education: 'Бакалавр компьютерных наук',
         recommendations: 'Отзывы коллег',
-        posts: 'Эссе',
+        posts: 'Статьи',
         reading: 'По авторам',
       },
       heroEyebrow: 'Инженер ИИ и ПО · Баку, Азербайджан',
@@ -898,7 +896,6 @@ export const profiles: Record<string, I18nProfile> = {
       taRole: 'Ассистент преподавателя',
       headTARole: 'Старший ассистент преподавателя',
       simulate: 'Симуляция',
-      fromLinkedIn: 'Из LinkedIn',
       projectDetails: 'Подробнее',
       favoriteBook: 'Любимая',
       mergedPrs: '{n} принятых PR',
@@ -984,8 +981,8 @@ export const profiles: Record<string, I18nProfile> = {
         resumeBuiltFrom: 'собрано из',
         resumeBack: 'riad.cc',
         resumeFull: 'Всё',
-        resumeOnePage: 'Одна страница',
-        resumePageEnd: 'здесь заканчивается печатная страница',
+        resumeOnePage: 'Две страницы',
+        resumePageEnd: 'здесь заканчивается первая страница',
         carouselRole: 'карусель',
         slideRole: 'слайд',
       },
@@ -1028,8 +1025,8 @@ export const profiles: Record<string, I18nProfile> = {
             text: 'Эл. почта, GitHub, LinkedIn. Или запустите бумажный самолётик: он прилетит ко мне во входящие.',
           },
           resume: {
-            title: 'Версия на одну страницу',
-            text: 'Резюме представляет собой страницу на этом сайте. Печатается на одном листе, на трёх языках.',
+            title: 'Версия на две страницы',
+            text: 'Резюме представляет собой страницу на этом сайте. Печатается на двух листах, на трёх языках.',
             link: '/ru/resume/',
             linkLabel: 'Открыть резюме',
           },
@@ -1119,7 +1116,7 @@ export const profiles: Record<string, I18nProfile> = {
         ],
       },
       {
-        role: 'Proqram mühəndisi (yarımştat)',
+        role: 'Proqram mühəndisi',
         org: 'EZ Pro Billing and Collection Inc.',
         location: 'New York, NY',
         period: 'Sen 2021 – May 2023',
@@ -1444,7 +1441,7 @@ export const profiles: Record<string, I18nProfile> = {
         education: 'Təhsil',
         skills: 'Bacarıqlar',
         recommendations: 'Tövsiyələr',
-        posts: 'Esselər',
+        posts: 'Yazılar',
         connect: 'Əlaqə',
       },
       links: {
@@ -1476,7 +1473,7 @@ export const profiles: Record<string, I18nProfile> = {
         teaching: 'Tədris etdiyim kurslar',
         education: 'Kompüter elmləri, bakalavr',
         recommendations: 'Həmkarların rəyləri',
-        posts: 'Esselər',
+        posts: 'Yazılar',
         reading: 'Müəlliflər üzrə',
       },
       heroEyebrow: 'AI və Proqram Mühəndisi · Bakı, Azərbaycan',
@@ -1496,7 +1493,6 @@ export const profiles: Record<string, I18nProfile> = {
       taRole: 'Tədris assistenti',
       headTARole: 'Baş tədris assistenti',
       simulate: 'Simulyasiya',
-      fromLinkedIn: 'LinkedIn-dən',
       projectDetails: 'Ətraflı',
       favoriteBook: 'Sevimli',
       mergedPrs: '{n} qəbul edilmiş PR',
@@ -1582,8 +1578,8 @@ export const profiles: Record<string, I18nProfile> = {
         resumeBuiltFrom: 'mənbə',
         resumeBack: 'riad.cc',
         resumeFull: 'Hamısı',
-        resumeOnePage: 'Bir səhifə',
-        resumePageEnd: 'çap səhifəsi burada bitir',
+        resumeOnePage: 'İki səhifə',
+        resumePageEnd: 'birinci səhifə burada bitir',
         carouselRole: 'karusel',
         slideRole: 'slayd',
       },
@@ -1626,8 +1622,8 @@ export const profiles: Record<string, I18nProfile> = {
             text: 'E-poçt, GitHub, LinkedIn. Ya da kağız təyyarə atın, birbaşa mənə çatır.',
           },
           resume: {
-            title: 'Bir səhifəlik versiya',
-            text: 'CV bu saytda bir səhifədir. Üç dildə bir vərəqə çap olunur.',
+            title: 'İki səhifəlik versiya',
+            text: 'CV bu saytda ayrıca səhifədir. Üç dildə iki vərəqə çap olunur.',
             link: '/az/resume/',
             linkLabel: 'CV-ni aç',
           },

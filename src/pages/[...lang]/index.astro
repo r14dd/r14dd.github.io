@@ -2,7 +2,6 @@
 import { getCollection } from 'astro:content';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import { profiles } from '../../data/profile-i18n';
-import linkedinPosts from '../../data/linkedin-posts.json';
 import '../../styles/toys.css';
 // Page-level: the Raft project modal mounts the live cluster here. Kept out
 // of BaseLayout so pages that can't host one don't inline the stylesheet.
@@ -51,12 +50,6 @@ const clientProfile = {
 const essays = (await getCollection('writing', ({ data }) => !data.draft)).sort(
   (a, b) => a.data.order - b.data.order,
 );
-// One line per LinkedIn post. The sync strips hashtag-only lines and short
-// links, which can leave a post with no text at all: skip those.
-const linkedinLines = linkedinPosts
-  .map((p) => ({ url: p.url, line: p.text.split('\n')[0].trim() }))
-  .filter((p) => p.line)
-  .slice(0, 3);
 const LANG_ORDER = ['en', 'ru', 'az'];
 const LANG_LABELS: Record<string, string> = {
   en: 'English',
@@ -243,7 +236,7 @@ const structuredData = JSON.stringify({
           <span class="dot dot-yellow"></span>
           <span class="dot dot-green"></span>
         </div>
-        <div class="terminal-body" data-lenis-prevent>
+        <div class="terminal-body">
           <div class="terminal-line">
             <span class="terminal-prompt">→</span>
             <span class="terminal-cmd">whoami</span>
@@ -409,28 +402,6 @@ const structuredData = JSON.stringify({
           ))
         }
       </div>
-      {
-        /* The newest few LinkedIn posts (scripts/sync-linkedin.mjs), one line
-           each, in the language they were written in. */
-      }
-      {
-        linkedinLines.length > 0 && (
-          <div class="post-feed">
-            <span class="mono" id="posts-linkedin-label">
-              {profile.labels.fromLinkedIn}
-            </span>
-            <ul>
-              {linkedinLines.map((p) => (
-                <li>
-                  <a href={p.url} target="_blank" rel="noopener">
-                    {p.line}
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )
-      }
     </section>
 
     <section id="reading" class="section-block" data-label={profile.labels.headings.reading}>
@@ -499,7 +470,7 @@ const structuredData = JSON.stringify({
       />
       <span class="cmd-kbd">ESC</span>
     </div>
-    <div class="cmd-results" id="cmd-results" role="listbox" data-lenis-prevent></div>
+    <div class="cmd-results" id="cmd-results" role="listbox"></div>
     <div class="cmd-footer">
       <span class="cmd-footer-hint" id="cmd-hint-navigate"
         ><span class="cmd-kbd">↑↓</span> {profile.labels.chrome.cmdHintNavigate}</span
@@ -634,7 +605,7 @@ const structuredData = JSON.stringify({
         stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"></path></svg
       >
     </button>
-    <div class="proj-modal-card" id="proj-modal-card" data-lenis-prevent></div>
+    <div class="proj-modal-card" id="proj-modal-card"></div>
   </div>
 
   <script>
