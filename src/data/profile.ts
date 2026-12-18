@@ -30,6 +30,8 @@ export type OpenSource = {
   merged: number;
   /** false keeps it off the one-page resume (site and hero count still include it). */
   onResume?: boolean;
+  /** Bullets kept on the one-page resume, from the top; the site shows them all. */
+  resumeBullets?: number;
   tech: string[];
   period: string;
   bullets: OssBullet[];
@@ -441,6 +443,8 @@ export const profile: Profile = {
             'LangGraph',
             'LangChain',
             'Deep Agents',
+            'MCP',
+            'A2A',
             'Langfuse',
             'OpenAI API',
             'Anthropic API',
@@ -517,6 +521,7 @@ export const profile: Profile = {
       repo: 'mlflow/mlflow',
       url: 'https://github.com/mlflow/mlflow/pulls?q=is%3Apr+author%3Ar14dd+is%3Amerged',
       merged: 9,
+      resumeBullets: 1,
       tech: ['Python', 'AI Gateway'],
       period: 'Sep – Nov 2026',
       bullets: [
@@ -525,15 +530,15 @@ export const profile: Profile = {
           prs: [26269, 26270, 26526],
         },
         {
-          text: 'Fixed Gemini replies that silently dropped text or tool calls, and Anthropic and Gemini tool calls reported as finish_reason "stop", which ended agent loops early',
+          text: 'Fixed Gemini replies that silently dropped text or tool calls, and Anthropic and Gemini tool calls reported as finish_reason "stop", ending agent loops early',
           prs: [26109, 26446, 26390],
         },
         {
-          text: 'Reported Bedrock prompt-cache tokens in gateway usage, where cache hits had been invisible',
+          text: 'Reported Bedrock prompt-cache tokens in gateway usage, which hid cache hits',
           prs: [26835],
         },
         {
-          text: 'Kept traced string outputs that look like JSON as strings in the SQL store and OTLP export, so re-scoring stored traces with mlflow.genai.evaluate gets back what the app returned',
+          text: 'Kept traced string outputs that look like JSON as strings in the SQL store and OTLP export, so re-scoring stored traces returns what the app returned',
           prs: [26968, 27085],
         },
       ],
@@ -543,6 +548,7 @@ export const profile: Profile = {
       repo: 'youki-dev/youki',
       url: 'https://github.com/youki-dev/youki/pulls?q=is%3Apr+author%3Ar14dd+is%3Amerged',
       merged: 5,
+      resumeBullets: 1,
       tech: ['Rust', 'OCI runtime', 'cgroups'],
       period: 'Sep – Nov 2026',
       bullets: [
@@ -551,7 +557,7 @@ export const profile: Profile = {
           prs: [3744],
         },
         {
-          text: 'Fixed rootless create succeeding while the process stayed outside its requested cgroup, so it now fails with the permission error',
+          text: 'Fixed rootless create succeeding while the process stayed outside its requested cgroup: it now fails with the permission error',
           prs: [3803],
         },
       ],
@@ -566,7 +572,7 @@ export const profile: Profile = {
       period: 'Dec 2026',
       bullets: [
         {
-          text: 'Made the HTTP server reject duplicate session id and protocol version headers, where it had silently used the first value',
+          text: 'Made the HTTP server reject duplicate session id and protocol version headers, which silently used the first value',
           prs: [1668],
         },
       ],
@@ -581,11 +587,11 @@ export const profile: Profile = {
       period: 'Dec 2026',
       bullets: [
         {
-          text: 'Made Cache-Control directive names match case-insensitively, so No-Store is no longer parsed as an unknown extension',
+          text: 'Made Cache-Control directive names match case-insensitively, so No-Store no longer parses as an unknown extension',
           prs: [4558],
         },
         {
-          text: 'Kept the query string on the actix-files trailing-slash redirect, so /dir?x=1 no longer loses its parameters',
+          text: 'Kept the query string on the actix-files trailing-slash redirect: /dir?x=1 no longer loses its parameters',
           prs: [4564],
         },
       ],

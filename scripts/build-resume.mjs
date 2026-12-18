@@ -58,10 +58,12 @@ const openSource = p.openSource
   .map((o) => {
     const head = `\\textbf{${esc(o.name)}} \\href{${esc(o.url)}}{\\textit{${esc(p.labels.mergedPrs.replace('{n}', o.merged))}}} $|$ \\emph{${esc(o.tech.join(', '))}}`;
     return `\\resumeProjectHeading{${head}}{${esc(o.period)}}\n${bullets(
-      o.bullets.map(
-        (b) =>
-          `${esc(b.text)} (${b.prs.map((n) => `\\href{https://github.com/${o.repo}/pull/${n}}{\\#${n}}`).join(', ')})`,
-      ),
+      o.bullets
+        .slice(0, o.resumeBullets ?? o.bullets.length)
+        .map(
+          (b) =>
+            `${esc(b.text)} (${b.prs.map((n) => `\\href{https://github.com/${o.repo}/pull/${n}}{\\#${n}}`).join(', ')})`,
+        ),
       true,
     )}`;
   })

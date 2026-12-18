@@ -534,7 +534,7 @@ export const profiles: Record<string, I18nProfile> = {
     openSource: [
       {
         ...profile.openSource[0],
-        period: 'Сен – Окт 2026',
+        period: 'Сен – Ноя 2026',
         bullets: ossBullets(0, [
           'Исправил потоковую передачу вызовов инструментов в адаптерах AI Gateway для Anthropic, Gemini, LiteLLM и Bedrock: параллельные вызовы делили один индекс, и OpenAI-совместимые клиенты теряли или склеивали все вызовы, кроме первого',
           'Исправил ответы Gemini, в которых молча пропадали текст или вызовы инструментов, а также вызовы инструментов Anthropic и Gemini, которые отдавались с finish_reason "stop" и преждевременно завершали циклы агента',
@@ -544,7 +544,7 @@ export const profiles: Record<string, I18nProfile> = {
       },
       {
         ...profile.openSource[1],
-        period: 'Сен 2026',
+        period: 'Сен – Ноя 2026',
         bullets: ossBullets(1, [
           'Исправил утечку файлового дескриптора D-Bus без SOCK_CLOEXEC в контейнеры при systemd cgroups',
           'Исправил rootless create, который завершался успешно, пока процесс оставался вне запрошенной cgroup: теперь он падает с ошибкой прав доступа',
@@ -562,6 +562,7 @@ export const profiles: Record<string, I18nProfile> = {
         period: 'Дек 2026',
         bullets: ossBullets(3, [
           'Сделал имена директив Cache-Control нечувствительными к регистру: No-Store больше не разбирается как неизвестное расширение',
+          'Сохранил строку запроса в редиректе actix-files на путь со слешем в конце: /dir?x=1 больше не теряет параметры',
         ]),
       },
     ],
@@ -1127,7 +1128,7 @@ export const profiles: Record<string, I18nProfile> = {
     openSource: [
       {
         ...profile.openSource[0],
-        period: 'Sen – Okt 2026',
+        period: 'Sen – Noy 2026',
         bullets: ossBullets(0, [
           'AI Gateway-in Anthropic, Gemini, LiteLLM və Bedrock adapterlərində tool-call axınını düzəltdim: paralel çağırışlar eyni indeksi bölüşürdü, ona görə OpenAI üslublu klientlər birincidən başqa hamısını itirir və ya birləşdirirdi',
           'Mətni və ya tool-call-ları səssizcə atan Gemini cavablarını, həmçinin finish_reason "stop" kimi bildirilən və agent dövrlərini vaxtından əvvəl bitirən Anthropic və Gemini tool-call-larını düzəltdim',
@@ -1137,7 +1138,7 @@ export const profiles: Record<string, I18nProfile> = {
       },
       {
         ...profile.openSource[1],
-        period: 'Sen 2026',
+        period: 'Sen – Noy 2026',
         bullets: ossBullets(1, [
           'SOCK_CLOEXEC olmadan açılan D-Bus soketinin fd-sinin systemd cgroups altında konteynerlərə sızmasını düzəltdim',
           'Prosesin tələb olunan cgroup-dan kənarda qalmasına baxmayaraq uğurla bitən rootless create-i düzəltdim: indi icazə xətası ilə uğursuz olur',
@@ -1155,6 +1156,7 @@ export const profiles: Record<string, I18nProfile> = {
         period: 'Dek 2026',
         bullets: ossBullets(3, [
           'Cache-Control direktiv adlarının böyük-kiçik hərfdən asılı olmadan tanınmasını təmin etdim: No-Store artıq naməlum genişlənmə kimi oxunmur',
+          'actix-files-in sonunda slaş olan yola yönləndirməsində sorğu sətrini saxladım: /dir?x=1 artıq parametrlərini itirmir',
         ]),
       },
     ],
