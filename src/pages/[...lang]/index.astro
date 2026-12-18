@@ -11,6 +11,7 @@ import {
   buildExperience,
   buildProjects,
   buildOpenSource,
+  buildAgentSkills,
   buildTeaching,
   buildEducation,
   buildReading,
@@ -204,6 +205,7 @@ const structuredData = JSON.stringify({
     <a href="#experience">{profile.labels.nav.experience}</a>
     <a href="#projects">{profile.labels.nav.projects}</a>
     <a href="#open-source">{profile.labels.nav.openSource}</a>
+    <a href="#agent-skills">{profile.labels.headings.agentSkills}</a>
     <a href="#skills">{profile.labels.nav.skills}</a>
     <a href="#teaching">{profile.labels.nav.teaching}</a>
     <a href="#education">{profile.labels.nav.education}</a>
@@ -363,6 +365,14 @@ const structuredData = JSON.stringify({
     </section>
 
     <section
+      id="agent-skills"
+      class="section-block"
+      data-label={profile.labels.headings.agentSkills}
+    >
+      <Fragment set:html={buildAgentSkills(profile)} />
+    </section>
+
+    <section
       id="skills"
       class="section-block skill-section"
       data-label={profile.labels.headings.skills}
@@ -441,6 +451,7 @@ const structuredData = JSON.stringify({
       <a href="#experience">{profile.labels.nav.experience}</a>
       <a href="#projects">{profile.labels.nav.projects}</a>
       <a href="#open-source">{profile.labels.nav.openSource}</a>
+      <a href="#agent-skills">{profile.labels.headings.agentSkills}</a>
       <a href="#skills">{profile.labels.nav.skills}</a>
       <a href="#teaching">{profile.labels.nav.teaching}</a>
       <a href="#education">{profile.labels.nav.education}</a>

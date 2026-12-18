@@ -21,7 +21,7 @@ const ossBullets = (i: number, texts: string[]) => {
       `profile-i18n: openSource[${i}] has ${base.length} bullets, got ${texts.length}`,
     );
   }
-  return texts.map((text, j) => ({ text, prs: base[j].prs }));
+  return texts.map((text, j) => ({ text, prs: base[j].prs, advisories: base[j].advisories }));
 };
 
 // Merge a language's project translations over the canonical EN projects by
@@ -80,6 +80,7 @@ type Labels = {
     experience: string;
     projects: string;
     openSource: string;
+    agentSkills: string;
     teaching: string;
     education: string;
     skills: string;
@@ -264,6 +265,7 @@ export const profiles: Record<string, I18nProfile> = {
         experience: 'Experience',
         projects: 'Projects',
         openSource: 'Open Source',
+        agentSkills: 'Agent skills',
         teaching: 'Teaching',
         education: 'Education',
         skills: 'Technical Skills',
@@ -563,6 +565,7 @@ export const profiles: Record<string, I18nProfile> = {
         bullets: ossBullets(3, [
           'Сделал имена директив Cache-Control нечувствительными к регистру: No-Store больше не разбирается как неизвестное расширение',
           'Сохранил строку запроса в редиректе actix-files на путь со слешем в конце: /dir?x=1 больше не теряет параметры',
+          'Сообщил о двух уязвимостях в закрытом порядке; обе исправлены и опубликованы как advisories с указанием меня автором отчёта: запрос awc сохранял явный адрес сервера после редиректа на другой origin и мог попасть не на тот сервер (высокая, исправлено в awc 3.11.3), а actix-http не ограничивал байты расширений чанков и трейлеров, и они обходили лимиты размера тела (средняя, исправлено в actix-http 3.23.2)',
         ]),
       },
     ],
@@ -858,6 +861,7 @@ export const profiles: Record<string, I18nProfile> = {
         experience: 'Опыт',
         projects: 'Проекты',
         openSource: 'Открытый исходный код',
+        agentSkills: 'Скиллы для агентов',
         teaching: 'Преподавание',
         education: 'Образование',
         skills: 'Технические навыки',
@@ -1157,6 +1161,7 @@ export const profiles: Record<string, I18nProfile> = {
         bullets: ossBullets(3, [
           'Cache-Control direktiv adlarının böyük-kiçik hərfdən asılı olmadan tanınmasını təmin etdim: No-Store artıq naməlum genişlənmə kimi oxunmur',
           'actix-files-in sonunda slaş olan yola yönləndirməsində sorğu sətrini saxladım: /dir?x=1 artıq parametrlərini itirmir',
+          'İki zəifliyi bağlı qaydada bildirdim; hər ikisi düzəldilib və müəllif kimi mənim adımla advisory kimi dərc olunub: awc sorğusu açıq server ünvanını başqa origin-ə yönləndirmədən sonra da saxlayır və səhv serverə çata bilirdi (yüksək, awc 3.11.3-də düzəldilib), actix-http isə chunk uzantı və trailer baytlarını məhdudlaşdırmırdı, onlar gövdə ölçüsü limitlərindən yayınırdı (orta, actix-http 3.23.2-də düzəldilib)',
         ]),
       },
     ],
@@ -1454,6 +1459,7 @@ export const profiles: Record<string, I18nProfile> = {
         experience: 'Təcrübə',
         projects: 'Layihələr',
         openSource: 'Açıq mənbə',
+        agentSkills: 'Agent skill-ləri',
         teaching: 'Tədris',
         education: 'Təhsil',
         skills: 'Texniki bacarıqlar',

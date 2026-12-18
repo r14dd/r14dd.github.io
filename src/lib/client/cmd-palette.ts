@@ -66,6 +66,12 @@ export const initCmdPalette = () => {
       },
       {
         group: chrome.navigateGroup || 'Navigate',
+        label: state.currentProfile?.labels?.headings?.agentSkills,
+        icon: 'nav',
+        action: () => scrollCmd('agent-skills'),
+      },
+      {
+        group: chrome.navigateGroup || 'Navigate',
         label: nav.skills,
         icon: 'nav',
         action: () => scrollCmd('skills'),

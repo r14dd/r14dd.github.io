@@ -74,7 +74,6 @@ const routes: Route[] = [
   { path: '/lab/', main: '.lab-page' }, // no <main> here; real content wrapper
   { path: '/poll/', main: 'main.shell' },
   { path: '/writing/', main: 'main#main-content' },
-  { path: '/agent-skills/', main: 'main#main-content' },
   { path: '/writing/assume-the-model-cooperates-with-the-attacker/', main: 'main#main-content' },
   { path: '/admin/', main: 'main#dash' }, // present, but hidden until an admin key unlocks it
   { path: '/food/', main: 'main#food' }, // unlisted tracker; no fetch on load

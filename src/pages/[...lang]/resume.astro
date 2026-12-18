@@ -153,18 +153,31 @@ const canonical = `https://riad.cc${resumePath(lang)}`;
                   <span class="entry-when">{o.period}</span>
                 </div>
                 <ul>
-                  {o.bullets.map((b) => (
-                    <li>
-                      {b.text} (
-                      {b.prs.map((n, k) => (
-                        <>
-                          {k > 0 && ', '}
-                          <a href={`https://github.com/${o.repo}/pull/${n}`}>#{n}</a>
-                        </>
-                      ))}
-                      )
-                    </li>
-                  ))}
+                  {o.bullets.map((b) => {
+                    const refs = [
+                      ...b.prs.map((n) => ({
+                        href: `https://github.com/${o.repo}/pull/${n}`,
+                        label: `#${n}`,
+                      })),
+                      ...(b.advisories ?? []).map((id) => ({
+                        href: `https://github.com/${o.repo}/security/advisories/${id}`,
+                        label: id,
+                      })),
+                    ];
+                    return (
+                      <li>
+                        {b.text}
+                        {refs.length > 0 && ' ('}
+                        {refs.map((r, k) => (
+                          <>
+                            {k > 0 && ', '}
+                            <a href={r.href}>{r.label}</a>
+                          </>
+                        ))}
+                        {refs.length > 0 && ')'}
+                      </li>
+                    );
+                  })}
                 </ul>
               </div>
             ))

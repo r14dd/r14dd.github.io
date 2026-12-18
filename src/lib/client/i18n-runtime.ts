@@ -14,6 +14,7 @@ import {
   buildExperience,
   buildProjects,
   buildOpenSource,
+  buildAgentSkills,
   buildTeaching,
   buildEducation,
   buildReading,
@@ -233,6 +234,7 @@ export const initI18n = () => {
       data.labels.nav.experience,
       data.labels.nav.projects,
       data.labels.nav.openSource,
+      data.labels.headings.agentSkills,
       data.labels.nav.skills,
       data.labels.nav.teaching,
       data.labels.nav.education,
@@ -252,6 +254,7 @@ export const initI18n = () => {
     const expSection = document.getElementById('experience');
     const projSection = document.getElementById('projects');
     const ossSection = document.getElementById('open-source');
+    const skillsAgentSection = document.getElementById('agent-skills');
     const teachSection = document.getElementById('teaching');
     const eduSection = document.getElementById('education');
     const skillsSection = document.getElementById('skills');
@@ -266,6 +269,8 @@ export const initI18n = () => {
       animateBadges(projSection);
     }
     if (ossSection) ossSection.innerHTML = buildOpenSource(data);
+    if (skillsAgentSection && data.labels.headings.agentSkills)
+      skillsAgentSection.innerHTML = buildAgentSkills(data);
     if (teachSection) teachSection.innerHTML = buildTeaching(data);
     if (eduSection) eduSection.innerHTML = buildEducation(data);
     if (skillsSection) skillsSection.innerHTML = buildSkills(data);
@@ -287,6 +292,7 @@ export const initI18n = () => {
       expSection,
       projSection,
       ossSection,
+      skillsAgentSection,
       teachSection,
       eduSection,
       skillsSection,
@@ -304,6 +310,7 @@ export const initI18n = () => {
     expSection?.setAttribute('data-label', data.labels.headings.experience);
     projSection?.setAttribute('data-label', data.labels.headings.projects);
     ossSection?.setAttribute('data-label', data.labels.headings.openSource);
+    skillsAgentSection?.setAttribute('data-label', data.labels.headings.agentSkills);
     teachSection?.setAttribute('data-label', data.labels.headings.teaching);
     eduSection?.setAttribute('data-label', data.labels.headings.education);
     skillsSection?.setAttribute('data-label', data.labels.headings.skills);

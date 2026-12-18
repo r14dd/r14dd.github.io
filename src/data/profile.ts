@@ -18,7 +18,7 @@ export type Project = {
   badges?: { api: string; count: number; pillLabel: string; platform: string; link?: string }[];
 };
 
-export type OssBullet = { text: string; prs: number[] };
+export type OssBullet = { text: string; prs: number[]; advisories?: string[] };
 
 export type OpenSource = {
   name: string;
@@ -521,7 +521,6 @@ export const profile: Profile = {
       repo: 'mlflow/mlflow',
       url: 'https://github.com/mlflow/mlflow/pulls?q=is%3Apr+author%3Ar14dd+is%3Amerged',
       merged: 9,
-      resumeBullets: 1,
       tech: ['Python', 'AI Gateway'],
       period: 'Sep – Nov 2026',
       bullets: [
@@ -548,7 +547,6 @@ export const profile: Profile = {
       repo: 'youki-dev/youki',
       url: 'https://github.com/youki-dev/youki/pulls?q=is%3Apr+author%3Ar14dd+is%3Amerged',
       merged: 5,
-      resumeBullets: 1,
       tech: ['Rust', 'OCI runtime', 'cgroups'],
       period: 'Sep – Nov 2026',
       bullets: [
@@ -567,7 +565,6 @@ export const profile: Profile = {
       repo: 'modelcontextprotocol/rust-sdk',
       url: 'https://github.com/modelcontextprotocol/rust-sdk/pulls?q=is%3Apr+author%3Ar14dd+is%3Amerged',
       merged: 1,
-      onResume: false,
       tech: ['Rust', 'MCP', 'Streamable HTTP'],
       period: 'Dec 2026',
       bullets: [
@@ -582,7 +579,6 @@ export const profile: Profile = {
       repo: 'actix/actix-web',
       url: 'https://github.com/actix/actix-web/pulls?q=is%3Apr+author%3Ar14dd+is%3Amerged',
       merged: 2,
-      onResume: false,
       tech: ['Rust', 'HTTP'],
       period: 'Dec 2026',
       bullets: [
@@ -593,6 +589,11 @@ export const profile: Profile = {
         {
           text: 'Kept the query string on the actix-files trailing-slash redirect: /dir?x=1 no longer loses its parameters',
           prs: [4564],
+        },
+        {
+          text: 'Reported two vulnerabilities privately, both fixed and published as advisories with me credited as reporter: an awc request kept its explicit server address across a cross-origin redirect and could reach the wrong server (high, fixed in awc 3.11.3), and actix-http did not bound chunk extension and trailer bytes, so they got past payload size limits (medium, fixed in actix-http 3.23.2)',
+          prs: [],
+          advisories: ['GHSA-9pph-vqmg-8283', 'GHSA-whjw-r68g-gpmf'],
         },
       ],
     },
@@ -612,6 +613,8 @@ export const profile: Profile = {
           'LangChain',
           'RAG',
           'Guardrails',
+          'MCP',
+          'A2A',
           'OpenAI/Anthropic/Gemini APIs',
           'Ollama',
         ],
