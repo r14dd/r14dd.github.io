@@ -7,7 +7,7 @@ import { getBuildInfo } from '../../lib/buildinfo';
 // cut rules as scripts/build-resume.mjs decide what fits on the sheet (every
 // role and p.resume's bullet counts), so this page
 // and the PDF are the same document. Print it (⌘P) and the desk around the
-// sheet disappears; what comes out is the sheet, one page, in your language.
+// sheet disappears; what comes out is the sheet, two pages, in your language.
 export function getStaticPaths() {
   return Object.keys(profiles).map((lang) => ({
     params: { lang: lang === 'en' ? undefined : lang },
@@ -25,7 +25,7 @@ const LANGS = ['en', 'ru', 'az'];
 const resumePath = (l: string) => (l === 'en' ? '/resume/' : `/${l}/resume/`);
 const homePath = lang === 'en' ? '/' : `/${lang}/`;
 
-// Everything is rendered; what the one-page cut drops is flagged `cut` and
+// Everything is rendered; what the résumé cut drops is flagged `cut` and
 // hidden until the reader asks for the whole story (?full). Print always cuts.
 const roles = p.experience.map((e, i) => ({
   ...e,

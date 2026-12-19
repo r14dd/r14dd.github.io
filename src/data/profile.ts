@@ -28,9 +28,9 @@ export type OpenSource = {
   url: string;
   /** Merged upstream PRs; labels.mergedPrs renders it and the hero stat sums it. */
   merged: number;
-  /** false keeps it off the one-page resume (site and hero count still include it). */
+  /** false keeps it off the résumé (site and hero count still include it). */
   onResume?: boolean;
-  /** Bullets kept on the one-page resume, from the top; the site shows them all. */
+  /** Bullets kept on the résumé, from the top; the site shows them all. */
   resumeBullets?: number;
   tech: string[];
   period: string;
@@ -97,7 +97,7 @@ export type Profile = {
   /** Resume-only facts. Everything else in the PDF comes from the fields above. */
   resume: {
     phone: string;
-    /** Project ids to include, in order. The site shows all projects; the PDF fits one page. */
+    /** Project ids to include, in order. The site shows all projects; the PDF fits two. */
     projects: string[];
     /** Bullets kept per role, by position in `experience`; every role is listed. */
     roleBullets: number[];
@@ -601,9 +601,9 @@ export const profile: Profile = {
 
   resume: {
     phone: '+994 (50) 899-8676',
-    projects: ['patent', 'quorumrag', 'aicell'],
-    roleBullets: [5, 1, 1, 0, 1, 2],
-    projectBullets: [2, 1, 1],
+    projects: ['patent', 'quorumrag', 'aicell', 'tappad'],
+    roleBullets: [8, 3, 1, 4, 4, 2],
+    projectBullets: [4, 5, 5, 4],
     skills: [
       { category: 'Languages', items: ['Python', 'Rust', 'TypeScript', 'C'] },
       {

@@ -269,7 +269,7 @@ export const initTerminal = () => {
     const tx = (s) => '<span class="terminal-text">' + esc(s) + '</span>';
     const cmt = (s) => '<span class="terminal-comment">' + esc(s) + '</span>';
     const skillItems = (s) => (s.groups ? s.groups.flatMap((g) => g.items || []) : s.items || []);
-    // The one-page cut: same rules as scripts/build-resume.mjs and
+    // The résumé cut: same rules as scripts/build-resume.mjs and
     // resume.astro: four roles (three bullets each), the resume.projects
     // ids in order (two bullets each), education title+meta, every skill.
     const resumeText = () => {

@@ -34,7 +34,7 @@ export function getStaticPaths() {
 const { lang } = Astro.props;
 const profile = profiles[lang];
 // The client reads only phone and projects from `resume` (terminal.ts
-// resumeText); the one-page cut rules and skill list are for the résumé
+// resumeText); the résumé cut rules and skill list are for the résumé
 // builders, which import the profile directly.
 const { phone, projects } = profile.resume;
 // Likewise labels: only resume.astro renders the chrome ones named resume*, and
