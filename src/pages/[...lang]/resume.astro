@@ -25,19 +25,17 @@ const LANGS = ['en', 'ru', 'az'];
 const resumePath = (l: string) => (l === 'en' ? '/resume/' : `/${l}/resume/`);
 const homePath = lang === 'en' ? '/' : `/${lang}/`;
 
-// Everything is rendered; what the résumé cut drops is flagged `cut` and
-// hidden until the reader asks for the whole story (?full). Print always cuts.
-const roles = p.experience.map((e, i) => ({
-  ...e,
-  cut: (p.resume.roleBullets[i] ?? 0) === 0,
-  bullets: e.bullets.map((text, j) => ({ text, cut: j >= (p.resume.roleBullets[i] ?? 0) })),
-}));
+// Only what the résumé cut keeps is rendered: roles with a bullet count above
+// zero, the listed projects, and the first N bullets of each.
+const roles = p.experience
+  .map((e, i) => ({ ...e, bullets: e.bullets.slice(0, p.resume.roleBullets[i] ?? 0) }))
+  .filter((e) => e.bullets.length > 0);
 const byId = new Map(p.projects.map((pr) => [pr.id, pr]));
 for (const id of p.resume.projects) {
   if (!byId.has(id)) throw new Error(`resume: unknown project "${id}"`);
 }
-const rest = p.projects.filter((pr) => !p.resume.projects.includes(pr.id));
-const projects = [...p.resume.projects.map((id) => byId.get(id)!), ...rest].map((pr, i) => {
+const projects = p.resume.projects.map((id, i) => {
+  const pr = byId.get(id)!;
   const links = Object.entries(pr.links ?? {})
     .filter(([k]) => k !== 'demo')
     .map(([k, url]) => ({
@@ -55,8 +53,7 @@ const projects = [...p.resume.projects.map((id) => byId.get(id)!), ...rest].map(
   return {
     ...pr,
     links,
-    cut: i >= p.resume.projects.length,
-    bullets: pr.bullets.map((text, j) => ({ text, cut: j >= (p.resume.projectBullets[i] ?? 0) })),
+    bullets: pr.bullets.slice(0, p.resume.projectBullets[i] ?? 0),
   };
 });
 const [eduDates, eduPlace] = p.education.meta.split(' · ');
@@ -73,290 +70,405 @@ const canonical = `https://riad.cc${resumePath(lang)}`;
 >
   <main class="desk" id="main-content">
     <nav class="desk-bar" aria-label={L.chrome.controls}>
-      <a class="desk-back" href={homePath}>← {L.chrome.resumeBack}</a>
-      <div class="desk-langs" aria-label={L.chrome.selectLanguage}>
-        {
-          LANGS.map((l) => (
-            <a href={resumePath(l)} aria-current={l === lang ? 'page' : undefined}>
-              {l}
-            </a>
-          ))
-        }
+      <div class="desk-nav">
+        <a class="desk-back" href={homePath}>← {L.chrome.resumeBack}</a>
+        <div class="desk-langs" aria-label={L.chrome.selectLanguage}>
+          {
+            LANGS.map((l) => (
+              <a href={resumePath(l)} aria-current={l === lang ? 'page' : undefined}>
+                {l}
+              </a>
+            ))
+          }
+        </div>
       </div>
       <div class="desk-actions">
-        <button
-          type="button"
-          id="toggle-full"
-          class="desk-action"
-          aria-pressed="false"
-          data-full={L.chrome.resumeFull}
-          data-one={L.chrome.resumeOnePage}>{L.chrome.resumeFull}</button
-        >
         <button type="button" id="print-resume" class="desk-action">
           {L.chrome.resumePrint}<kbd>⌘P</kbd>
         </button>
-        <a class="desk-action" href="/resume.pdf" download="Riad-Mukhtarov-Resume.pdf"
+        <a class="desk-action desk-pdf" href="/resume.pdf" download="Riad-Mukhtarov-Resume.pdf"
           >{L.chrome.resumePdf}</a
         >
       </div>
     </nav>
 
-    <article class="sheet" lang={lang} data-page-end={L.chrome.resumePageEnd}>
-      <header class="sheet-head">
-        <h1>{p.hero.name}</h1>
-        <p class="sheet-contact">
-          <a href={`tel:${p.resume.phone.replace(/[^+\d]/g, '')}`}>{p.resume.phone}</a>
-          <a href={`mailto:${p.email}`}>{p.email}</a>
-          <a href={p.links.linkedin}>LinkedIn</a>
-          <a href={p.links.github}>GitHub</a>
-          <a href={canonical}>riad.cc</a>
-          <a href="https://riad.cc/writing/">{L.links.writing}</a>
-        </p>
-      </header>
+    <div class="sheet-frame">
+      <article class="sheet" lang={lang}>
+        <header class="sheet-head">
+          <h1>{p.hero.name}</h1>
+          <p class="sheet-contact">
+            <a href={`tel:${p.resume.phone.replace(/[^+\d]/g, '')}`}>{p.resume.phone}</a>
+            <a href={`mailto:${p.email}`}>{p.email}</a>
+            <a href={p.links.linkedin}>LinkedIn</a>
+            <a href={p.links.github}>GitHub</a>
+            <a href={canonical}>riad.cc</a>
+            <a href="https://riad.cc/writing/">{L.links.writing}</a>
+          </p>
+        </header>
 
-      <section class="sheet-section">
-        <h2>{L.headings.experience}</h2>
-        {
-          roles.map((e) => (
-            <div class="entry" data-cut={e.cut || undefined}>
-              <div class="entry-row">
-                <strong>{e.role}</strong>
-                <span class="entry-when">{e.period}</span>
-              </div>
-              <div class="entry-row entry-sub">
-                <em>{e.org}</em>
-                <em>{e.location}</em>
-              </div>
-              <ul>
-                {e.bullets.map((b) => (
-                  <li data-cut={b.cut || undefined}>{b.text}</li>
-                ))}
-              </ul>
-            </div>
-          ))
-        }
-      </section>
-
-      <section class="sheet-section">
-        <h2>{L.headings.openSource}</h2>
-        {
-          p.openSource
-            .filter((o) => o.onResume !== false)
-            .map((o) => (
+        <section class="sheet-section">
+          <h2>{L.headings.experience}</h2>
+          {
+            roles.map((e) => (
               <div class="entry">
                 <div class="entry-row">
-                  <span class="entry-project">
-                    <strong>{o.name}</strong>
-                    <a href={o.url}>{L.mergedPrs.replace('{n}', String(o.merged))}</a>
-                    <span class="entry-tech">{o.tech.join(', ')}</span>
-                  </span>
-                  <span class="entry-when">{o.period}</span>
+                  <strong>{e.role}</strong>
+                  <span class="entry-when">{e.period}</span>
+                </div>
+                <div class="entry-row entry-sub">
+                  <em>{e.org}</em>
+                  <em>{e.location}</em>
                 </div>
                 <ul>
-                  {o.bullets.map((b) => {
-                    const refs = [
-                      ...b.prs.map((n) => ({
-                        href: `https://github.com/${o.repo}/pull/${n}`,
-                        label: `#${n}`,
-                      })),
-                      ...(b.advisories ?? []).map((id) => ({
-                        href: `https://github.com/${o.repo}/security/advisories/${id}`,
-                        label: id,
-                      })),
-                    ];
-                    return (
-                      <li>
-                        {b.text}
-                        {refs.length > 0 && ' ('}
-                        {refs.map((r, k) => (
-                          <>
-                            {k > 0 && ', '}
-                            <a href={r.href}>{r.label}</a>
-                          </>
-                        ))}
-                        {refs.length > 0 && ')'}
-                      </li>
-                    );
-                  })}
+                  {e.bullets.map((b) => (
+                    <li>{b}</li>
+                  ))}
                 </ul>
               </div>
             ))
-        }
-      </section>
+          }
+        </section>
 
-      <section class="sheet-section">
-        <h2>{L.headings.projects}</h2>
-        {
-          projects.map((pr) => (
-            <div class="entry" data-cut={pr.cut || undefined}>
-              <div class="entry-row">
-                <span class="entry-project">
-                  <strong>{pr.name.split(':')[0]}</strong>
-                  {pr.links.map((l) => (
-                    <a href={l.url}>{l.label}</a>
-                  ))}
-                  <span class="entry-tech">{pr.tech.join(', ')}</span>
-                </span>
-                <span class="entry-when">{pr.date}</span>
-              </div>
-              <ul>
-                {pr.bullets.map((b) => (
-                  <li data-cut={b.cut || undefined}>{b.text}</li>
-                ))}
-              </ul>
-            </div>
-          ))
-        }
-      </section>
-
-      <section class="sheet-section">
-        <h2>{L.headings.education}</h2>
-        <div class="entry">
-          <div class="entry-row">
-            <strong>{p.education.title}</strong>
-            <span class="entry-when">{eduDates}</span>
-          </div>
-          <div class="entry-row entry-sub">
-            <em>{p.education.bullets.join(' ')}</em>
-            <em>{eduPlace}</em>
-          </div>
-        </div>
-      </section>
-
-      <section class="sheet-section">
-        <h2>{L.headings.skills}</h2>
-        <dl class="sheet-skills">
+        <section class="sheet-section">
+          <h2>{L.headings.openSource}</h2>
           {
-            p.resume.skills.map((s) => (
-              <div>
-                <dt>{L.skillCategories[s.category] ?? s.category}</dt>
-                <dd>{s.items.join(', ')}</dd>
+            p.openSource
+              .filter((o) => o.onResume !== false)
+              .map((o) => (
+                <div class="entry">
+                  <div class="entry-row">
+                    <span class="entry-project">
+                      <strong>{o.name}</strong>
+                      <a href={o.url}>{L.mergedPrs.replace('{n}', String(o.merged))}</a>
+                      <span class="entry-tech">{o.tech.join(', ')}</span>
+                    </span>
+                    <span class="entry-when">{o.period}</span>
+                  </div>
+                  <ul>
+                    {o.bullets.map((b) => {
+                      const refs = [
+                        ...b.prs.map((n) => ({
+                          href: `https://github.com/${o.repo}/pull/${n}`,
+                          label: `#${n}`,
+                        })),
+                        ...(b.advisories ?? []).map((id) => ({
+                          href: `https://github.com/${o.repo}/security/advisories/${id}`,
+                          label: id,
+                        })),
+                      ];
+                      return (
+                        <li>
+                          {b.text}
+                          {refs.length > 0 && ' ('}
+                          {refs.map((r, k) => (
+                            <>
+                              {k > 0 && ', '}
+                              <a href={r.href}>{r.label}</a>
+                            </>
+                          ))}
+                          {refs.length > 0 && ')'}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ))
+          }
+        </section>
+
+        <section class="sheet-section">
+          <h2>{L.headings.projects}</h2>
+          {
+            projects.map((pr) => (
+              <div class="entry">
+                <div class="entry-row">
+                  <span class="entry-project">
+                    <strong>{pr.name.split(':')[0]}</strong>
+                    {pr.links.map((l) => (
+                      <a href={l.url}>{l.label}</a>
+                    ))}
+                    <span class="entry-tech">{pr.tech.join(', ')}</span>
+                  </span>
+                  <span class="entry-when">{pr.date}</span>
+                </div>
+                <ul>
+                  {pr.bullets.map((b) => (
+                    <li>{b}</li>
+                  ))}
+                </ul>
               </div>
             ))
           }
-        </dl>
-      </section>
+        </section>
 
-      <footer class="sheet-stamp">
-        {L.chrome.resumeBuiltFrom}{' '}
-        <a href={homePath}>riad.cc</a>
-        <span aria-hidden="true">·</span>
-        <time datetime={build.builtAt}>{builtOn}</time>
-      </footer>
-    </article>
+        <section class="sheet-section">
+          <h2>{L.headings.education}</h2>
+          <div class="entry">
+            <div class="entry-row">
+              <strong>{p.education.title}</strong>
+              <span class="entry-when">{eduDates}</span>
+            </div>
+            <div class="entry-row entry-sub">
+              <em>{p.education.bullets.join(' ')}</em>
+              <em>{eduPlace}</em>
+            </div>
+          </div>
+        </section>
+
+        <section class="sheet-section">
+          <h2>{L.headings.skills}</h2>
+          <dl class="sheet-skills">
+            {
+              p.resume.skills.map((s) => (
+                <div>
+                  <dt>{L.skillCategories[s.category] ?? s.category}</dt>
+                  <dd>{s.items.join(', ')}</dd>
+                </div>
+              ))
+            }
+          </dl>
+        </section>
+
+        <footer class="sheet-stamp">
+          {L.chrome.resumeBuiltFrom}{' '}
+          <a href={homePath}>riad.cc</a>
+          <span aria-hidden="true">·</span>
+          <time datetime={build.builtAt}>{builtOn}</time>
+        </footer>
+      </article>
+    </div>
   </main>
+
+  <script is:inline>
+    // The sheet is laid out once at its paper size (8.5in) and scaled to the
+    // screen like a PDF viewer, so a phone shows the real page, not a reflowed
+    // column. Then it is cut into pages where print breaks: blocks that
+    // would cross a page's bottom margin move to the next page's top, the same
+    // rule as break-inside: avoid. Without this script the sheet is one
+    // continuous, fluid page.
+    (() => {
+      document.getElementById('print-resume')?.addEventListener('click', () => window.print());
+      const desk = document.querySelector('.desk');
+      const frame = desk?.querySelector('.sheet-frame');
+      const sheet = frame?.querySelector('.sheet');
+      if (!desk || !frame || !sheet) return;
+
+      const IN = 96;
+      const PAGE_W = 8.5 * IN;
+      const PAGE_H = 11 * IN;
+      const MARGIN = 0.4 * IN; // @page top and bottom margin
+      const PITCH = PAGE_H + 0.4 * IN; // a page plus the gap under it
+      const MAX_Z = 1.3;
+      const BLOCKS = '.sheet-head, .sheet-section h2, .entry, .sheet-skills > div, .sheet-stamp';
+      let z = 1;
+
+      const fit = () => {
+        const cs = getComputedStyle(desk);
+        const room = desk.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+        z = Math.min(MAX_Z, room / PAGE_W);
+        desk.style.setProperty('--z', String(z));
+        desk.dataset.fit = '';
+      };
+      const size = () => desk.style.setProperty('--h', String(sheet.offsetHeight));
+
+      const paginate = () => {
+        const blocks = [...sheet.querySelectorAll(BLOCKS)];
+        blocks.forEach((b) => b.style.removeProperty('--push'));
+        const shown = blocks.filter((b) => b.getClientRects().length > 0);
+        // Rects are scaled by z; layout is not, so divide back to paper px.
+        const top0 = sheet.getBoundingClientRect().top;
+        const span = (el) => {
+          const r = el.getBoundingClientRect();
+          return [(r.top - top0) / z, (r.bottom - top0) / z];
+        };
+        let last = 0;
+        shown.forEach((el, i) => {
+          const [top, own] = span(el);
+          const next = shown[i + 1];
+          // A heading travels with its first entry.
+          const bottom = el.tagName === 'H2' && next && next.tagName !== 'H2' ? span(next)[1] : own;
+          const page = Math.floor(top / PITCH);
+          const floor = page * PITCH + PAGE_H - MARGIN;
+          if (bottom > floor + 0.5 && top > page * PITCH + MARGIN + 0.5) {
+            el.style.setProperty('--push', `${(page + 1) * PITCH + MARGIN - top}px`);
+          }
+          last = Math.max(last, span(el)[1]);
+        });
+        const pages = Math.floor(last / PITCH) + 1;
+        frame.querySelectorAll('.page-no').forEach((n) => n.remove());
+        for (let k = 0; k < pages; k++) {
+          const n = document.createElement('span');
+          n.className = 'page-no';
+          n.setAttribute('aria-hidden', 'true');
+          n.style.setProperty('--k', String(k));
+          n.textContent = `${k + 1} / ${pages}`;
+          frame.append(n);
+        }
+        desk.style.setProperty('--pages', String(pages));
+        desk.dataset.paged = '';
+        size();
+      };
+
+      fit();
+      size();
+      paginate();
+      document.fonts?.ready.then(paginate);
+      let queued = 0;
+      addEventListener('resize', () => {
+        cancelAnimationFrame(queued);
+        queued = requestAnimationFrame(fit);
+      });
+    })();
+  </script>
 </BaseLayout>
-
-<script>
-  document.getElementById('print-resume')?.addEventListener('click', () => window.print());
-
-  // ?full shows every role, bullet and project on the same sheet. The URL
-  // carries the state so the long version can be linked to.
-  const sheet = document.querySelector('.sheet');
-  const toggle = document.getElementById('toggle-full');
-  if (sheet && toggle) {
-    let full = new URLSearchParams(location.search).has('full');
-    const apply = () => {
-      sheet.classList.toggle('full', full);
-      toggle.textContent = full ? toggle.dataset.one! : toggle.dataset.full!;
-      toggle.setAttribute('aria-pressed', String(full));
-    };
-    apply();
-    toggle.addEventListener('click', () => {
-      full = !full;
-      apply();
-      const url = new URL(location.href);
-      url.search = full ? '?full' : '';
-      history.replaceState(null, '', url);
-    });
-  }
-</script>
 
 <style>
   /* The desk: dark, quiet, and only there to hold the sheet. */
   .desk {
     min-height: 100vh;
-    padding: 2.5rem 1rem 5rem;
+    padding: 0 1rem 4rem;
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 1.25rem;
   }
   .desk-bar {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    box-sizing: border-box;
     width: min(8.5in, 100%);
+    padding: 0.7rem 0;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 1rem;
+    gap: 0.6rem 1rem;
     font-family: 'JetBrains Mono', monospace;
     font-size: var(--text-xs);
     letter-spacing: 0.04em;
     color: var(--muted);
+    background: rgba(var(--bg-rgb), 0.9);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
   }
-  .desk-bar a,
-  .desk-action {
-    color: var(--muted);
-    text-decoration: none;
-    transition: color 0.2s ease;
+  .desk-nav,
+  .desk-langs,
+  .desk-actions {
+    display: flex;
+    align-items: center;
   }
-  .desk-bar a:hover,
-  .desk-action:hover {
-    color: var(--text);
+  .desk-nav {
+    gap: 1.1rem;
   }
   .desk-langs {
-    display: flex;
-    gap: 0.9rem;
+    gap: 0.8rem;
     text-transform: uppercase;
+  }
+  .desk-actions {
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  /* Print and Everything need the script; without it the sheet is one plain page. */
+  .desk:not([data-paged]) #print-resume {
+    display: none;
+  }
+  .desk:not([data-paged]) .entry-row {
+    flex-wrap: wrap;
+  }
+  .desk-bar a {
+    color: var(--muted);
+    text-decoration: none;
+    background-image: none;
+    transition: color 0.2s ease;
+  }
+  .desk-bar a:hover {
+    color: var(--text);
   }
   .desk-langs a[aria-current] {
     color: var(--accent);
   }
-  .desk-actions {
-    display: flex;
-    gap: 1.1rem;
-    align-items: center;
-  }
+  /* Print and Everything are quiet; the PDF is the one thing to press. */
   .desk-action {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2rem;
+    box-sizing: border-box;
+    padding: 0 0.75rem;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: var(--radius-sm);
     background: none;
-    border: 0;
-    padding: 0;
+    color: var(--text-soft);
     font: inherit;
     letter-spacing: inherit;
+    white-space: nowrap;
     cursor: pointer;
+    transition:
+      color 0.2s ease,
+      border-color 0.2s ease,
+      background-color 0.2s ease;
+  }
+  .desk-action:hover {
+    color: var(--text);
+    border-color: var(--accent-muted);
+  }
+  .desk-action[data-on] {
+    color: var(--accent);
+    border-color: var(--accent-muted);
+    background: var(--accent-subtle);
+  }
+  .desk-action:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .desk-bar a.desk-pdf {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: #111;
+    font-weight: 700;
+  }
+  .desk-bar a.desk-pdf:hover {
+    color: #000;
+    background: #e0be74;
+    border-color: #e0be74;
   }
   .desk-action kbd {
     font: inherit;
-    margin-left: 0.4rem;
-    padding: 0.05rem 0.3rem;
+    margin-left: 0.45rem;
+    padding: 0 0.3rem;
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
     color: var(--muted);
   }
 
   /* The sheet: US letter, paper white regardless of theme, the site's gold as
-     ink accent. Fixed physical units so screen and print are the same object. */
+     ink accent. Fixed physical units so screen and print are the same object.
+     Without the script this is the whole story: one fluid, continuous sheet. */
+  .sheet-frame {
+    position: relative;
+    width: min(8.5in, 100%);
+    animation: sheet-in 0.7s var(--ease-spring) both;
+  }
   .sheet {
     --paper: #fbfaf6;
     --ink: #141414;
     --ink-soft: #3a3a3a;
     --gold: #9a7a35;
     position: relative;
-    width: min(8.5in, 100%);
+    width: 100%;
     min-height: 11in;
     box-sizing: border-box;
-    padding: 0.35in 0.5in;
-    overflow: hidden;
+    padding: 0.4in 0.5in;
     background: var(--paper);
     color: var(--ink);
     font-family: 'Manrope', system-ui, sans-serif;
     font-size: 9.5pt;
     line-height: 1.3;
     box-shadow:
-      0 1px 0 rgba(255, 255, 255, 0.35) inset,
       0 30px 60px -20px var(--shadow-strong),
-      0 0 0 1px rgba(0, 0, 0, 0.35),
-      0 0 140px -20px rgba(var(--accent-rgb), 0.25);
-    animation: sheet-in 0.7s var(--ease-spring) both;
+      0 0 0 1px rgba(0, 0, 0, 0.35);
   }
   @keyframes sheet-in {
     from {
@@ -365,30 +477,55 @@ const canonical = `https://riad.cc${resumePath(lang)}`;
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    .sheet {
+    .sheet-frame {
       animation: none;
     }
   }
-  /* Where the printed page ends. The sheet is laid out with the print
-     metrics, so this sits exactly 11in down; overflow clips it while the
-     content fits, and it only surfaces once something would spill. */
-  .sheet::after {
-    content: none;
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: 11in;
-    padding: 2px 0.5in 0 0;
-    border-top: 1px dashed rgba(154, 122, 53, 0.55);
-    text-align: right;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 6.5pt;
-    letter-spacing: 0.06em;
-    color: var(--gold);
-    pointer-events: none;
-  }
-  .sheet:not(.full) [data-cut] {
-    display: none;
+
+  @media screen {
+    /* With the script: the sheet keeps its paper layout (8.5in wide, the
+       width print lays it out at) and is scaled by --z to fit the screen.
+       The frame reserves the scaled size, so nothing overflows sideways. */
+    .desk[data-fit] .desk-bar {
+      width: calc(8.5in * var(--z));
+    }
+    .desk[data-fit] .sheet-frame {
+      width: calc(8.5in * var(--z));
+      height: calc((var(--h) * 1px + 0.4in) * var(--z));
+    }
+    .desk[data-fit] .sheet {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 8.5in;
+      transform: scale(var(--z));
+      transform-origin: 0 0;
+    }
+    /* Pages: paper for 11in, a 0.4in gap, repeat. The shadow follows the
+       paper, not the box, so each page casts its own. */
+    .desk[data-paged] .sheet {
+      min-height: calc(var(--pages) * 11.4in - 0.4in);
+      background: linear-gradient(var(--paper) 11in, transparent 11in) 0 0 / 100% 11.4in repeat-y;
+      box-shadow: none;
+      filter: drop-shadow(0 0 0.6px rgba(0, 0, 0, 0.6)) drop-shadow(0 14px 22px rgba(0, 0, 0, 0.5));
+    }
+    .desk[data-paged] .sheet :is(.sheet-head, h2, .entry, .sheet-skills > div, .sheet-stamp) {
+      padding-top: var(--push, 0px);
+    }
+    :global(.page-no) {
+      position: absolute;
+      right: 0;
+      top: calc((var(--k) * 11.4in + 11in) * var(--z));
+      height: calc(0.4in * var(--z));
+      display: flex;
+      align-items: center;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      user-select: none;
+      pointer-events: none;
+    }
   }
   .sheet a {
     color: var(--gold);
@@ -434,6 +571,11 @@ const canonical = `https://riad.cc${resumePath(lang)}`;
     content: '|';
     margin: 0 0.5em;
     color: var(--ink-soft);
+  }
+  /* base.css spaces page sections by viewport width; on paper the gaps are
+     fixed, or screen and print would break at different lines. */
+  .sheet-section {
+    margin: 0;
   }
   .sheet-section + .sheet-section {
     margin-top: 0.09in;
@@ -540,35 +682,30 @@ const canonical = `https://riad.cc${resumePath(lang)}`;
     margin: 0 0.3em;
   }
 
-  @media (max-width: 640px) {
+  /* Phones: give the sheet every pixel of the width it can have. */
+  @media screen and (max-width: 640px) {
+    :global(body) {
+      padding-left: max(0.5rem, env(safe-area-inset-left));
+      padding-right: max(0.5rem, env(safe-area-inset-right));
+      padding-top: max(1rem, env(safe-area-inset-top));
+    }
     .desk {
-      padding: 1.25rem 0.75rem 3rem;
+      padding: 0 0 3rem;
+      gap: 0.9rem;
     }
-    .desk-bar {
-      flex-wrap: wrap;
-    }
-    .sheet {
-      min-height: 0;
-      padding: 0.4in 0.35in;
-    }
-    .sheet::after {
+    .desk-action kbd {
       display: none;
-    }
-    .entry-row {
-      flex-wrap: wrap;
-      gap: 0 0.6rem;
     }
   }
 
-  /* ⌘P: the desk goes away, the sheet becomes the page. Sizes are already in
-     points and inches, so the printed sheet matches the one on screen. */
+  /* Print: the desk goes away, the sheet becomes the page. Sizes are already
+     in points and inches, so the printed sheet matches the one on screen. The
+     page margins are real @page margins, so every page gets them, not only the
+     first. */
   @media print {
-    /* Margins live on the sheet, not on @page: browsers that ignore @page
-       or remember a "Margins: none" choice in the dialog would otherwise
-       print the text flush to the paper edge. */
     @page {
       size: letter;
-      margin: 0;
+      margin: 0.4in 0.5in;
     }
     :global(html),
     :global(body) {
@@ -578,29 +715,34 @@ const canonical = `https://riad.cc${resumePath(lang)}`;
     :global(body > footer) {
       display: none !important;
     }
-    [data-cut],
-    .sheet::after {
-      display: none !important;
-    }
     .desk {
       min-height: 0;
       padding: 0;
       display: block;
     }
-    .desk-bar {
+    .desk-bar,
+    :global(.page-no) {
       display: none;
+    }
+    .sheet-frame {
+      width: auto;
+      animation: none;
     }
     .sheet {
       width: auto;
       min-height: 0;
-      overflow: visible;
+      padding: 0;
       background: #fff;
       box-shadow: none;
-      animation: none;
     }
     .entry,
-    .sheet-section h2 {
+    .sheet-section h2,
+    .sheet-skills > div,
+    .sheet-stamp {
       break-inside: avoid;
+    }
+    .sheet-section h2 {
+      break-after: avoid;
     }
   }
 </style>

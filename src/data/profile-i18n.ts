@@ -210,8 +210,6 @@ type Labels = {
     resumePdf: string;
     resumeBuiltFrom: string;
     resumeBack: string;
-    resumeFull: string;
-    resumeOnePage: string;
     resumePageEnd: string;
     carouselRole: string;
     slideRole: string;
@@ -390,8 +388,6 @@ export const profiles: Record<string, I18nProfile> = {
         resumePdf: 'Download PDF',
         resumeBuiltFrom: 'built from',
         resumeBack: 'riad.cc',
-        resumeFull: 'Everything',
-        resumeOnePage: 'Two pages',
         resumePageEnd: 'page 1 ends here',
         carouselRole: 'carousel',
         slideRole: 'slide',
@@ -1002,8 +998,6 @@ export const profiles: Record<string, I18nProfile> = {
         resumePdf: 'Скачать PDF',
         resumeBuiltFrom: 'собрано из',
         resumeBack: 'riad.cc',
-        resumeFull: 'Всё',
-        resumeOnePage: 'Две страницы',
         resumePageEnd: 'здесь заканчивается первая страница',
         carouselRole: 'карусель',
         slideRole: 'слайд',
@@ -1616,8 +1610,6 @@ export const profiles: Record<string, I18nProfile> = {
         resumePdf: 'PDF yüklə',
         resumeBuiltFrom: 'mənbə',
         resumeBack: 'riad.cc',
-        resumeFull: 'Hamısı',
-        resumeOnePage: 'İki səhifə',
         resumePageEnd: 'birinci səhifə burada bitir',
         carouselRole: 'karusel',
         slideRole: 'slayd',

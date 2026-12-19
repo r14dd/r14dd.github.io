@@ -601,9 +601,9 @@ export const profile: Profile = {
 
   resume: {
     phone: '+994 (50) 899-8676',
-    projects: ['patent', 'quorumrag', 'aicell', 'tappad'],
-    roleBullets: [8, 3, 1, 4, 4, 2],
-    projectBullets: [4, 5, 5, 4],
+    projects: ['patent', 'quorumrag', 'aicell', 'tappad', 'raft', 'kademlia'],
+    roleBullets: [8, 3, 1, 2, 1, 2],
+    projectBullets: [4, 2, 5, 4, 2, 2],
     skills: [
       { category: 'Languages', items: ['Python', 'Rust', 'TypeScript', 'C'] },
       {
