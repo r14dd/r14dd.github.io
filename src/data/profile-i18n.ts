@@ -134,6 +134,8 @@ type Labels = {
   favoriteBook: string;
   // {n}
   mergedPrs: string;
+  agentSkillsIntro: string;
+  agentSkillSummaries: Record<string, string>;
   simLegends: { raft: string; kademlia: string; redis: string };
   teachingRows: { tools: string; topics: string };
   skillCategories: Record<string, string>;
@@ -303,7 +305,10 @@ export const profiles: Record<string, I18nProfile> = {
       simulate: 'Simulate',
       projectDetails: 'Details',
       favoriteBook: 'Favorite',
-      mergedPrs: '{n} merged PRs',
+      mergedPrs: 'Merged PRs: {n}',
+      agentSkillsIntro:
+        'Skills I wrote and use with coding agents. Each one is a folder with a SKILL.md that tells the agent how to do one job. All mine, MIT licensed.',
+      agentSkillSummaries: {},
       simLegends: {
         raft: 'Leader replicates log entries via AppendEntries RPC',
         kademlia: 'Iterative FIND_NODE lookup converges via XOR distance',
@@ -898,7 +903,24 @@ export const profiles: Record<string, I18nProfile> = {
       simulate: 'Симуляция',
       projectDetails: 'Подробнее',
       favoriteBook: 'Любимая',
-      mergedPrs: '{n} принятых PR',
+      mergedPrs: 'Принятые PR: {n}',
+      agentSkillsIntro:
+        'Скиллы, которые я написал сам и использую с кодинг-агентами. Каждый скилл: папка с файлом SKILL.md, который объясняет агенту, как выполнить одну задачу. Все мои, лицензия MIT.',
+      agentSkillSummaries: {
+        gate: 'Тихо запускает линтер, сборку и тесты. Ждёт, пока у машины появится запас, работает с низким приоритетом и лимитом задач, выводит одну строку PASS или FAIL на шаг.',
+        preflight:
+          'Проверяет, коммитит и пушит готовое изменение, затем следит за CI до результата.',
+        premortem:
+          'Перед началом работы называет три самых вероятных причины провала плана, у каждой есть ранний признак и дешёвая проверка.',
+        handoff:
+          'Сохраняет состояние сессии в HANDOFF.md, сверенное с диском, чтобы новая сессия продолжила с того же места.',
+        'browser-checks':
+          'Автоматизация браузера, которая возвращает вердикты, а не страницы: скрипт или браузерный MCP на каждую задачу, один вход за сессию.',
+        'yt-brief':
+          'Превращает ссылку на YouTube в конспект идей и рассуждений автора по субтитрам.',
+        'wait-what':
+          'Только вручную. Просит заново объяснить последнее сообщение простыми словами и терминами самого проекта.',
+      },
       simLegends: {
         raft: 'Лидер реплицирует записи лога через AppendEntries RPC',
         kademlia: 'Итеративный поиск FIND_NODE сходится по XOR-расстоянию',
@@ -1496,6 +1518,23 @@ export const profiles: Record<string, I18nProfile> = {
       projectDetails: 'Ətraflı',
       favoriteBook: 'Sevimli',
       mergedPrs: '{n} qəbul edilmiş PR',
+      agentSkillsIntro:
+        'Kodlaşdırma agentləri ilə istifadə etdiyim, özümün yazdığım skill-lər. Hər biri agentə tək bir işi necə görməyi izah edən SKILL.md faylı olan qovluqdur. Hamısı mənimdir, MIT lisenziyası ilə.',
+      agentSkillSummaries: {
+        gate: 'Lint, build və testləri səssiz işə salır. Maşında yer açılmasını gözləyir, aşağı prioritetlə və iş limiti ilə işləyir, hər addım üçün bir PASS və ya FAIL sətri çıxarır.',
+        preflight:
+          'Hazır dəyişikliyi yoxlayır, commit və push edir, sonra CI-ı nəticəyə qədər izləyir.',
+        premortem:
+          'İşə başlamazdan əvvəl planın ən ehtimallı üç uğursuzluğunu adlandırır, hər birinin erkən əlaməti və ucuz yoxlaması ilə.',
+        handoff:
+          'Sessiyanın vəziyyətini diskə qarşı yoxlanmış şəkildə HANDOFF.md-yə yazır ki, yeni sessiya qaldığı yerdən davam etsin.',
+        'browser-checks':
+          'Səhifə yox, hökm qaytaran brauzer avtomatlaşdırması: hər iş üçün skript və ya brauzer MCP, sessiyada bir giriş.',
+        'yt-brief':
+          'YouTube linkini altyazılara əsasən natiqin fikirlərinin və mühakimələrinin qısa xülasəsinə çevirir.',
+        'wait-what':
+          'Yalnız əl ilə. Son mesajı sadə dillə və layihənin öz terminləri ilə yenidən izah etməyi xahiş edir.',
+      },
       simLegends: {
         raft: 'Lider log qeydlərini AppendEntries RPC ilə replikasiya edir',
         kademlia: 'İterativ FIND_NODE axtarışı XOR məsafəsi ilə hədəfə yaxınlaşır',

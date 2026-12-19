@@ -833,3 +833,10 @@ html.light .proj-card-feature {
   font-size: 0.8rem;
   color: var(--muted);
 }
+
+.as-intro {
+  font-size: 0.9rem;
+  color: var(--text-soft);
+  max-width: 60ch;
+  margin: 0 0 1rem;
+}

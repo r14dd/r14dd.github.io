@@ -442,11 +442,12 @@ export const buildOpenSource = (data: I18nProfile): string => {
 export const buildAgentSkills = (data: I18nProfile): string => {
   return `
         <h2 class="sec-title">${esc(data.labels.headings.agentSkills)}</h2>
+        <p class="as-intro">${esc(data.labels.agentSkillsIntro)}</p>
         <ul class="feat-bullets as-list">
           ${agentSkills
             .map(
               (s) =>
-                `<li><a href="${agentSkillsRepo}/tree/main/skills/${s.name}" rel="noopener"><code>${s.name}</code> ${esc(s.summary)}</a></li>`,
+                `<li><a href="${agentSkillsRepo}/tree/main/skills/${s.name}" rel="noopener"><code>${s.name}</code> ${esc(data.labels.agentSkillSummaries[s.name] ?? s.summary)}</a></li>`,
             )
             .join('')}
         </ul>
