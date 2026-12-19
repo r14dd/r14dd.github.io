@@ -1,4 +1,4 @@
-const CACHE = 'portfolio-v8';
+const CACHE = 'portfolio-v9';
 const CORE = ['/'];
 
 self.addEventListener('install', (e) => {
@@ -24,6 +24,7 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname === '/caspian' || url.pathname.startsWith('/caspian/')) return;
 
   if (req.mode === 'navigate') {
     e.respondWith(
