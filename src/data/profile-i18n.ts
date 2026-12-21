@@ -655,6 +655,14 @@ export const profiles: Record<string, I18nProfile> = {
           'Спроектировал систему вердиктов с ограниченной областью, которая никогда не утверждает отсутствие, а только сообщает о найденном в проверенных источниках',
           'Добавил интерактивный ratatui TUI с детальным просмотром, открытием браузера и структурированным JSON-выводом для CI-пайплайнов',
         ],
+        pictures: {
+          caption:
+            'Идея вводится одной фразой; в ответ patent выдаёт вердикт и самые похожие из найденных инструментов.',
+          alts: [
+            'patent в терминале с введённой идеей: нечёткий поиск по файлам и тексту в терминале',
+            'Ответ: вердикт Saturated и таблица похожих инструментов по убыванию сходства, первые scout и fzf',
+          ],
+        },
         badges: [
           {
             api: 'https://api.github.com/repos/r14dd/patent',
@@ -1291,6 +1299,14 @@ export const profiles: Record<string, I18nProfile> = {
           'Heç vaxt yoxluğu iddia etməyən, yalnız yoxlanılmış mənbələrdə tapılanları bildirən bütövlük əhatəli qərar sistemi qurdum',
           'Detallı baxış, brauzer açma və CI pipeline-ları üçün strukturlaşdırılmış JSON çıxışı olan interaktiv ratatui TUI əlavə etdim',
         ],
+        pictures: {
+          caption:
+            'İdeyanı bir cümlə ilə yazırsan; patent cavabında qərarını və tapdığı ən oxşar alətləri göstərir.',
+          alts: [
+            'Terminalda patent və yazılmış ideya: terminalda fayl və mətn üzrə qeyri-dəqiq axtarış',
+            'Cavab: Saturated qərarı və oxşarlığa görə sıralanmış alətlər cədvəli, ilk ikisi scout və fzf',
+          ],
+        },
         badges: [
           {
             api: 'https://api.github.com/repos/r14dd/patent',

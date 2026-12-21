@@ -8,7 +8,7 @@ export type Project = {
   bullets: string[];
   /** A headline project: full-width card with its bullets open. */
   feature?: boolean;
-  /** Two pictures of one place, shown side by side; they link to `links.demo`. */
+  /** Two pictures shown side by side; they link to `links.demo`, else to the repo. */
   pictures?: { caption: string; items: { src: string; alt: string }[] };
   links?: {
     github?: string;
@@ -207,7 +207,7 @@ export const profile: Profile = {
       id: 'caspian',
       name: 'Caspian: Measuring a Retreating Sea from Space',
       feature: true,
-      tech: ['Python', 'Landsat', 'PyTorch', 'scikit-learn', 'JavaScript', 'Playwright'],
+      tech: ['Python', 'JavaScript', 'Landsat', 'PyTorch', 'scikit-learn', 'Playwright'],
       impact:
         "Since 1995 the Caspian Sea has uncovered about 640 km² of seabed (±150) along Azerbaijan's coast. I measured it from free satellite images and built a map that shows every year from 1990 to 2026.",
       date: 'Dec 2026',
@@ -249,6 +249,20 @@ export const profile: Profile = {
         'Designed integrity-scoped verdict system that never asserts absence, only reports what was found in sources checked',
         'Added interactive ratatui TUI with detail view, browser open, and structured JSON output for CI pipelines',
       ],
+      pictures: {
+        caption:
+          'You type the idea as a sentence; patent answers with a verdict and the closest tools it found.',
+        items: [
+          {
+            src: '/projects/patent-idea.png',
+            alt: 'patent in a terminal with an idea typed in: fuzzy finder for searching files and text in the terminal',
+          },
+          {
+            src: '/projects/patent-verdict.png',
+            alt: 'The answer: a Saturated verdict above a ranked table of similar tools, scout and fzf first',
+          },
+        ],
+      },
       links: {
         crates: 'https://crates.io/crates/patent',
         docs: 'https://docs.rs/patent',

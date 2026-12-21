@@ -103,6 +103,10 @@ export const skillLogoMap: Record<string, string> = {
   'seccomp-BPF': '/logos/si-linux.svg',
   OpenTelemetry: '/logos/si-opentelemetry.svg',
   Playwright: '/logos/si-playwright.svg',
+  JavaScript: '/logos/si-javascript.svg',
+  PyTorch: '/logos/si-pytorch.svg',
+  'scikit-learn': '/logos/si-scikitlearn.svg',
+  Landsat: '/logos/landsat.svg',
   Jest: '/logos/si-jest.svg',
 };
 
@@ -358,8 +362,9 @@ export const buildProjectPictures = (p: Project): string => {
         `<img src="${x.src}" alt="${esc(x.alt)}" width="960" height="540" loading="lazy" decoding="async" />`,
     )
     .join('');
-  const pair = p.links?.demo
-    ? `<a class="proj-pair" href="${p.links.demo}" target="_blank" rel="noopener">${imgs}</a>`
+  const href = p.links?.demo ?? p.links?.github;
+  const pair = href
+    ? `<a class="proj-pair" href="${href}" target="_blank" rel="noopener">${imgs}</a>`
     : `<div class="proj-pair">${imgs}</div>`;
   return `<figure class="proj-pictures">${pair}<figcaption>${esc(p.pictures.caption)}</figcaption></figure>`;
 };
