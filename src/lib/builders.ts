@@ -335,6 +335,35 @@ export const buildExperience = (data: I18nProfile): string => {
       `;
 };
 
+const globeIcon = `<svg class="gh-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/><path d="M1.5 8h13M8 1.5c2 2 2.8 4.2 2.8 6.5S10 12.5 8 14.5C6 12.5 5.2 10.3 5.2 8S6 3.5 8 1.5z"/></svg>`;
+const filmIcon = `<svg class="gh-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 2.5a.5.5 0 0 1 .77-.42l8 5a.5.5 0 0 1 0 .84l-8 5A.5.5 0 0 1 4 12.5v-10z"/></svg>`;
+
+/** The project page and film links, shared by the card and the modal. */
+export const buildProjectPageLinks = (p: Project, demo: string, film: string): string =>
+  [
+    p.links?.demo &&
+      `<a class="feat-gh" href="${p.links.demo}" target="_blank" rel="noopener">${globeIcon}${esc(demo)}</a>`,
+    p.links?.film &&
+      `<a class="feat-gh" href="${p.links.film}" target="_blank" rel="noopener">${filmIcon}${esc(film)}</a>`,
+  ]
+    .filter(Boolean)
+    .join('');
+
+/** The picture pair with its caption, shared by the card and the modal. */
+export const buildProjectPictures = (p: Project): string => {
+  if (!p.pictures) return '';
+  const imgs = p.pictures.items
+    .map(
+      (x) =>
+        `<img src="${x.src}" alt="${esc(x.alt)}" width="960" height="540" loading="lazy" decoding="async" />`,
+    )
+    .join('');
+  const pair = p.links?.demo
+    ? `<a class="proj-pair" href="${p.links.demo}" target="_blank" rel="noopener">${imgs}</a>`
+    : `<div class="proj-pair">${imgs}</div>`;
+  return `<figure class="proj-pictures">${pair}<figcaption>${esc(p.pictures.caption)}</figcaption></figure>`;
+};
+
 export const buildProjects = (data: I18nProfile): string => {
   const buildCard = (p: Project): string => {
     const pills = p.tech.map(pill).join('');
@@ -346,7 +375,8 @@ export const buildProjects = (data: I18nProfile): string => {
       )
       .join(' · ');
     const badgeStats = badges ? `<p class="proj-stats">${badges}</p>` : '';
-    const isFeature = false;
+    const isFeature = Boolean(p.feature);
+    const pageLinks = buildProjectPageLinks(p, data.labels.projectDemo, data.labels.projectFilm);
     const bulletItems = p.bullets.map((b) => `<li>${esc(b)}</li>`).join('');
     const detail = isFeature
       ? bulletItems
@@ -376,10 +406,11 @@ export const buildProjects = (data: I18nProfile): string => {
       : '';
     const simSvg = sim ? buildProjectSim(p, data.labels.simLegends) : '';
     return `<article class="proj-card${sim ? ' has-sim' : ''}${isFeature ? ' proj-card-wide proj-card-feature' : ''}" data-project="${esc(p.name)}">
+          ${buildProjectPictures(p)}
           <div class="proj-card-head">
             <h3 class="proj-name"><button type="button" class="proj-open" aria-haspopup="dialog">${esc(p.name)}</button></h3>
             <div class="proj-card-actions">
-              ${gh}${mobile}${crates}${docs}${simBtn}
+              ${pageLinks}${gh}${mobile}${crates}${docs}${simBtn}
             </div>
           </div>
           <div class="proj-card-text">

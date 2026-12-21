@@ -4,6 +4,8 @@
 // reduced motion, and the sim quick-look hand-off. The reading shelf opens
 // its books in the same modal.
 import {
+  buildProjectPageLinks,
+  buildProjectPictures,
   buildProjectSim,
   getLogoUrl as getLogoUrlJS,
   esc as escData,
@@ -78,9 +80,16 @@ export const initProjectModal = () => {
       )
       .join(' · ');
     const badgeStats = badgesHtml ? `<p class="proj-stats">${badgesHtml}</p>` : '';
+    // A locale JSON cached from before these labels shipped has none.
+    const labels = state.currentProfile?.labels;
+    const pageLinks = buildProjectPageLinks(
+      p,
+      labels?.projectDemo ?? 'Open the map',
+      labels?.projectFilm ?? 'Watch the film',
+    );
     const actions =
-      ghLink || cratesLink || docsLink
-        ? `<div class="proj-card-actions proj-modal-actions">${ghLink}${cratesLink}${docsLink}</div>`
+      pageLinks || ghLink || cratesLink || docsLink
+        ? `<div class="proj-card-actions proj-modal-actions">${pageLinks}${ghLink}${cratesLink}${docsLink}</div>`
         : '';
     projModalCard.innerHTML = `
       <div class="proj-modal-head">
@@ -88,6 +97,7 @@ export const initProjectModal = () => {
       </div>
       ${actions}
       ${p.impact ? `<div class="project-impact">${escData(stripImpact(p.impact))}</div>` : ''}
+      ${buildProjectPictures(p)}
       <div class="project-tech-pills">${tech}</div>
       ${badgeStats}
       ${bullets ? `<ul class="project-bullets">${bullets}</ul>` : ''}

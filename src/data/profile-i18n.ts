@@ -7,6 +7,7 @@ type ProjectTr = {
   date?: string;
   bullets: string[];
   badges?: Omit<NonNullable<Project['badges']>[number], 'count'>[];
+  pictures?: { caption: string; alts: string[] };
 };
 
 // The hero stat sums the per-repo counts, so the number is typed once per repo.
@@ -34,13 +35,22 @@ const translateProjects = (tr: Record<string, ProjectTr>) =>
     if (!t) throw new Error(`profile-i18n: missing project translation for "${p.id}"`);
     // A translated badge carries words only; its number comes from the EN
     // badge with the same `api`, so each count is typed once.
-    const { badges: words, ...rest } = t;
+    const { badges: words, pictures: picWords, ...rest } = t;
     const badges = words?.map((b) => {
       const base = p.badges?.find((x) => x.api === b.api);
       if (!base) throw new Error(`profile-i18n: "${p.id}" badge ${b.api} has no EN badge`);
       return { ...b, count: base.count };
     });
-    return { ...p, ...rest, ...(badges && { badges }) };
+    // Same for pictures: a language brings the caption and alts, not the files.
+    if (p.pictures && picWords?.alts.length !== p.pictures.items.length) {
+      throw new Error(`profile-i18n: "${p.id}" needs ${p.pictures.items.length} picture alts`);
+    }
+    const pictures = p.pictures &&
+      picWords && {
+        caption: picWords.caption,
+        items: p.pictures.items.map((x, i) => ({ ...x, alt: picWords.alts[i] })),
+      };
+    return { ...p, ...rest, ...(badges && { badges }), ...(pictures && { pictures }) };
   });
 
 // Same merge by stable id for the reading shelves: a language supplies the
@@ -131,6 +141,8 @@ type Labels = {
   headTARole: string;
   simulate: string;
   projectDetails: string;
+  projectDemo: string;
+  projectFilm: string;
   favoriteBook: string;
   // {n}
   mergedPrs: string;
@@ -302,6 +314,8 @@ export const profiles: Record<string, I18nProfile> = {
       headTARole: 'Head Teaching Assistant',
       simulate: 'Simulate',
       projectDetails: 'Details',
+      projectDemo: 'Open the map',
+      projectFilm: 'Watch the film',
       favoriteBook: 'Favorite',
       mergedPrs: 'Merged PRs: {n}',
       agentSkillsIntro:
@@ -606,6 +620,30 @@ export const profiles: Record<string, I18nProfile> = {
           'Пишет еженедельный отчёт в Markdown (основа, капитан, порядок запасных, ранжированные трансферы) с флагами --lock, --exclude и --budget и дисковым кэшем, который бережёт API от еженедельных запусков',
         ],
       },
+      caspian: {
+        name: 'Caspian: отступающее море, измеренное из космоса',
+        impact:
+          'С 1995 года Каспийское море обнажило около 640 км² дна (±150) у берегов Азербайджана. Я измерил это по бесплатным спутниковым снимкам и сделал карту, на которой виден каждый год с 1990 по 2026.',
+        date: 'Дек 2026',
+        bullets: [
+          'Превратил снимки Landsat за 37 летних сезонов в карты воды, по одной на год; снимки каждого лета голосуют за каждый пиксель 60 м',
+          'Измерил, насколько сдвинулась кромка воды у конкретных мест: до 1,4 км у Нариманабада, пока уровень моря упал на 2,59 м',
+          'Расширил измерение на всё море, больше 8300 спутниковых сцен: около 22 600 км² воды 1995 года к 2026 году стали сушей (±3000)',
+          'Проверил карты по внешним данным: береговая линия 2021 года расходится с ESA WorldCover меньше чем на пиксель. Неудачные проверки тоже перечислены на странице',
+          'Сделал страницу на чистом HTML, CSS и JavaScript, на английском и азербайджанском: ползунок по годам, три крупных плана и история «вода или суша» для любой точки',
+          'Обучил две модели: нейросеть на PyTorch, которую можно запустить в браузере, и прогноз на scikit-learn для сценария, где море опускается ещё на 1 м',
+          'Сделал двухминутный фильм с закадровым голосом: каждый кадр нарисован на Python по тем же картам и спутниковым снимкам',
+          'Покрыл страницу 22 наборами тестов Playwright и опубликовал код, методы и полный список известных ограничений',
+        ],
+        pictures: {
+          caption:
+            'Гызылагаджский залив в 1995 и 2026 годах. Жёлтым показан берег 1995 года, красным дно, обнажившееся с тех пор.',
+          alts: [
+            'Спутниковый вид Гызылагаджского залива в 1995 году',
+            'Тот же вид Гызылагаджского залива в 2026 году',
+          ],
+        },
+      },
       patent: {
         name: 'patent',
         impact:
@@ -898,6 +936,8 @@ export const profiles: Record<string, I18nProfile> = {
       headTARole: 'Старший ассистент преподавателя',
       simulate: 'Симуляция',
       projectDetails: 'Подробнее',
+      projectDemo: 'Открыть карту',
+      projectFilm: 'Смотреть фильм',
       favoriteBook: 'Любимая',
       mergedPrs: 'Принятые PR: {n}',
       agentSkillsIntro:
@@ -1216,6 +1256,30 @@ export const profiles: Record<string, I18nProfile> = {
           '--lock, --exclude və --budget parametrləri ilə həftəlik Markdown hesabatı yazır (əsas heyət, kapitan, ehtiyat sırası, sıralanmış transferlər); disk keşi həftəlik işə salınmaları API-dən uzaq tutur',
         ],
       },
+      caspian: {
+        name: 'Caspian: geri çəkilən dənizin kosmosdan ölçülməsi',
+        impact:
+          'Xəzər dənizi 1995-ci ildən bəri Azərbaycan sahilində təxminən 640 km² (±150) dəniz dibini üzə çıxarıb. Bunu pulsuz peyk şəkilləri ilə ölçdüm və 1990-cı ildən 2026-cı ilədək hər ili göstərən xəritə hazırladım.',
+        date: 'Dek 2026',
+        bullets: [
+          '37 yayın Landsat şəkillərindən hər il üçün bir su xəritəsi hazırladım; hər yayın şəkilləri 60 m-lik hər piksel üçün səs verir',
+          'Suyun kənarının ayrı-ayrı yerlərdə nə qədər çəkildiyini ölçdüm: Nərimanabadda 1,4 km-ə qədər; bu müddətdə dəniz səviyyəsi 2,59 m enib',
+          'Ölçməni 8300-dən çox peyk səhnəsi ilə bütün dənizə genişləndirdim: 1995-ci ildə su olan təxminən 22 600 km² sahə 2026-cı ildə quru idi (±3000)',
+          'Xəritələri kənar məlumatlarla yoxladım: 2021-ci ilin sahil xətti ESA WorldCover-dən bir pikseldən az fərqlənir. Uğursuz yoxlamalar da səhifədə göstərilib',
+          'Səhifəni sadə HTML, CSS və JavaScript ilə, ingilis və Azərbaycan dillərində qurdum: illər üzrə sürüşdürücü, üç yaxın plan və istənilən nöqtənin su və ya quru tarixçəsi',
+          'İki model öyrətdim: brauzerdə işə salına bilən PyTorch neyron şəbəkəsi və dənizin daha 1 m-ə qədər enməsi ssenarisi üçün scikit-learn proqnozu',
+          'Diktor səsi ilə iki dəqiqəlik film hazırladım: hər kadr eyni xəritələr və peyk şəkilləri əsasında Python ilə çəkilib',
+          'Səhifəni 22 Playwright test dəsti ilə yoxladım, kodu, metodları və məlum məhdudiyyətlərin tam siyahısını dərc etdim',
+        ],
+        pictures: {
+          caption:
+            'Qızılağac körfəzi 1995 və 2026-cı illərdə. Sarı 1995-ci ilin sahil xəttidir, qırmızı o vaxtdan üzə çıxan dəniz dibidir.',
+          alts: [
+            'Qızılağac körfəzinin 1995-ci ildə peykdən görünüşü',
+            'Qızılağac körfəzinin 2026-cı ildə eyni görünüşü',
+          ],
+        },
+      },
       patent: {
         name: 'patent',
         impact:
@@ -1510,6 +1574,8 @@ export const profiles: Record<string, I18nProfile> = {
       headTARole: 'Baş tədris assistenti',
       simulate: 'Simulyasiya',
       projectDetails: 'Ətraflı',
+      projectDemo: 'Xəritəni aç',
+      projectFilm: 'Filmə bax',
       favoriteBook: 'Sevimli',
       mergedPrs: '{n} qəbul edilmiş PR',
       agentSkillsIntro:

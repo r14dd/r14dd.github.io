@@ -6,11 +6,16 @@ export type Project = {
   date?: string;
   impact?: string;
   bullets: string[];
+  /** A headline project: full-width card with its bullets open. */
+  feature?: boolean;
+  /** Two pictures of one place, shown side by side; they link to `links.demo`. */
+  pictures?: { caption: string; items: { src: string; alt: string }[] };
   links?: {
     github?: string;
     /** Separate mobile-client repo, labelled with its repo name. */
     mobile?: string;
     demo?: string;
+    film?: string;
     crates?: string;
     docs?: string;
   };
@@ -199,8 +204,41 @@ export const profile: Profile = {
 
   projects: [
     {
+      id: 'caspian',
+      name: 'Caspian: Measuring a Retreating Sea from Space',
+      feature: true,
+      tech: ['Python', 'Landsat', 'PyTorch', 'scikit-learn', 'JavaScript', 'Playwright'],
+      impact:
+        "Since 1995 the Caspian Sea has uncovered about 640 km² of seabed (±150) along Azerbaijan's coast. I measured it from free satellite images and built a map that shows every year from 1990 to 2026.",
+      date: 'Dec 2026',
+      bullets: [
+        'Turned Landsat images from 37 summers into one water map a year; the images of each summer vote on every 60 m pixel',
+        "Measured how far the water's edge has moved at named places, up to 1.4 km at Nərimanabad, while the sea level fell 2.59 m",
+        'Extended it to the whole sea with more than 8,300 satellite scenes: about 22,600 km² of 1995 water was land by 2026 (±3,000)',
+        'Checked the maps against outside data: the 2021 coastline is within one pixel of ESA WorldCover. The page also lists the checks that failed',
+        'Built the page in plain HTML, CSS and JavaScript, in English and Azerbaijani: a year slider, three close-ups, and the water or land history of any spot you point at',
+        'Trained two models: a PyTorch neural network you can run in the browser, and a scikit-learn forecast behind a what-if view of the sea falling up to 1 m more',
+        'Made a two-minute narrated film, with every frame drawn in Python from the same maps and satellite photos',
+        'Covered the page with 22 Playwright test suites and published the code, the methods and a full list of known limits',
+      ],
+      pictures: {
+        caption:
+          'Gizil-Aghaj bay in 1995 and 2026. Yellow is the 1995 shoreline, red is seabed uncovered since.',
+        items: [
+          { src: '/projects/caspian-1995.jpg', alt: 'Satellite view of Gizil-Aghaj bay in 1995' },
+          { src: '/projects/caspian-2026.jpg', alt: 'The same view of Gizil-Aghaj bay in 2026' },
+        ],
+      },
+      links: {
+        demo: 'https://riad.cc/caspian/',
+        film: 'https://riad.cc/caspian/#film',
+        github: 'https://github.com/r14dd/caspian',
+      },
+    },
+    {
       id: 'patent',
       name: 'patent',
+      feature: true,
       tech: ['Rust', 'Tokio', 'Ollama', 'ratatui', 'fastembed'],
       impact:
         'Before you build a dev tool, find out whether someone already shipped it. Describe the idea in plain English; it searches 19 sources and reports only what it found, never that nothing exists.',
