@@ -278,7 +278,7 @@ export const profile: Profile = {
         },
         {
           api: 'https://crates.io/api/v1/crates/patent',
-          count: 1108,
+          count: 1113,
           pillLabel: 'downloads',
           platform: 'on crates.io',
           link: 'https://crates.io/crates/patent',
@@ -630,7 +630,7 @@ export const profile: Profile = {
       name: 'actix-web',
       repo: 'actix/actix-web',
       url: 'https://github.com/actix/actix-web/pulls?q=is%3Apr+author%3Ar14dd+is%3Amerged',
-      merged: 2,
+      merged: 5,
       tech: ['Rust', 'HTTP'],
       period: 'Dec 2026',
       bullets: [
@@ -641,6 +641,10 @@ export const profile: Profile = {
         {
           text: 'Kept the query string on the actix-files trailing-slash redirect: /dir?x=1 no longer loses its parameters',
           prs: [4564],
+        },
+        {
+          text: 'Fixed actix-http returning an empty body for an HTTP/1.1 response with no Content-Length or chunked encoding: it now reads until the server closes the connection',
+          prs: [4601],
         },
         {
           text: 'Reported two vulnerabilities privately, both fixed and published as advisories with me credited as reporter: an awc request kept its explicit server address across a cross-origin redirect and could reach the wrong server (high, fixed in awc 3.11.3), and actix-http did not bound chunk extension and trailer bytes, so they got past payload size limits (medium, fixed in actix-http 3.23.2)',
