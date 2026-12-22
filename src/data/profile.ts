@@ -647,6 +647,14 @@ export const profile: Profile = {
           prs: [4601],
         },
         {
+          text: 'Fixed actix-http closing a keep-alive connection after an empty response while the next request was already queued',
+          prs: [4597],
+        },
+        {
+          text: 'Made actix-files replace control characters in the Content-Disposition filename',
+          prs: [4583],
+        },
+        {
           text: 'Reported two vulnerabilities privately, both fixed and published as advisories with me credited as reporter: an awc request kept its explicit server address across a cross-origin redirect and could reach the wrong server (high, fixed in awc 3.11.3), and actix-http did not bound chunk extension and trailer bytes, so they got past payload size limits (medium, fixed in actix-http 3.23.2)',
           prs: [],
           advisories: ['GHSA-9pph-vqmg-8283', 'GHSA-whjw-r68g-gpmf'],
