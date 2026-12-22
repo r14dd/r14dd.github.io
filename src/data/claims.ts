@@ -19,10 +19,10 @@ export const claims = {
   // exact: HTML documents emitted into dist/. More than the nav suggests: the
   // homepage is prerendered once per locale (/, /ru/, /az/), and each piece of
   // writing is its own page. rss.xml is an endpoint, not a document, so it
-  // isn't counted here. Five of them are the /lectures index and its four
+  // isn't counted here. Six of them are the /lectures index and its five
   // exported slide decks, copied as-is from public/lectures/, and one is
   // /wrapped, a standalone page copied from public/wrapped/.
-  pages: 23,
+  pages: 24,
 
   // exact: self-hosted woff2 faces and their combined weight
   fontFiles: 12,
