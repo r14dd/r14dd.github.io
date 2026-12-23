@@ -616,7 +616,7 @@ export const profile: Profile = {
       name: 'MCP Rust SDK',
       repo: 'modelcontextprotocol/rust-sdk',
       url: 'https://github.com/modelcontextprotocol/rust-sdk/pulls?q=is%3Apr+author%3Ar14dd+is%3Amerged',
-      merged: 1,
+      merged: 2,
       tech: ['Rust', 'MCP', 'Streamable HTTP'],
       period: 'Dec 2026',
       bullets: [
