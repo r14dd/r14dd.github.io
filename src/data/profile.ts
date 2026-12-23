@@ -667,7 +667,7 @@ export const profile: Profile = {
     phone: '+994 (50) 899-8676',
     projects: ['patent', 'quorumrag', 'aicell', 'tappad', 'raft', 'kademlia'],
     roleBullets: [8, 3, 1, 2, 1, 2],
-    projectBullets: [4, 2, 5, 4, 2, 2],
+    projectBullets: [3, 2, 3, 2, 2, 2],
     skills: [
       { category: 'Languages', items: ['Python', 'Rust', 'TypeScript', 'C'] },
       {
