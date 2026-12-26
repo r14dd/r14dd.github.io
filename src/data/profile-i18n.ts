@@ -954,7 +954,7 @@ export const profiles: Record<string, I18nProfile> = {
       agentSkillsIntro:
         'Скиллы, которые я написал сам и использую с кодинг-агентами. Каждый скилл: папка с файлом SKILL.md, который объясняет агенту, как выполнить одну задачу. Все мои, лицензия MIT.',
       agentSkillSummaries: {
-        patent:
+        'find-existing':
           'Проверяет, нет ли уже такого инструмента, прежде чем агент начнёт его писать. Если находит похожий, показывает его и спрашивает, стоит ли писать свой.',
         gate: 'Тихо запускает линтер, сборку и тесты. Ждёт, пока у машины появится запас, работает с низким приоритетом и лимитом задач, выводит одну строку PASS или FAIL на шаг.',
         preflight:
@@ -1605,7 +1605,7 @@ export const profiles: Record<string, I18nProfile> = {
       agentSkillsIntro:
         'Kodlaşdırma agentləri ilə istifadə etdiyim, özümün yazdığım skill-lər. Hər biri agentə tək bir işi necə görməyi izah edən SKILL.md faylı olan qovluqdur. Hamısı mənimdir, MIT lisenziyası ilə.',
       agentSkillSummaries: {
-        patent:
+        'find-existing':
           'Agent alət yazmazdan əvvəl onun artıq mövcud olub-olmadığını yoxlayır. Oxşarını tapsa, göstərir və yazmağa başlamazdan əvvəl soruşur.',
         gate: 'Lint, build və testləri səssiz işə salır. Maşında yer açılmasını gözləyir, aşağı prioritetlə və iş limiti ilə işləyir, hər addım üçün bir PASS və ya FAIL sətri çıxarır.',
         preflight:
