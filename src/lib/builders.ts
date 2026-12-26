@@ -483,7 +483,7 @@ export const buildAgentSkills = (data: I18nProfile): string => {
           ${agentSkills
             .map(
               (s) =>
-                `<li><a href="${agentSkillsRepo}/tree/main/skills/${s.name}" rel="noopener"><code>${s.name}</code> ${esc(data.labels.agentSkillSummaries[s.name] ?? s.summary)}</a></li>`,
+                `<li><a href="${s.url ?? `${agentSkillsRepo}/tree/main/skills/${s.name}`}" rel="noopener"><code>${s.name}</code> ${esc(data.labels.agentSkillSummaries[s.name] ?? s.summary)}</a></li>`,
             )
             .join('')}
         </ul>

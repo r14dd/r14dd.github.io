@@ -1,6 +1,13 @@
 export const agentSkillsRepo = 'https://github.com/r14dd/agent-skills';
 
-export const agentSkills: { name: string; summary: string }[] = [
+/** `url` is for a skill that lives outside agentSkillsRepo. */
+export const agentSkills: { name: string; summary: string; url?: string }[] = [
+  {
+    name: 'patent',
+    summary:
+      'Checks whether a tool already exists before the agent writes one. If something close turns up, it shows you and asks before building.',
+    url: 'https://github.com/r14dd/patent/tree/main/skills/patent',
+  },
   {
     name: 'gate',
     summary:
