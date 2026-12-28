@@ -584,6 +584,13 @@ export const profiles: Record<string, I18nProfile> = {
           'Сообщил о двух уязвимостях в закрытом порядке; обе исправлены и опубликованы как advisories с указанием меня автором отчёта: запрос awc сохранял явный адрес сервера после редиректа на другой origin и мог попасть не на тот сервер (высокая, исправлено в awc 3.11.3), а actix-http не ограничивал байты расширений чанков и трейлеров, и они обходили лимиты размера тела (средняя, исправлено в actix-http 3.23.2)',
         ]),
       },
+      {
+        ...profile.openSource[4],
+        period: 'Дек 2026',
+        bullets: ossBullets(4, [
+          'Сделал создание таблиц базы данных безопасным при одновременной инициализации реплик: проигравшие гонку падали с ошибками дубликата ключа или таблицы',
+        ]),
+      },
     ],
     projects: translateProjects({
       aicell: {
@@ -1231,6 +1238,13 @@ export const profiles: Record<string, I18nProfile> = {
           'actix-http-də növbəti sorğu artıq növbədə olduğu halda boş cavabdan sonra keep-alive bağlantısının bağlanmasını düzəltdim',
           'actix-files indi Content-Disposition fayl adındakı idarəedici simvolları əvəz edir',
           'İki zəifliyi bağlı qaydada bildirdim; hər ikisi düzəldilib və müəllif kimi mənim adımla advisory kimi dərc olunub: awc sorğusu açıq server ünvanını başqa origin-ə yönləndirmədən sonra da saxlayır və səhv serverə çata bilirdi (yüksək, awc 3.11.3-də düzəldilib), actix-http isə chunk uzantı və trailer baytlarını məhdudlaşdırmırdı, onlar gövdə ölçüsü limitlərindən yayınırdı (orta, actix-http 3.23.2-də düzəldilib)',
+        ]),
+      },
+      {
+        ...profile.openSource[4],
+        period: 'Dek 2026',
+        bullets: ossBullets(4, [
+          'Replikalar eyni vaxtda işə düşəndə verilənlər bazası cədvəllərinin yaradılmasını təhlükəsiz etdim: yarışı uduzanlar təkrarlanan açar və ya cədvəl xətası ilə uğursuz olurdu',
         ]),
       },
     ],

@@ -661,6 +661,20 @@ export const profile: Profile = {
         },
       ],
     },
+    {
+      name: 'a2a-python',
+      repo: 'a2aproject/a2a-python',
+      url: 'https://github.com/a2aproject/a2a-python/pulls?q=is%3Apr+author%3Ar14dd+is%3Amerged',
+      merged: 1,
+      tech: ['Python', 'SQLAlchemy'],
+      period: 'Dec 2026',
+      bullets: [
+        {
+          text: 'Made database table creation safe when replicas initialize at once: the ones that lost the race failed with duplicate-key or duplicate-table errors',
+          prs: [1660],
+        },
+      ],
+    },
   ],
 
   resume: {
