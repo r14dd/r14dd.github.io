@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Namespaces: hostname, processes, root and mounts</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s7-04-namespaces-1",
+  minutes: 6,
+  credit: "After Rice, Container Security, 2nd ed., ch. 4. The bank platform running model-written code is invented.",
+  steps: [
+    { title: "Model-written code can look around",
+      text: "A bank's platform runs a script that a model wrote, on a host shared with other work. What can that script see: the hostname, other processes, files, mounts? Cgroups limit what a process uses. Namespaces control what it can see." },
+    { title: "One namespace of each type, always",
+      text: "A namespace restricts which resources a process can see. Linux has eight kinds, and a process is always in exactly one of each. A new system has one of each; you can create more and move processes into them. <code>lsns</code> lists them, fully only as root." },
+    { title: "UTS: a hostname of its own",
+      text: "<code>unshare</code> (as root) runs a program in new namespaces instead of its parent's. Rename the machine inside a new UTS namespace and the host keeps its name, and the reverse. Docker does this per container, with a random ID as hostname, even if you pass <code>--name</code>." },
+    { title: "A PID namespace needs --fork",
+      text: "A PID namespace limits which process IDs are visible. With <code>--pid</code> alone, the shell runs one command, then every later one fails with \"Cannot fork\". <code>--fork</code> starts the shell as a child of <code>unshare</code>, and then commands keep working." },
+    { title: "ps still lists the whole host",
+      text: "Inside the new namespace, <code>ps</code> still reports every process on the host. It reads <code>/proc</code>, where each numbered directory is a process. The script needs its own <code>/proc</code>, and <code>/proc</code> sits right under <code>/</code>, so it needs its own root." },
+    { title: "chroot: a new root, with its own files",
+      text: "<code>chroot</code> moves a process's root; paths from it and its children cannot climb above. What it runs must be inside, so an empty directory cannot even start a shell. A container image supplies those files. Alpine, for one, has <code>sh</code> but no <code>bash</code>." },
+    { title: "Three pieces, and ps sees only its own",
+      text: "Put the script in a new PID namespace, give it a new root, then mount a <code>proc</code> pseudo-filesystem there for the kernel to fill. Now <code>ps</code> shows only the processes in that namespace. <code>unshare --mount-proc</code> simplifies the job." },
+    { title: "A mount namespace keeps mounts private",
+      text: "A bind mount makes a directory's contents appear at a second path. Made inside a separate mount namespace, the host does not see it. <code>docker run -v</code> binds a host directory into the container this way, and other containers do not see it." },
+    { title: "The mount list still shows the host's",
+      text: "A new mount namespace alone still lists the mounts the host already had: the list comes from <code>/proc/&lt;PID&gt;/mounts</code>, and <code>/proc</code> is still the host's. For a clean list, combine the mount namespace with a changed root and <code>proc</code> mounted afresh." },
+    { title: "pivot_root leaves no old root behind",
+      text: "<code>chroot</code> leaves the old root accessible through mount points. <code>pivot_root</code> uses the mount namespace: the old root is unmounted, so nothing in that namespace can reach it. That is a security gain, and it is what you should find in a container runtime." },
+    { title: "What to remember",
+      text: "Each view needs its own isolation, often more than one piece. One kernel still runs it all, and escapes such as CVE-2019-5736 (runc, LXC) came from how namespaces, capabilities and filesystems interact. Next: the other namespaces and the host's view." },
+  ],
+  quiz: [
+    { q: "After unshare --pid --fork sh, ps still lists host processes. Why?",
+      options: ["ps reads /proc, which is still the host's", "--fork left the shell in the old namespace", "The script is running as root"], answer: 0,
+      why: "It needs a new root and its own proc mount there." },
+    { q: "New mount namespace, host's /proc. What does the mount list show?",
+      options: ["Nothing until something is mounted", "The host's earlier mounts too", "Only the new bind mounts"], answer: 1,
+      why: "The list is read from /proc, and that is still the host's." },
+    { q: "You chroot into an empty directory to run sh. What happens?",
+      options: ["sh is borrowed from the host's /bin", "sh starts, and ls shows nothing", "It fails: there is no sh inside"], answer: 2,
+      why: "Only files under the new root exist for that process." },
+    { q: "Why prefer pivot_root over chroot in a runtime?",
+      options: ["The old root is unmounted, so out of reach", "It gives the container its own kernel", "It removes the need for a new root"], answer: 0,
+      why: "chroot leaves the old root accessible through mount points." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, tl, step }) {
+    const dashed = (r, d = "8 6") => { r.setAttribute("stroke-dasharray", d); return r; };
+    /* A line that grows from its left end when scaleX goes to 1. */
+    const strike = (parent, x1, x2, y) => {
+      const s = line(parent, x1, y, x2, y, { stroke: C.red, sw: 2.5 });
+      gsap.set(s, { scaleX: 0, transformOrigin: "0% 50%" });
+      return s;
+    };
+
+    /* ---------- scene 0: the script on a shared host ---------- */
+    const sHost = g();
+    const hostFrame = g(sHost);
+    rect(hostFrame, 60, 100, 1080, 400, { fill: "none", rx: 14 });
+    txt(hostFrame, 80, 128, "shared host batch-07", { fill: C.muted, weight: 600 });
+    const script = box(sHost, 110, 250, 240, 90, "check.py", "written by a model", { stroke: C.blue, size: 17, subSize: 13 });
+    const things = [["hostname", "batch-07"], ["other processes", "ledger-api, payments-batch"], ["files", "/etc, /home, deploy keys"], ["mounts", "/mnt/statements"]]
+      .map(([a, b], i) => box(sHost, 760, 125 + i * 86, 330, 62, a, b));
+    const looks = things.map((_, i) => arrow(sHost, 356, 295, 752, 156 + i * 86, C.red));
+    const fence = g(sHost);
+    dashed(rect(fence, 88, 222, 284, 146, { fill: "none", stroke: C.yellow, sw: 2, rx: 12 }));
+    txt(fence, 230, 394, "a view of its own", { anchor: "middle", fill: C.yellow, weight: 600 });
+    const versus = g(sHost);
+    txt(versus, 110, 448, "cgroups: how much it can use", { fill: C.muted });
+    txt(versus, 110, 476, "namespaces: what it can see", { fill: C.yellow, weight: 600 });
+    hide(hostFrame, script, things, looks, fence, versus);
+
+    /* ---------- scene 1: one namespace of each type ---------- */
+    const sTypes = g();
+    const kinds = [["UTS", "hostname, domain"], ["PID", "process IDs"], ["mount", "mount points"], ["network", ""],
+                   ["user", "user and group IDs"], ["IPC", "between processes"], ["cgroup", "control groups"], ["time", ""]];
+    const col = (i) => 45 + i * 140;
+    const first = txt(sTypes, 45, 112, "a new system: one namespace of each type", { fill: C.muted });
+    const links = kinds.map((_, i) => line(sTypes, 600, 450, col(i) + 65, 192));
+    const hostNs = kinds.map(([a, b], i) => box(sTypes, col(i), 130, 130, 62, a, b));
+    const proc = chip(sTypes, 490, 450, 220, "the script's process", { stroke: C.blue, h: 40, size: 14 });
+    const fresh = ["new UTS", "new PID", "new mount"].map((s, i) => box(sTypes, col(i), 270, 130, 62, s, null, { stroke: C.yellow, ink: C.yellow }));
+    const scope = txt(sTypes, 45, 515, "these three: this lesson. The other five: next lesson.", { size: 13, fill: C.muted });
+    const lsns = txt(sTypes, 1155, 515, "lsns without root may return an incomplete list", { size: 13, fill: C.muted, anchor: "end" });
+    hide(first, links, hostNs, proc, fresh, scope, lsns);
+
+    /* ---------- scene 2: UTS ---------- */
+    const sUts = g();
+    const uHost = g(sUts);
+    rect(uHost, 80, 95, 1040, 340, { fill: "none", rx: 14 });
+    txt(uHost, 100, 123, "the host", { fill: C.muted, weight: 600 });
+    const parent = box(sUts, 130, 180, 280, 110, "your shell", null, { size: 15 });
+    parent._title.setAttribute("y", 212);
+    const hOld = txt(sUts, 270, 256, "hostname: batch-07", { anchor: "middle", size: 17 });
+    const hNew = txt(sUts, 270, 256, "hostname: batch-eu-07", { anchor: "middle", size: 17, fill: C.yellow });
+    const spawn = g(sUts);
+    arrow(spawn, 418, 235, 724, 235, C.yellow);
+    txt(spawn, 571, 221, "sudo unshare --uts sh", { anchor: "middle", size: 14, fill: C.yellow });
+    const childNs = g(sUts);
+    dashed(rect(childNs, 732, 150, 356, 170, { fill: "none", stroke: C.yellow, rx: 12 }));
+    txt(childNs, 750, 176, "new UTS namespace", { fill: C.yellow, size: 13 });
+    const child = box(sUts, 770, 190, 280, 100, "child shell", null, { stroke: C.blue, size: 15 });
+    child._title.setAttribute("y", 222);
+    const cOld = txt(sUts, 910, 262, "hostname: batch-07", { anchor: "middle", size: 17 });
+    const cNew = txt(sUts, 910, 262, "hostname: job-42", { anchor: "middle", size: 17, fill: C.green });
+    const apart = g(sUts);
+    txt(apart, 571, 278, "✕", { anchor: "middle", fill: C.red, size: 22, weight: 700 });
+    txt(apart, 571, 304, "neither rename crosses", { anchor: "middle", fill: C.red, size: 13 });
+    const docker = para(sUts, 130, 372, 940, "In Docker the hostname is the container's random ID, such as 9f3c1a7b02de, not the name you gave it.", { fill: C.muted });
+    const kernel = g(sUts);
+    rect(kernel, 80, 458, 1040, 54, { stroke: C.yellow, fill: C.yellowBg });
+    txt(kernel, 600, 491, "one Linux kernel still runs both processes", { anchor: "middle", weight: 600 });
+    hide(uHost, parent, hOld, hNew, spawn, childNs, child, cOld, cNew, apart, docker, kernel);
+
+    /* ---------- scene 3: --pid without and with --fork ---------- */
+    const sFork = g();
+    function side(x, title, color, chain) {
+      const head = txt(sFork, x + 250, 100, title, { anchor: "middle", fill: color, weight: 600, size: 17 });
+      const nodes = chain.map(([a, y]) => box(sFork, x + 140, y, 220, 44, a));
+      const arrows = chain.slice(1).map(([, y], i) => arrow(sFork, x + 250, chain[i][1] + 46, x + 250, y - 2));
+      return { head, nodes, arrows };
+    }
+    const bad = side(60, "unshare --pid sh", C.red, [["sudo", 120], ["sh", 258]]);
+    const direct = txt(sFork, 322, 214, "sh is run directly", { size: 13, fill: C.muted });
+    const good = side(640, "unshare --pid --fork sh", C.green, [["sudo", 120], ["unshare", 189], ["sh", 258]]);
+    const runs = (x, list) => list.map(([cmd, out, ok], i) => {
+      const o = g(sFork), y = 334 + i * 48;
+      rect(o, x + 40, y, 420, 38, { stroke: ok ? C.green : C.red, fill: ok ? C.greenBg : C.redBg });
+      txt(o, x + 58, y + 24, cmd, { size: 14 });
+      txt(o, x + 442, y + 24, out, { size: 14, anchor: "end", fill: ok ? C.green : C.red, weight: 600 });
+      return o;
+    });
+    const badRuns = runs(60, [["whoami", "✓ runs, as PID 1", true], ["python check.py", "✕ 2: Cannot fork", false], ["ls", "✕ 3: Cannot fork", false]]);
+    const goodRuns = runs(640, [["whoami", "✓ runs", true], ["python check.py", "✓ runs", true], ["ls", "✓ runs", true]]);
+    const counting = txt(sFork, 310, 500, "the numbers in the errors have restarted", { anchor: "middle", size: 13, fill: C.muted });
+    hide(bad.head, bad.nodes, bad.arrows, direct, good.head, good.nodes, good.arrows, badRuns, goodRuns, counting);
+
+    /* ---------- scene 4: ps reads /proc ---------- */
+    const sProc = g();
+    const ns = g(sProc);
+    dashed(rect(ns, 60, 130, 330, 210, { fill: "none", stroke: C.yellow, rx: 12 }));
+    txt(ns, 78, 158, "new PID namespace", { fill: C.yellow, size: 13 });
+    const sh = box(sProc, 120, 175, 210, 50, "sh", null, { stroke: C.blue });
+    const ps = box(sProc, 120, 260, 210, 50, "ps", null, { stroke: C.blue });
+    const folder = g(sProc);
+    rect(folder, 560, 100, 300, 390);
+    txt(folder, 710, 130, "/proc (the host's)", { anchor: "middle", weight: 600 });
+    const dirs = [["1", "init"], ["812", "sshd"], ["4211", "ledger-api"], ["4390", "payments-batch"], ["5120", "unshare"], ["5121", "sh"]].map(([id, name], i) => {
+      const o = g(sProc), y = 148 + i * 54;
+      rect(o, 580, y, 260, 44, { rx: 6 });
+      txt(o, 598, y + 27, "/proc/" + id, { size: 14, fill: C.yellow });
+      txt(o, 822, y + 27, name, { size: 14, anchor: "end" });
+      return o;
+    });
+    const read = g(sProc);
+    arrow(read, 336, 285, 552, 285, C.red);
+    txt(read, 476, 272, "reads", { anchor: "middle", size: 13, fill: C.red });
+    const seen = para(sProc, 60, 388, 400, "The script learns that ledger-api and payments-batch run here.", { fill: C.red });
+    const need = g(sProc);
+    const needA = chip(need, 910, 200, 240, "needs its own /proc", { stroke: C.green, h: 44, size: 15 });
+    const needB = chip(need, 910, 310, 240, "needs its own root", { stroke: C.green, h: 44, size: 15 });
+    const needArrow = arrow(need, 1030, 248, 1030, 306, C.green);
+    hide(ns, sh, ps, folder, dirs, read, seen, needA, needB, needArrow);
+
+    /* ---------- scene 5: chroot ---------- */
+    const sRoot = g();
+    const rootTop = box(sRoot, 280, 90, 110, 44, "/");
+    const etc = box(sRoot, 80, 190, 130, 44, "etc"), home = box(sRoot, 270, 190, 130, 44, "home"), srv = box(sRoot, 460, 190, 130, 44, "srv");
+    const edges = [[335, 134, 145, 190], [335, 134, 335, 190], [335, 134, 525, 190], [525, 234, 525, 290]]
+      .map(([a, b, c, d]) => line(sRoot, a, b, c, d));
+    const jail = box(sRoot, 440, 290, 170, 48, "job-root", null, { stroke: C.yellow });
+    const newRoot = txt(sRoot, 628, 320, "= “/” for the script", { fill: C.yellow, weight: 600 });
+    const outside = [rootTop, etc, home, srv];
+    const crosses = [145, 335, 525].map((x) => txt(sRoot, x, 260, "✕", { anchor: "middle", fill: C.red, size: 18, weight: 700 }));
+    crosses[2].setAttribute("x", 558);
+    const empty = g(sRoot);
+    txt(empty, 840, 188, "empty directory", { weight: 600, size: 17 });
+    txt(empty, 840, 218, "✕ no shell to run", { fill: C.red });
+    const dirsIn = ["bin", "lib", "tmp", "var"].map((s, i) => {
+      const o = g(sRoot), x = 330 + i * 100;
+      line(o, 525, 338, x + 40, 400);
+      box(o, x, 400, 80, 44, s, null, { stroke: C.green });
+      return o;
+    });
+    const unpacked = g(sRoot);
+    txt(unpacked, 840, 372, "Alpine files unpacked into it", { weight: 600, size: 17 });
+    txt(unpacked, 840, 404, "✓ sh and ls run", { fill: C.green });
+    txt(unpacked, 840, 432, "✕ bash is not in there", { fill: C.red });
+    const parentKeeps = txt(sRoot, 80, 500, "Only the child gets the new root. The parent process keeps its own.", { fill: C.muted });
+    hide(rootTop, etc, home, srv, edges, jail, newRoot, crosses, empty, dirsIn, unpacked, parentKeeps);
+
+    /* ---------- scene 6: three pieces ---------- */
+    const sThree = g();
+    const pieces = [["1. new PID namespace", "unshare --pid --fork"], ["2. new root directory", "chroot alpine"], ["3. a proc mount of its own", "mount -t proc proc proc"]]
+      .map(([a, b], i) => box(sThree, 80, 130 + i * 90, 420, 64, a, b, { stroke: C.yellow, size: 16, subSize: 13 }));
+    const out = g(sThree);
+    rect(out, 660, 100, 460, 400);
+    txt(out, 684, 132, "what ps reports inside", { weight: 600 });
+    const before = g(sThree);
+    const gone = ["init", "ledger-api", "payments-batch", "sshd"].map((s, i) => txt(before, 700, 176 + i * 34, s, { fill: C.red }));
+    const cuts = [0, 1, 2, 3].map((i) => strike(before, 694, 830, 171 + i * 34));
+    const after = [["PID 1", "sh"], ["PID 6", "python check.py"], ["PID 7", "ps"]].map(([id, name], i) => {
+      const o = g(sThree), y = 318 + i * 54;
+      rect(o, 684, y, 412, 42, { stroke: C.green, fill: C.greenBg, rx: 6 });
+      txt(o, 702, y + 26, id, { fill: C.green, weight: 600 });
+      txt(o, 800, y + 26, name);
+      return o;
+    });
+    const short = txt(sThree, 80, 440, "unshare has --mount-proc to simplify this", { fill: C.muted });
+    hide(pieces, out, gone, after, short);
+
+    /* ---------- scene 7: bind mount in a mount namespace ---------- */
+    const sBind = g();
+    const area = (x, w, title, color) => {
+      const o = g(sBind);
+      dashed(rect(o, x, 105, w, 340, { fill: "none", stroke: color, rx: 12 }), color === C.line ? "none" : "8 6");
+      txt(o, x + 18, 133, title, { fill: color === C.line ? C.muted : color, size: 14, weight: 600 });
+      return o;
+    };
+    const hA = area(60, 340, "the host", C.line);
+    const cA = area(440, 340, "job A: own mount namespace", C.yellow);
+    const cB = area(820, 320, "job B: own mount namespace", C.yellow);
+    const src = box(sBind, 90, 210, 280, 80, "/data/job-inputs", "statements.csv", { subSize: 14 });
+    const tgt = box(sBind, 470, 210, 280, 80, "/inputs", null, { stroke: C.blue });
+    tgt._title.setAttribute("y", 240);
+    const tEmpty = txt(sBind, 610, 270, "empty directory", { anchor: "middle", size: 14, fill: C.muted });
+    const tFull = txt(sBind, 610, 270, "statements.csv", { anchor: "middle", size: 14, fill: C.green, weight: 600 });
+    const bind = g(sBind);
+    arrow(bind, 376, 250, 464, 250, C.green);
+    txt(bind, 420, 238, "bind", { anchor: "middle", size: 13, fill: C.green });
+    const flag = txt(sBind, 600, 495, "docker run -v /data/job-inputs:/inputs ...", { anchor: "middle", size: 16, fill: C.yellow });
+    const noB = g(sBind);
+    txt(noB, 980, 250, "✕", { anchor: "middle", fill: C.red, size: 26, weight: 700 });
+    txt(noB, 980, 284, "does not see A's mount", { anchor: "middle", fill: C.red, size: 14 });
+    const noHost = para(sBind, 90, 360, 290, "Made inside A's mount namespace, the bind mount is absent from the host's mount list.", { size: 14, fill: C.muted });
+    hide(hA, cA, cB, src, tgt, tEmpty, tFull, bind, flag, noB, noHost);
+
+    /* ---------- scene 8: what the mount list shows ---------- */
+    const sList = g();
+    const column = (x, title, color) => {
+      const o = g(sList);
+      rect(o, x, 100, 420, 400, { stroke: color });
+      txt(o, x + 210, 132, title, { anchor: "middle", weight: 600 });
+      return o;
+    };
+    const row = (x, y, s, color) => {
+      const o = g(sList);
+      rect(o, x, y, 372, 40, { rx: 6, stroke: color });
+      txt(o, x + 18, y + 25, s, { size: 14, fill: color === C.line ? C.ink : color });
+      return o;
+    };
+    const colA = column(60, "mount namespace only", C.red);
+    const listA = [["/ on the host's disk", C.red], ["/mnt/statements", C.red], ["/var/lib/ledger", C.red], ["/proc (the host's)", C.red], ["/inputs (the new bind)", C.line]]
+      .map(([s, c], i) => row(84, 154 + i * 52, s, c));
+    const whyA = txt(sList, 270, 476, "read through the host's /proc", { anchor: "middle", size: 13, fill: C.red });
+    const add = g(sList);
+    arrow(add, 500, 280, 700, 280, C.yellow);
+    txt(add, 600, 264, "+ new root", { anchor: "middle", fill: C.yellow, size: 14 });
+    txt(add, 600, 308, "+ new proc mount", { anchor: "middle", fill: C.yellow, size: 14 });
+    const colB = column(720, "all three together", C.green);
+    const listB = [["/proc (its own)", C.green], ["/inputs (the new bind)", C.green]].map(([s, c], i) => row(744, 154 + i * 52, s, c));
+    const whyB = txt(sList, 930, 476, "nothing from the host's list", { anchor: "middle", size: 13, fill: C.green });
+    hide(colA, listA, whyA, add, colB, listB, whyB);
+
+    /* ---------- scene 9: chroot against pivot_root ---------- */
+    const sPivot = g();
+    function half(x, title, color) {
+      const head = txt(sPivot, x + 240, 108, title, { anchor: "middle", weight: 600, size: 18, fill: color });
+      const p = box(sPivot, x + 130, 135, 220, 48, "script", null, { stroke: C.blue });
+      const nr = box(sPivot, x + 20, 280, 200, 70, "new root", "mounted as /");
+      const old = box(sPivot, x + 260, 280, 200, 70, "old root", "the host's files");
+      const use = arrow(sPivot, x + 200, 187, x + 130, 274, C.green);
+      return { head, p, nr, old, use };
+    }
+    const chr = half(80, "chroot", C.red);
+    const piv = half(640, "pivot_root", C.green);
+    const leak = g(sPivot);
+    const leakPath = arrow(leak, 360, 187, 440, 274, C.red);
+    txt(leak, 440, 384, "still mounted, still accessible", { anchor: "middle", fill: C.red, size: 14 });
+    const unmounted = g(sPivot);
+    txt(unmounted, 1000, 384, "no longer mounted: unreachable", { anchor: "middle", fill: C.green, size: 14 });
+    const cut = strike(unmounted, 910, 1090, 315);
+    const use = txt(sPivot, 600, 470, "container runtimes should be using pivot_root", { anchor: "middle", fill: C.muted });
+    const divide = line(sPivot, 600, 95, 600, 420, { stroke: C.line });
+    hide(chr.head, chr.p, chr.nr, chr.old, chr.use, piv.head, piv.p, piv.nr, piv.old, piv.use, leak, unmounted, use, divide);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["own hostname", "UTS namespace"], ["own processes", "PID ns + root + proc"], ["own mounts", "mount ns + root + proc"]].map(([a, b], i) => {
+      const o = g(sRecap);
+      box(o, 90 + i * 350, 88, 320, 60, a, b, { stroke: C.green, size: 17, subSize: 14 });
+      return o;
+    });
+    const under = chip(sRecap, 90, 162, 1020, "one shared kernel underneath", { stroke: C.yellow, h: 32, size: 14 });
+    hide(recap, under);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to([hostFrame, script], { autoAlpha: 1 }, "<")
+      .to(things, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(looks, { autoAlpha: 1, duration: 0.3, stagger: 0.35 }, "+=0.3")
+      .to(fence, { autoAlpha: 1 }, "+=0.8")
+      .to(looks, { autoAlpha: 0.15 }, "<")
+      .to(versus, { autoAlpha: 1 });
+
+    step();
+    tl.to(sHost, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(first, { autoAlpha: 1 })
+      .to(hostNs, { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to(proc, { autoAlpha: 1 })
+      .to(links, { autoAlpha: 1, duration: 0.3, stagger: 0.05 })
+      .to(fresh, { autoAlpha: 1, duration: 0.4, stagger: 0.3 }, "+=0.4");
+    fresh.forEach((_, i) => tl.to(links[i], { attr: { x2: col(i) + 65, y2: 332 }, stroke: C.yellow, duration: 0.5 }, i ? "<0.2" : ">"));
+    tl.to([scope, lsns], { autoAlpha: 1 });
+
+    step();
+    tl.to(sTypes, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([uHost, parent, hOld], { autoAlpha: 1 })
+      .to(spawn, { autoAlpha: 1 })
+      .to([childNs, child, cOld], { autoAlpha: 1 })
+      .to(cOld, { autoAlpha: 0, duration: 0.25 }, "+=0.5")
+      .to(cNew, { autoAlpha: 1, duration: 0.25 })
+      .to(hOld, { autoAlpha: 0, duration: 0.25 }, "+=0.6")
+      .to(hNew, { autoAlpha: 1, duration: 0.25 })
+      .to(apart, { autoAlpha: 1 })
+      .to(docker, { autoAlpha: 1 }, "+=0.3")
+      .to(kernel, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sUts, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([bad.head, ...bad.nodes, ...bad.arrows, direct], { autoAlpha: 1, duration: 0.3, stagger: 0.08 })
+      .to(badRuns, { autoAlpha: 1, duration: 0.3, stagger: 0.5 })
+      .to(counting, { autoAlpha: 1 })
+      .to([good.head, ...good.nodes, ...good.arrows], { autoAlpha: 1, duration: 0.3, stagger: 0.08 }, "+=0.5")
+      .to(goodRuns, { autoAlpha: 1, duration: 0.3, stagger: 0.35 });
+
+    step();
+    tl.to(sFork, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([ns, sh, ps], { autoAlpha: 1, stagger: 0.1 })
+      .to([folder, ...dirs], { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to(read, { autoAlpha: 1 }, "+=0.3")
+      .to(seen, { autoAlpha: 1 }, "+=0.3")
+      .to(needA, { autoAlpha: 1 }, "+=0.8")
+      .to([needArrow, needB], { autoAlpha: 1, stagger: 0.3 }, "+=0.3");
+
+    step();
+    tl.to(sProc, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([...outside, ...edges, jail], { autoAlpha: 1, duration: 0.3, stagger: 0.04 })
+      .to(newRoot, { autoAlpha: 1 }, "+=0.4")
+      .to(outside, { autoAlpha: 0.3 }, "<")
+      .to(crosses, { autoAlpha: 1, stagger: 0.1 }, "<")
+      .to(empty, { autoAlpha: 1 }, "+=0.4")
+      .to(dirsIn, { autoAlpha: 1, duration: 0.3, stagger: 0.15 }, "+=1")
+      .to(unpacked, { autoAlpha: 1 })
+      .to(parentKeeps, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sRoot, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([out, ...gone], { autoAlpha: 1, duration: 0.3, stagger: 0.08 })
+      .to(pieces, { autoAlpha: 1, duration: 0.4, stagger: 0.7 })
+      .to(cuts, { scaleX: 1, duration: 0.3, stagger: 0.12 }, "+=0.3")
+      .to(after, { autoAlpha: 1, duration: 0.3, stagger: 0.25 })
+      .to(short, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sThree, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([hA, cA, cB], { autoAlpha: 1, stagger: 0.12 })
+      .to([src, tgt, tEmpty], { autoAlpha: 1 })
+      .to(bind, { autoAlpha: 1 }, "+=0.4")
+      .to(tEmpty, { autoAlpha: 0, duration: 0.25 })
+      .to(tFull, { autoAlpha: 1, duration: 0.25 })
+      .to(noHost, { autoAlpha: 1 }, "+=0.5")
+      .to(flag, { autoAlpha: 1 }, "+=0.7")
+      .to(noB, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(sBind, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(colA, { autoAlpha: 1 })
+      .to(listA, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(whyA, { autoAlpha: 1 })
+      .to(add, { autoAlpha: 1 }, "+=0.8")
+      .to(colB, { autoAlpha: 1 })
+      .to(listB, { autoAlpha: 1, duration: 0.3, stagger: 0.25 })
+      .to(whyB, { autoAlpha: 1 });
+
+    step();
+    tl.to(sList, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([chr.head, chr.p, chr.nr, chr.old, chr.use], { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to(leak, { autoAlpha: 1 }, "+=0.5")
+      .to([divide, piv.head, piv.p, piv.nr, piv.old, piv.use], { autoAlpha: 1, duration: 0.3, stagger: 0.1 }, "+=0.8")
+      .to(unmounted, { autoAlpha: 1 }, "+=0.5")
+      .to(cut, { scaleX: 1, duration: 0.4 }, "<")
+      .to(piv.old, { autoAlpha: 0.35 }, "<")
+      .to(use, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sPivot, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 })
+      .to(under, { autoAlpha: 1 }, "+=0.2");
+  },
+});
+</script>
+</body>
+</html>

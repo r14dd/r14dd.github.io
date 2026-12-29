@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Caching patterns</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s5-13-caching",
+  minutes: 6,
+  credit: "After Richards, Ford & Gandhi, Software Architecture Patterns, Antipatterns, and Pitfalls, ch. 8 and 29. The quota service example is invented.",
+  steps: [
+    { title: "The same question, again and again",
+      text: "A quota service tells a bank's LLM gateway how many requests per minute each team may send. The gateway keeps asking, so the database reads one row over and over and becomes the bottleneck. A cache, a fast copy kept nearby, can answer instead. But a copy can go stale." },
+    { title: "Cache aside: the first read misses",
+      text: "In cache aside, also called lazy loading, your code runs both stores. The cache starts empty. The service checks it, misses, reads the database, saves a copy, then answers. All of it is synchronous: each call blocks until it returns." },
+    { title: "The second read is a hit",
+      text: "Same question again. The service finds 200 in the cache and answers. The database is not touched, and that is the gain: faster reads and a datastore relieved of repeat work, above all when the workload is mostly reads." },
+    { title: "Cache aside writes the database first",
+      text: "The fraud team's limit rises to 500. The service writes the database, and only after that succeeds does it invalidate (drop) the cached entry. The next read misses and loads 500. If the database write fails, the cache is left alone and the caller is told." },
+    { title: "Where cache aside goes stale",
+      text: "The write works but dropping the old entry fails. The database says 500, the cache still says 200, and readers get 200 until the TTL (time-to-live, the entry's expiry timer) runs out. The remedy is yours to code: retry, or alert someone." },
+    { title: "A popular miss can stampede",
+      text: "At scale, many requests can miss the same entry at once and all hit the database together: a <em>cache stampede</em>. Request coalescing lets one request fetch while the rest wait for its answer. In cache aside, that logic is yours to build." },
+    { title: "Read-through: the cache does the fetching",
+      text: "Same read, new wiring. The service asks only the cache. On a miss the cache itself reads the database, using a loader your team may have to write, keeps a copy and returns it. It still starts empty. To the service, the cache is the datastore." },
+    { title: "Write-through: the cache does the writing",
+      text: "The service writes 500 to the cache and nowhere else. Before committing, the cache writes the database through a writer and waits. Only then does it keep 500 and confirm. If the database refuses, the cache rolls back to 200 and the service reports an error." },
+    { title: "When the cache is down",
+      text: "Cache aside keeps the cache off the critical path: a failed read counts as a miss, so it is just slower. Read-through puts it on that path, so in the pure form reads and writes fail. Real systems often let reads bypass it, loading the database. Writes never do." },
+    { title: "What each one costs you",
+      text: "Cache aside buys control over what is cached and for how long, and pays with more code and more ways to drift. Read-through and write-through buy consistency and simpler code, and give up much of that control. Either way, the cache is one more thing to run." },
+    { title: "What to remember",
+      text: "Ask who runs the cache. If your code does, you choose what it holds and you answer for keeping it right. If the cache does, your code gets simpler and depends on it. In both, the database is the source of truth, and a copy can still be stale." },
+  ],
+  quiz: [
+    { q: "In cache aside, a database write succeeds. What happens to the entry?",
+      options: ["The cache reloads it on its own", "The application invalidates it", "It is left until the next restart"], answer: 1,
+      why: "Your code drops it, and the next read loads the new value." },
+    { q: "A read misses in a read-through cache. Who reads the database?",
+      options: ["The cache, through its loader", "The application, which then fills the cache", "The client, directly"], answer: 0,
+      why: "The application asks only the cache." },
+    { q: "Write-through: the database rejects a write. What does the cache hold?",
+      options: ["The new value, to retry later", "Nothing: the entry is deleted", "The old value, after a rollback"], answer: 2,
+      why: "It commits only after the database accepts the write." },
+    { q: "Your code must pick a different TTL per kind of data. Which fits?",
+      options: ["Read-through, since it decides for you", "Cache aside, since your code runs the cache", "Neither: entries cannot expire"], answer: 1,
+      why: "In cache aside the application can set a TTL entry by entry." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, tl, step }) {
+    /* ---------- one layout for every run: the same four boxes, only the wiring changes ---------- */
+    const P = {
+      gwOut: [222, 255], appIn: [318, 255],
+      appUp: [560, 228], cacheIn: [748, 164],
+      appDown: [560, 282], dbIn: [748, 418],
+      cacheDown: [880, 214], dbUp: [880, 366],
+    };
+    const link = (s, a, b, o = {}) => line(s, ...P[a], ...P[b], Object.assign({ sw: 2 }, o));
+
+    function store(s, y, name) {
+      const n = g(s);
+      n._rect = rect(n, 760, y, 240, 100);
+      txt(n, 880, y + 30, name, { anchor: "middle", weight: 600 });
+      return n;
+    }
+    /* A stored value. Several can share one spot; the timeline swaps which one shows. */
+    const val = (s, y, v, o = {}) => txt(s, 880, y + 70, v, Object.assign({ anchor: "middle", size: 20, weight: 600 }, o));
+
+    function stage(name, sub) {
+      const s = g();
+      txt(s, 40, 100, name, { size: 20, weight: 600 });
+      txt(s, 40, 124, sub, { size: 14, fill: C.muted });
+      box(s, 40, 215, 170, 80, "LLM gateway", "the client");
+      const app = box(s, 330, 205, 220, 100, "quota service", "the application");
+      const cache = store(s, 100, "cache");
+      const db = store(s, 380, "database");
+      txt(s, 880, 504, "primary datastore: the real record", { anchor: "middle", size: 12, fill: C.muted });
+      link(s, "gwOut", "appIn");
+      link(s, "appUp", "cacheIn");
+      return { s, app, cache, db };
+    }
+    const owner = (s, x, y) => chip(s, x, y, 140, "cache logic", { stroke: C.yellow, ink: C.yellow });
+    const aside = (sub) => {
+      const v = stage("Cache aside", sub);
+      link(v.s, "appDown", "dbIn");
+      owner(v.s, 370, 320);
+      return v;
+    };
+    const through = (name, sub) => {
+      const v = stage(name, sub);
+      link(v.s, "cacheDown", "dbUp");
+      owner(v.s, 1020, 135);
+      return v;
+    };
+
+    /* A numbered message that travels one link, plus its line in the log at the bottom left. */
+    function hops(s, list) {
+      return list.map(([from, to, say], i) => {
+        const log = g(s);
+        txt(log, 40, 378 + i * 23, String(i + 1), { size: 14, weight: 700, fill: C.yellow });
+        txt(log, 62, 378 + i * 23, say, { size: 14 });
+        const dot = g(s);
+        el("circle", { cx: 0, cy: 0, r: 13, fill: C.yellow }, dot);
+        txt(dot, 0, 5, String(i + 1), { anchor: "middle", size: 14, weight: 700, fill: C.panel });
+        gsap.set(dot, { x: P[from][0], y: P[from][1] });
+        hide(log, dot);
+        return { log, dot, x: P[to][0], y: P[to][1] };
+      });
+    }
+    const send = (h, at) => {
+      tl.to([h.dot, h.log], { autoAlpha: 1, duration: 0.1 }, at)
+        .to(h.dot, { x: h.x, y: h.y, duration: 0.45, ease: "power1.inOut" })
+        .to(h.dot, { autoAlpha: 0, duration: 0.1 });
+    };
+    const swap = (from, to, at) => tl.to(from, { autoAlpha: 0, duration: 0.2 }, at).to(to, { autoAlpha: 1, duration: 0.3 }, "<");
+
+    /* ---------- scene 0: the problem ---------- */
+    const s0 = g();
+    const gw0 = box(s0, 40, 215, 170, 80, "LLM gateway", "the client");
+    const app0 = box(s0, 330, 205, 220, 100, "quota service", "the application");
+    const db0 = store(s0, 380, "database");
+    const db0v = val(s0, 380, "fraud team: 200");
+    const links0 = [link(s0, "gwOut", "appIn"), link(s0, "appDown", "dbIn")];
+    const pile = [0, 1, 2, 3, 4, 5, 6].map((i) => chip(s0, 760, 338 - i * 34, 240, "read the fraud team's limit", { size: 12 }));
+    const hot = txt(s0, 880, 510, "bottleneck", { anchor: "middle", fill: C.red, weight: 700, size: 16 });
+    const idea = g(s0);
+    const ghost = rect(idea, 330, 90, 220, 80, { stroke: C.yellow, fill: "none" });
+    ghost.setAttribute("stroke-dasharray", "8 6");
+    txt(idea, 440, 126, "cache", { anchor: "middle", weight: 600, fill: C.yellow });
+    txt(idea, 440, 150, "a fast copy nearby", { anchor: "middle", size: 12, fill: C.muted });
+    line(idea, 440, 172, 440, 203, { stroke: C.yellow, dash: "5 5" });
+    hide(gw0, app0, db0, db0v, links0, pile, hot, idea);
+
+    /* ---------- scene 1: cache aside, miss ---------- */
+    const s1 = aside("first read: the cache is empty");
+    const s1e = val(s1.s, 100, "empty", { fill: C.muted }), s1f = val(s1.s, 100, "fraud = 200", { fill: C.green });
+    val(s1.s, 380, "fraud = 200");
+    const h1 = hops(s1.s, [
+      ["gwOut", "appIn", "gateway asks for the fraud team's limit"],
+      ["appUp", "cacheIn", "service checks the cache"],
+      ["cacheIn", "appUp", "cache: not here (a miss)"],
+      ["appDown", "dbIn", "service reads the database"],
+      ["dbIn", "appDown", "database returns 200"],
+      ["appUp", "cacheIn", "service saves a copy in the cache"],
+      ["appIn", "gwOut", "service answers 200"],
+    ]);
+    hide(s1.s, s1f);
+
+    /* ---------- scene 2: cache aside, hit ---------- */
+    const s2 = aside("same read again: the copy is there");
+    const s2c = val(s2.s, 100, "fraud = 200", { fill: C.green });
+    val(s2.s, 380, "fraud = 200");
+    const h2 = hops(s2.s, [
+      ["gwOut", "appIn", "gateway asks for the fraud team's limit"],
+      ["appUp", "cacheIn", "service checks the cache"],
+      ["cacheIn", "appUp", "cache returns 200 (a hit)"],
+      ["appIn", "gwOut", "service answers 200"],
+    ]);
+    const idle = txt(s2.s, 1020, 434, "not touched", { fill: C.green, weight: 600 });
+    hide(s2.s, idle);
+
+    /* ---------- scene 3: cache aside, write ---------- */
+    const s3 = aside("write: the fraud team's limit becomes 500");
+    const s3c = val(s3.s, 100, "fraud = 200"), s3e = val(s3.s, 100, "empty", { fill: C.muted });
+    const s3o = val(s3.s, 380, "fraud = 200"), s3n = val(s3.s, 380, "fraud = 500", { fill: C.green });
+    const h3 = hops(s3.s, [
+      ["gwOut", "appIn", "gateway sends the new limit: 500"],
+      ["appDown", "dbIn", "service writes 500 to the database"],
+      ["dbIn", "appDown", "database confirms"],
+      ["appUp", "cacheIn", "service invalidates the cached entry"],
+      ["cacheIn", "appUp", "cache acknowledges"],
+      ["appIn", "gwOut", "service confirms the write"],
+    ]);
+    hide(s3.s, s3e, s3n);
+
+    /* ---------- scene 4: cache aside, stale ---------- */
+    const s4 = aside("the same write, with one failure");
+    const s4c = val(s4.s, 100, "fraud = 200");
+    const s4o = val(s4.s, 380, "fraud = 200"), s4n = val(s4.s, 380, "fraud = 500", { fill: C.green });
+    const h4 = hops(s4.s, [
+      ["appDown", "dbIn", "service writes 500 to the database: it works"],
+      ["appUp", "cacheIn", "service tries to drop the entry: it fails"],
+      ["gwOut", "appIn", "gateway asks for the limit"],
+      ["cacheIn", "appUp", "cache returns the old 200"],
+      ["appIn", "gwOut", "service answers 200: wrong"],
+    ]);
+    const fail = txt(s4.s, 640, 183, "✕", { anchor: "middle", size: 26, weight: 700, fill: C.red });
+    const ttl = g(s4.s);
+    txt(ttl, 1020, 140, "TTL still running", { size: 13, fill: C.yellow });
+    rect(ttl, 1020, 150, 140, 10, { rx: 5 });
+    const fuse = rect(ttl, 1020, 150, 140, 10, { rx: 5, fill: C.yellow, stroke: C.yellow });
+    const stale = txt(s4.s, 880, 222, "stale until the TTL ends", { anchor: "middle", size: 13, fill: C.red, weight: 600 });
+    hide(s4.s, s4n, fail, ttl, stale);
+
+    /* ---------- scene 5: stampede ---------- */
+    const s5 = aside("one popular entry, many readers");
+    const s5e = val(s5.s, 100, "empty", { fill: C.muted }), s5f = val(s5.s, 100, "fraud = 200", { fill: C.green });
+    val(s5.s, 380, "fraud = 200");
+    const asks = [0, 1, 2, 3, 4, 5].map((i) => chip(s5.s, 40 + (i % 3) * 92, 150 + Math.floor(i / 3) * 160, 84, "request", { size: 12, h: 26 }));
+    const flood = g(s5.s);
+    [0, 1, 2, 3, 4, 5].forEach((i) => arrow(flood, 554, 222 + i * 15, 756, 386 + i * 17, C.red));
+    const floodSay = txt(s5.s, 40, 410, "6 misses, 6 identical database reads", { fill: C.red, weight: 600, size: 17 });
+    const one = g(s5.s);
+    arrow(one, 560, 282, 752, 418, C.green);
+    const oneSay = txt(s5.s, 40, 450, "coalesced: 1 request fetches, 5 wait for its answer", { fill: C.green, weight: 600, size: 17 });
+    hide(s5.s, s5f, asks, flood, floodSay, one, oneSay);
+
+    /* ---------- scene 6: read-through ---------- */
+    const s6 = through("Read-through", "same first read: the cache is empty");
+    const s6e = val(s6.s, 100, "empty", { fill: C.muted }), s6f = val(s6.s, 100, "fraud = 200", { fill: C.green });
+    val(s6.s, 380, "fraud = 200");
+    const gone = g(s6.s);
+    link(gone, "appDown", "dbIn", { stroke: C.red, dash: "6 6" });
+    txt(gone, 654, 358, "✕", { anchor: "middle", size: 26, weight: 700, fill: C.red });
+    txt(gone, 632, 376, "no direct road", { anchor: "end", size: 13, fill: C.red });
+    const h6 = hops(s6.s, [
+      ["gwOut", "appIn", "gateway asks for the fraud team's limit"],
+      ["appUp", "cacheIn", "service asks the cache"],
+      ["cacheDown", "dbUp", "miss: the cache's loader reads the database"],
+      ["dbUp", "cacheDown", "database returns 200, the cache keeps it"],
+      ["cacheIn", "appUp", "cache returns 200"],
+      ["appIn", "gwOut", "service answers 200"],
+    ]);
+    hide(s6.s, s6f, gone);
+
+    /* ---------- scene 7: write-through ---------- */
+    const s7 = through("Write-through", "same write: the limit becomes 500");
+    const s7o = val(s7.s, 100, "fraud = 200"), s7n = val(s7.s, 100, "fraud = 500", { fill: C.green });
+    const pend = txt(s7.s, 880, 192, "500 not committed yet", { anchor: "middle", size: 12, fill: C.yellow });
+    const s7d = val(s7.s, 380, "fraud = 200"), s7dn = val(s7.s, 380, "fraud = 500", { fill: C.green });
+    const h7 = hops(s7.s, [
+      ["gwOut", "appIn", "gateway sends the new limit: 500"],
+      ["appUp", "cacheIn", "service writes 500 to the cache"],
+      ["cacheDown", "dbUp", "cache's writer writes the database"],
+      ["dbUp", "cacheDown", "database confirms, then the cache commits"],
+      ["cacheIn", "appUp", "cache confirms the write"],
+      ["appIn", "gwOut", "service confirms the write"],
+    ]);
+    const roll = txt(s7.s, 40, 530, "database refuses? cache rolls back to 200, caller gets an error", { size: 14, fill: C.red, weight: 600 });
+    hide(s7.s, s7n, s7dn, pend, roll);
+
+    /* ---------- scene 8: cache down, side by side ---------- */
+    const s8 = g();
+    function side(dx, name) {
+      const gg = g(s8);
+      txt(gg, 40 + dx, 100, name, { size: 18, weight: 600 });
+      box(gg, 40 + dx, 230, 180, 70, "quota service");
+      box(gg, 350 + dx, 130, 180, 70, "cache", "down", { stroke: C.red });
+      box(gg, 350 + dx, 340, 180, 70, "database");
+      line(gg, 224 + dx, 244, 346 + dx, 176, { stroke: C.red, dash: "6 6", sw: 2 });
+      txt(gg, 285 + dx, 219, "✕", { anchor: "middle", size: 26, weight: 700, fill: C.red });
+      return gg;
+    }
+    const left = side(0, "Cache aside"), right = side(600, "Read-through / write-through");
+    line(right, 1040, 204, 1040, 336, { sw: 2 });
+    line(right, 600, 80, 600, 530, { stroke: C.line });
+    const around = g(s8);
+    arrow(around, 224, 288, 346, 366, C.green);
+    txt(around, 40, 460, "still answered, straight from the database", { fill: C.green, weight: 600 });
+    txt(around, 40, 484, "the price: more latency per request", { size: 14, fill: C.muted });
+    const stuck = g(s8);
+    txt(stuck, 640, 460, "pure form: reads and writes both fail", { fill: C.red, weight: 600 });
+    const bypass = g(s8);
+    const bp = line(bypass, 824, 288, 946, 366, { stroke: C.yellow, sw: 2, dash: "6 6" });
+    txt(bypass, 870, 352, "reads only", { anchor: "end", size: 13, fill: C.yellow, weight: 600 });
+    txt(bypass, 640, 484, "a common compromise: reads go around, writes never", { size: 14, fill: C.yellow });
+    hide(left, right, around, stuck, bypass);
+
+    /* ---------- scene 9: trade-offs ---------- */
+    const s9 = g();
+    const cols = [txt(s9, 270, 100, "Cache aside", { size: 18, weight: 600 }),
+                  txt(s9, 720, 100, "Read-through / write-through", { size: 18, weight: 600 })];
+    const rows = [
+      ["cache logic lives in", "your application code", C.ink, "the cache, plus loader and writer", C.ink],
+      ["what gets cached, TTL", "you choose, entry by entry", C.green, "usually little say", C.red],
+      ["consistency", "weaker: the two can drift", C.red, "stronger: updated together", C.green],
+      ["application code", "more, and it must be right", C.red, "much simpler", C.green],
+      ["cache outage", "slower, still works", C.green, "on the critical path: it hurts", C.red],
+      ["suits", "read-heavy work", C.ink, "reads where consistency beats write speed", C.ink],
+    ].map(([k, a, ac, b, bc], i) => {
+      const gg = g(s9), y = 160 + i * 64;
+      line(gg, 40, y - 36, 1160, y - 36, { stroke: C.line });
+      txt(gg, 40, y, k, { size: 14, fill: C.muted });
+      txt(gg, 270, y, a, { size: 17, fill: ac });
+      txt(gg, 720, y, b, { size: 17, fill: bc });
+      return gg;
+    });
+    hide(cols, rows);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const s10 = g();
+    const recap = [["cache aside", "your code runs the cache", C.line],
+                   ["read-through / write-through", "the cache runs itself", C.line],
+                   ["both", "the database is the truth", C.yellow]].map(([a, b, c], i) =>
+      box(s10, 100 + i * 345, 92, 310, 76, a, b, { stroke: c, size: 17, subSize: 14 }));
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    const next = (prev, cur) => tl.to(prev, { autoAlpha: 0, duration: 0.3 }, "<").to(cur, { autoAlpha: 1, duration: 0.3 });
+
+    step();
+    tl.to([gw0, app0, db0, db0v, ...links0], { autoAlpha: 1 }, "<")
+      .to(pile, { autoAlpha: 1, duration: 0.2, stagger: 0.3 }, "+=0.2")
+      .to(db0._rect, { stroke: C.red, duration: 0.3 })
+      .to(hot, { autoAlpha: 1 }, "<")
+      .to(idea, { autoAlpha: 1 }, "+=0.6");
+
+    step();
+    next(s0, s1.s);
+    h1.forEach((h, i) => {
+      send(h);
+      if (i === 5) swap(s1e, s1f);
+    });
+
+    step();
+    next(s1.s, s2.s);
+    h2.forEach((h) => send(h, "+=0.2"));
+    tl.to(s2c, { fill: C.yellow, duration: 0.3 }).to(idle, { autoAlpha: 1 }, "<");
+
+    step();
+    next(s2.s, s3.s);
+    send(h3[0]);
+    send(h3[1]);
+    swap(s3o, s3n);
+    send(h3[2]);
+    send(h3[3]);
+    swap(s3c, s3e);
+    send(h3[4]);
+    send(h3[5]);
+
+    step();
+    next(s3.s, s4.s);
+    send(h4[0]);
+    swap(s4o, s4n);
+    send(h4[1]);
+    tl.to(fail, { autoAlpha: 1, duration: 0.3 })
+      .to([s4c, s4.cache._rect], { fill: (i) => (i ? C.redBg : C.red), stroke: C.red, duration: 0.3 })
+      .to(stale, { autoAlpha: 1 }, "<");
+    send(h4[2]);
+    send(h4[3]);
+    send(h4[4]);
+    tl.to(ttl, { autoAlpha: 1, duration: 0.2 })
+      .to(fuse, { attr: { width: 55 }, duration: 1.4, ease: "none" });
+
+    step();
+    next(s4.s, s5.s);
+    tl.to(asks, { autoAlpha: 1, duration: 0.2, stagger: 0.1 })
+      .to(flood, { autoAlpha: 1 }, "+=0.3")
+      .to(s5.db._rect, { stroke: C.red, duration: 0.3 }, "<")
+      .to(floodSay, { autoAlpha: 1 }, "<")
+      .to(flood, { autoAlpha: 0, duration: 0.3 }, "+=1.2")
+      .to(floodSay, { opacity: 0.6, duration: 0.3 }, "<")
+      .to(one, { autoAlpha: 1 })
+      .to(s5.db._rect, { stroke: C.green, duration: 0.3 }, "<")
+      .to(oneSay, { autoAlpha: 1 }, "<");
+    swap(s5e, s5f, "+=0.4");
+
+    step();
+    next(s5.s, s6.s);
+    tl.to(gone, { autoAlpha: 1 }, "+=0.2");
+    h6.forEach((h, i) => {
+      send(h);
+      if (i === 3) swap(s6e, s6f);
+    });
+
+    step();
+    next(s6.s, s7.s);
+    send(h7[0]);
+    send(h7[1]);
+    tl.to(pend, { autoAlpha: 1, duration: 0.3 });
+    send(h7[2]);
+    swap(s7d, s7dn);
+    send(h7[3]);
+    tl.to(pend, { autoAlpha: 0, duration: 0.2 });
+    swap(s7o, s7n, "<");
+    send(h7[4]);
+    send(h7[5]);
+    tl.to(roll, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(s7.s, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([left, right], { autoAlpha: 1, stagger: 0.2 })
+      .to(around, { autoAlpha: 1 }, "+=0.6")
+      .to(stuck, { autoAlpha: 1 }, "+=0.8")
+      .to(bypass, { autoAlpha: 1 }, "+=0.9");
+
+    step();
+    tl.to(s8, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(cols, { autoAlpha: 1 })
+      .to(rows, { autoAlpha: 1, duration: 0.4, stagger: 0.6 });
+
+    step();
+    tl.to(s9, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 });
+  },
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>From conductor to orchestrator</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s2-01-conductor-to-orchestrator",
+  minutes: 7,
+  credit: "After Osmani, Agentic Engineering, ch. 7. The helpdesk-app example is invented.",
+  steps: [
+    { title: "Two sessions, and you watch neither well",
+      text: "Conducting is one agent, live, steered turn by turn. Open a second on your helpdesk app and you hop between them, so each is half supervised. A quick test of which mode you are in: can you say what the agent did on turn four?" },
+    { title: "Four walls close in on the conductor",
+      text: "Conducting still suits an odd bug, code you do not know or a design you have not settled. It usually tops out between two and four sessions. Context, focus and coordination all strain, but attention is what binds hardest." },
+    { title: "Orchestrating moves your effort to the ends",
+      text: "An orchestrator splits a goal into tasks and gives each agent its own context, folder and files. You write a spec precise enough to finish without you, then judge what returns. In between you check in when you choose and unblock." },
+    { title: "Ask for evidence, not a stack of diffs",
+      text: "A batch arrives hours later, out of order, and nobody reads every line of it. So the spec asks each agent for a review packet with its pull request. Its list of risks shows which ones deserve a careful read." },
+    { title: "Why use several agents at all",
+      text: "Splitting buys four things, in very unequal amounts. A narrow context writes better code. Worktrees keep edits apart, though behaviour still needs a sandbox. A lesson in <code>AGENTS.md</code> helps every agent. Raw speed is overrated." },
+    { title: "Slice the work before any agent starts",
+      text: "Decide which pieces you need and where they meet. Give each piece its own check, and what is left to review together is where they connect. If each step needs the one before, do not fan out. Bad slicing is where most failures begin." },
+    { title: "Three tiers: where do the agents run?",
+      text: "Tier 1 is subagents and agent teams inside one terminal session. Tier 2 runs several agents on your machine, each in a worktree, under one dashboard. Tier 3 hands whole tickets to cloud machines. Close the lid and see what survives." },
+    { title: "A task moves between tiers",
+      text: "Begin in Tier 1 with a single agent and find out what the spec needs to say. Once it is firm, run the parallel parts in Tier 2 and push anything that does not need you to Tier 3. A surprise sends the task back down." },
+    { title: "Who holds the plan?",
+      text: "While the plan stays with you, the session only gets it piece by piece, and your attention caps the pace. A workflow script holds the loop, the branches and the middle results. You can read it, version it and rerun it." },
+    { title: "Five questions pick the tier",
+      text: "Ask them in order. This job needs no watching, has a firm spec and six separate tickets, tests against a server only your VPN reaches, and is due this afternoon. That is Tier 2. If you cannot say what done means, stay at Tier 1." },
+    { title: "What to remember",
+      text: "More agents do not make review cheaper. Write the spec, ask for evidence, slice before you fan out, and let the task pick the tier. Three to five agents is a sensible start. Then try the four questions." },
+  ],
+  quiz: [
+    { q: "You add more agents. Which limit binds hardest?",
+      options: ["The size of one context window", "Your attention", "Merge conflicts"], answer: 1,
+      why: "Each agent adds judgment calls that only you can make." },
+    { q: "Eight pull requests land at once. What makes them reviewable?",
+      options: ["Reading every line of each diff", "The chat log of each session", "A packet with test results and risks"], answer: 2,
+      why: "Evidence shows where to read closely and what to skim." },
+    { q: "You cannot yet say what done means for a task. Where does it go?",
+      options: ["Tier 1, to write the spec with the agent", "Tier 3, to run overnight", "Tier 2, three agents trying three guesses"], answer: 0,
+      why: "A vague spec costs most in the cloud: you find out at review." },
+    { q: "When should you not fan out?",
+      options: ["When the repo has an AGENTS.md", "When each subtask needs the one before", "When the checks run locally"], answer: 1,
+      why: "A chain cannot run in parallel, so coordination only adds cost." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, tl, step }) {
+    /* ---------- scene 0: two sessions, one pair of eyes ---------- */
+    const sTwo = g();
+    const sessions = [[90, "session 1: fix ticket routing", ["reads the routing rules", "edits the team matcher", "runs the tests", "changes who may close tickets"]],
+                      [650, "session 2: test password reset", ["reads the reset flow", "writes a test", "sees the test fail", "weakens the test"]]]
+      .map(([x, title, turns]) => {
+        const pane = g(sTwo);
+        rect(pane, x, 108, 460, 312);
+        txt(pane, x + 20, 138, title, { weight: 600, fill: C.blue });
+        const rows = turns.map((s, i) => {
+          const row = g(sTwo), y = 154 + i * 64;
+          row._rect = rect(row, x + 20, y, 420, 48, { fill: "none" });
+          txt(row, x + 36, y + 29, `turn ${i + 1} · ${s}`, { size: 14 });
+          row._tag = txt(row, x + 426, y + 29, i < 2 ? "seen" : "not seen", { anchor: "end", size: 13, fill: i < 2 ? C.green : C.red, weight: 600 });
+          return row;
+        });
+        return { pane, rows };
+      });
+    const [s1, s2] = sessions;
+    const eyes = g(sTwo);
+    rect(eyes, 82, 100, 476, 328, { fill: "none", stroke: C.yellow, sw: 3, rx: 12 });
+    txt(eyes, 90, 90, "your eyes", { fill: C.yellow, weight: 600, size: 14 });
+    const turnFour = txt(sTwo, 600, 478, "Turn four of the routing fix touched permissions. You were in the other window.", { anchor: "middle", fill: C.red, size: 17 });
+    hide(s1.pane, s2.pane, s1.rows, s2.rows, eyes, turnFour);
+
+    /* ---------- scene 1: four walls ---------- */
+    const sWalls = g();
+    const you = box(sWalls, 480, 250, 240, 90, "you", "conducting", { stroke: C.muted, size: 18, subSize: 13 });
+    function wall(x, y, w, h, name, body) {
+      const gg = g(sWalls);
+      const r = rect(gg, x, y, w, h, { stroke: C.muted, sw: 3, rx: 6 });
+      const name_ = txt(gg, x + w / 2, y + 30, name, { anchor: "middle", weight: 600, size: 18 });
+      para(gg, x + w / 2, y + 56, w - 40, body, { anchor: "middle", size: 14, fill: C.muted });
+      gg._rect = r;
+      gg._name = name_;
+      return gg;
+    }
+    const wContext = wall(330, 90, 540, 110, "context", "After a few hundred turns, early details are summarized away or buried.");
+    const wFocus = wall(60, 210, 300, 170, "focus", "One agent juggles the database, the docs and the routing at once.");
+    const wCoord = wall(840, 210, 300, 170, "coordination", "Its helpers cannot talk to each other. You carry every message across.");
+    const wAttn = wall(330, 390, 540, 140, "attention", "Every judgment call interrupts you: does this design fit, stop this run, is this error serious?");
+    const hardest = txt(wAttn, 600, 516, "binds hardest", { anchor: "middle", fill: C.yellow, weight: 600, size: 15 });
+    hide(you, wContext, wFocus, wCoord, wAttn, hardest);
+
+    /* ---------- scene 2: effort moves to the ends ---------- */
+    const sEnds = g();
+    const phases = [["before", 220], ["while it runs", 600], ["after", 980]].map(([s, x]) => txt(sEnds, x, 98, s, { anchor: "middle", fill: C.muted }));
+    const condTitle = txt(sEnds, 600, 320, "conductor: your attention is spent along the whole run", { anchor: "middle", fill: C.muted, size: 17 });
+    const bands = [[80, 280], [370, 460], [840, 280]].map(([x, w]) => rect(sEnds, x, 120, w, 130, { fill: C.yellowBg, stroke: C.yellow }));
+    const endSpec = g(sEnds), endJudge = g(sEnds);
+    txt(endSpec, 220, 180, "you write the spec", { anchor: "middle", weight: 600, size: 17 });
+    txt(endSpec, 220, 208, "what done means", { anchor: "middle", size: 14, fill: C.muted });
+    txt(endJudge, 980, 180, "you judge the results", { anchor: "middle", weight: 600, size: 17 });
+    txt(endJudge, 980, 208, "evidence, batch by batch", { anchor: "middle", size: 14, fill: C.muted });
+    const thin = txt(sEnds, 600, 162, "check in when you choose, unblock", { anchor: "middle", size: 14, fill: C.yellow });
+    const lanes = ["agent: attachment storage", "agent: ticket API", "agent: upload screen"]
+      .map((s, i) => chip(sEnds, 390, 266 + i * 44, 420, `${s} · own context and files`, { stroke: C.blue }));
+    const record = g(sEnds);
+    txt(record, 600, 450, "what happened while you were away stays in the repository and logs", { anchor: "middle", size: 14, fill: C.muted });
+    [["branches", 130], ["commits", 120], ["pull requests", 160], ["test runs", 130], ["logs", 90]]
+      .reduce((x, [s, w]) => { chip(record, x, 468, w, s); return x + w + 14; }, 257);
+    hide(phases, condTitle, bands, endSpec, endJudge, thin, lanes, record);
+
+    /* ---------- scene 3: the review packet ---------- */
+    const sPack = g();
+    const card = g(sPack);
+    rect(card, 60, 84, 510, 440, { rx: 12 });
+    txt(card, 84, 118, "review packet, one per pull request", { weight: 600, size: 17 });
+    const fields = [["summary", "what changed: staff can attach screenshots"], ["files touched", "one line of explanation for each"],
+                    ["test plan and results", "from checks the agent did not write for itself"], ["risks", "what it addressed, what it introduced"],
+                    ["follow-ups", "what is still open"]]
+      .map(([a, b], i) => {
+        const f = g(sPack), y = 136 + i * 75;
+        rect(f, 84, y, 462, 62, { stroke: i === 3 ? C.yellow : C.line });
+        txt(f, 102, y + 26, a, { weight: 600 });
+        txt(f, 102, y + 48, b, { size: 13, fill: C.muted });
+        return f;
+      });
+    const readHead = txt(sPack, 640, 150, "the risks line decides where you read", { fill: C.yellow, weight: 600, size: 17 });
+    const reads = [["“changes how the app decides who is an admin”", "read closely", C.yellow, C.yellowBg],
+                   ["“two help articles edited, link check passes”", "skim", C.green, C.greenBg]]
+      .map(([s, verdict, c, bg], i) => {
+        const gg = g(sPack), y = 176 + i * 150;
+        rect(gg, 640, y, 500, 120);
+        txt(gg, 660, y + 30, `pull request ${i + 1}`, { size: 13, fill: C.muted });
+        txt(gg, 660, y + 58, s);
+        gg._verdict = chip(gg, 660, y + 74, 160, verdict, { stroke: c, fill: bg });
+        return gg;
+      });
+    const toRead = arrow(sPack, 552, 392, 634, 248, C.yellow);
+    hide(card, fields, readHead, reads, reads.map((r) => r._verdict), toRead);
+
+    /* ---------- scene 4: why several agents ---------- */
+    const sWhy = g();
+    const trees = [["storage agent", "schema tests"], ["API agent", "contract tests"], ["screen agent", "end-to-end flow"]].map(([a, c], i) => {
+      const y = 116 + i * 132, gg = g(sWhy);
+      const tree = rect(gg, 190, y, 420, 96, { fill: "none", stroke: C.teal });
+      tree.setAttribute("stroke-dasharray", "7 5");
+      const label = txt(gg, 202, y - 8, "its own worktree", { size: 13, fill: C.teal });
+      const agent = box(sWhy, 206, y + 20, 180, 56, a, "narrow context", { stroke: C.blue });
+      const check = chip(sWhy, 420, y + 33, 174, c, { stroke: C.green });
+      return { gg, tree, label, agent, check, y };
+    });
+    const md = g(sWhy);
+    box(md, 36, 260, 114, 72, "AGENTS.md", "past gotchas", { stroke: C.yellow });
+    trees.forEach((t) => arrow(md, 152, 296, 186, t.y + 48, C.yellow));
+    const reviewer = box(sWhy, 700, 130, 150, 70, "you", "one reviewer");
+    const feeds = trees.map((t, i) => arrow(sWhy, 614, t.y + 48, 696, 150 + i * 16));
+    const pile = [0, 1, 2].map((i) => chip(sWhy, 710, 232 + i * 38, 130, `pull request ${i + 1}`));
+    const gains = [["specialization", "A narrow context writes better code. Worth it even with no time saved.", 100],
+                   ["isolation", "Edits stop colliding. A shared database is still shared without a sandbox.", 208],
+                   ["compound learning", "One note about a gotcha reaches every agent.", 316],
+                   ["parallelism", "Cited most, overrated: the extra output lands on the same reviewer.", 410]]
+      .map(([a, b, y]) => {
+        const gg = g(sWhy);
+        txt(gg, 890, y + 18, a, { weight: 600, size: 17, fill: a === "parallelism" ? C.orange : C.ink });
+        para(gg, 890, y + 42, 270, b, { size: 14, fill: C.muted });
+        return gg;
+      });
+    hide(trees.map((t) => [t.gg, t.agent, t.check]), md, reviewer, feeds, pile, gains);
+
+    /* ---------- scene 5: slicing ---------- */
+    const sSlice = g();
+    const goodHead = g(sSlice);
+    txt(goodHead, 60, 105, "this slices", { fill: C.green, weight: 600, size: 18 });
+    txt(goodHead, 60, 132, "“let staff attach a screenshot to a ticket”", { fill: C.muted });
+    const pieces = ["storage", "API", "screen"].map((s, i) => {
+      const x = 60 + i * 195, gg = g(sSlice);
+      box(gg, x, 230, 140, 80, s, "one agent", { stroke: C.blue });
+      chip(gg, x + 10, 330, 120, "own check", { stroke: C.green });
+      return gg;
+    });
+    const joins = [0, 1].map((i) => {
+      const x = 200 + i * 195, gg = g(sSlice);
+      line(gg, x, 270, x + 55, 270, { stroke: C.yellow, sw: 4 });
+      txt(gg, x + 27, 258, "join", { anchor: "middle", size: 13, fill: C.yellow, weight: 600 });
+      return gg;
+    });
+    const joinNote = para(sSlice, 60, 420, 530, "The integration review covers the yellow joins. The pieces already passed their own checks.", { fill: C.yellow });
+    const split = line(sSlice, 660, 90, 660, 520, { stroke: C.line });
+    const badHead = txt(sSlice, 700, 105, "this does not", { fill: C.red, weight: 600, size: 18 });
+    const chain = ["rename a database column", "move the old data over", "fix the reports that read it"]
+      .map((s, i) => box(sSlice, 700, 150 + i * 100, 300, 60, s));
+    const links = [0, 1].map((i) => arrow(sSlice, 850, 212 + i * 100, 850, 248 + i * 100));
+    const waits = ["can start", "waits", "waits"].map((s, i) =>
+      chip(sSlice, 1025, 165 + i * 100, 115, s, { stroke: i ? C.red : C.green, fill: i ? C.redBg : C.greenBg }));
+    const noFan = txt(sSlice, 700, 470, "✕  three agents here buy nothing", { fill: C.red, weight: 600, size: 17 });
+    hide(goodHead, pieces, joins, joinNote, split, badHead, chain, links, waits, noFan);
+
+    /* ---------- scene 6: three tiers ---------- */
+    const sTiers = g();
+    const laptop = g(sTiers);
+    rect(laptop, 40, 80, 735, 380, { fill: "none", stroke: C.muted, rx: 14 });
+    txt(laptop, 60, 108, "your laptop", { fill: C.muted });
+    const t1 = g(sTiers), t1Run = g(sTiers);
+    rect(t1, 60, 124, 335, 316);
+    txt(t1, 80, 154, "Tier 1 · one terminal session", { weight: 600 });
+    box(t1Run, 147, 178, 160, 52, "parent agent", null, { stroke: C.blue });
+    [0, 1, 2].forEach((i) => {
+      arrow(t1Run, 227, 232, 132 + i * 96, 292);
+      box(t1Run, 88 + i * 96, 296, 88, 46, "child", null, { stroke: C.blue });
+    });
+    txt(t1Run, 227, 372, "subagents and agent teams", { anchor: "middle", size: 13, fill: C.muted });
+    const t2 = g(sTiers), t2Run = g(sTiers);
+    rect(t2, 415, 124, 340, 316);
+    txt(t2, 435, 154, "Tier 2 · local orchestrator", { weight: 600 });
+    chip(t2Run, 435, 178, 300, "dashboard: who is doing what", { stroke: C.yellow });
+    [0, 1, 2].forEach((i) => chip(t2Run, 435, 232 + i * 46, 300, `agent ${i + 1} · own worktree and branch`, { stroke: C.blue }));
+    const t3 = g(sTiers), t3Run = g(sTiers);
+    rect(t3, 810, 80, 350, 380, { stroke: C.teal, rx: 14 });
+    txt(t3, 830, 108, "cloud", { fill: C.teal });
+    txt(t3, 830, 154, "Tier 3 · cloud async agents", { weight: 600 });
+    [0, 1, 2].forEach((i) => chip(t3Run, 830, 178 + i * 46, 310, `cloud machine · ticket ${i + 1}`, { stroke: C.blue }));
+    const lid = chip(sTiers, 307, 66, 200, "you close the lid", { stroke: C.yellow, fill: C.yellowBg });
+    const stops = [227, 585].map((x) => txt(sTiers, x, 420, "stops", { anchor: "middle", fill: C.red, weight: 600, size: 17 }));
+    const ready = chip(sTiers, 830, 340, 310, "pull request ready: ping on your phone", { stroke: C.green, fill: C.greenBg });
+    const notStage = g(sTiers);
+    txt(notStage, 600, 494, "A tier is where agents run. A stage on the map is how much they do without you.", { anchor: "middle" });
+    txt(notStage, 600, 522, "Ten agents you sequence by hand on a Tier 2 dashboard are still S4.", { anchor: "middle", fill: C.muted });
+    hide(laptop, t1, t1Run, t2, t2Run, t3, t3Run, lid, stops, ready, notStage);
+
+    /* ---------- scene 7: moving between tiers ---------- */
+    const sMove = g();
+    const stairs = [["Tier 1", "work out what the spec is", 60, 380], ["Tier 2", "agents on the parallel parts", 435, 290], ["Tier 3", "parts that do not need you", 810, 200]]
+      .map(([a, b, x, y]) => box(sMove, x, y, 330, 70, a, b, { size: 17, subSize: 13 }));
+    const task = chip(sMove, 100, 332, 250, "screenshot uploads", { stroke: C.yellow, fill: C.yellowBg });
+    const chunk = chip(sMove, 475, 242, 250, "shrink old attachments", { stroke: C.teal });
+    const firm = txt(sMove, 300, 270, "spec firms up: move up", { anchor: "middle", fill: C.green, size: 14 });
+    const surprise = g(sMove);
+    note(surprise, 80, 130, "surprise: uploads fail behind the office proxy", { tilt: -1.5, w: 240 });
+    txt(surprise, 80, 222, "back down", { fill: C.red, weight: 600 });
+    const cost = g(sMove);
+    txt(cost, 225, 490, "costs your attention, saves tokens", { anchor: "middle", size: 14, fill: C.muted });
+    txt(cost, 975, 490, "saves your attention, costs tokens", { anchor: "middle", size: 14, fill: C.muted });
+    arrow(cost, 385, 485, 815, 485);
+    arrow(cost, 815, 485, 385, 485);
+    hide(stairs, task, chunk, firm, surprise, cost);
+
+    /* ---------- scene 8: who holds the plan ---------- */
+    const sPlan = g();
+    const head1 = txt(sPlan, 60, 100, "plan in your head", { weight: 600, size: 18 });
+    const me = box(sPlan, 60, 250, 170, 80, "you", "decide each turn");
+    const ctx1 = g(sPlan);
+    rect(ctx1, 340, 130, 220, 320, { stroke: C.blue });
+    txt(ctx1, 450, 158, "context window", { anchor: "middle", fill: C.blue, weight: 600 });
+    const prompts = arrow(sPlan, 236, 290, 334, 290, C.yellow);
+    const promptLabel = txt(sPlan, 285, 278, "prompts", { anchor: "middle", size: 13, fill: C.yellow });
+    const fill1 = [1, 2, 3, 4, 5].map((n, i) => chip(sPlan, 360, 176 + i * 50, 180, `middle result ${n}`));
+    const mid = line(sPlan, 610, 90, 610, 450, { stroke: C.line });
+    const head2 = txt(sPlan, 660, 100, "plan in a workflow script", { weight: 600, size: 18 });
+    const script = g(sPlan);
+    rect(script, 660, 130, 240, 320, { stroke: C.yellow });
+    txt(script, 780, 158, "script: loop, branches", { anchor: "middle", fill: C.yellow, weight: 600 });
+    const fill2 = [1, 2, 3, 4, 5].map((n, i) => chip(sPlan, 690, 176 + i * 50, 180, `middle result ${n}`));
+    const toCtx = arrow(sPlan, 906, 290, 964, 290, C.green);
+    const ctx2 = g(sPlan);
+    rect(ctx2, 970, 225, 180, 130, { stroke: C.blue });
+    txt(ctx2, 1060, 255, "context window", { anchor: "middle", fill: C.blue, weight: 600 });
+    const answer = chip(sPlan, 990, 290, 140, "final answer", { stroke: C.green, fill: C.greenBg });
+    const reuse = chip(sPlan, 660, 462, 240, "read · version · rerun", { stroke: C.green });
+    const notTier = txt(sPlan, 600, 525, "You still pick a tier: a script lives inside one. It usually costs more tokens, and many jobs do not need it.", { anchor: "middle", fill: C.muted });
+    hide(head1, me, ctx1, prompts, promptLabel, fill1, mid, head2, script, fill2, toCtx, ctx2, answer, reuse, notTier);
+
+    /* ---------- scene 9: five questions ---------- */
+    const sPick = g();
+    const job = chip(sPick, 60, 76, 1080, "the job: six separate helpdesk tickets · tests call the staff directory over the VPN · wanted this afternoon", { stroke: C.blue, h: 36, size: 14 });
+    const cols = [["ask in this order", 76], ["what the answer decides", 450], ["this job", 970]].map(([s, x]) => txt(sPick, x, 144, s, { size: 13, fill: C.muted }));
+    const asks = [["1. Must you be in the loop?", "Yes: conduct one agent yourself.", "no"],
+                  ["2. Can it finish from the spec alone?", "No: stay at Tier 1 and write the spec with the agent.", "yes"],
+                  ["3. How many independent slices?", "Roughly 2 to 5 fit Tier 1, 5 to 10 Tier 2, more than 10 the cloud. A single one: Tier 1 to watch, Tier 3 to walk away.", "six: Tier 2"],
+                  ["4. Does it need your machine?", "Yes: Tier 1 or 2.", "yes: 1 or 2"],
+                  ["5. How soon do you need it?", "Under ten minutes: Tier 1. An hour or two: 1 or 2. Tomorrow: 3.", "hours: 1 or 2"]];
+    const rows = asks.map(([q, rule, ans], i) => {
+      const gg = g(sPick), y = 154 + i * 62;
+      rect(gg, 60, y, 1080, 54);
+      txt(gg, 76, y + 32, q, { weight: 600 });
+      const two = rule.length > 70;
+      para(gg, 450, y + (two ? 23 : 32), 480, rule, { size: 14, fill: C.muted });
+      gg._ans = chip(sPick, 970, y + 12, 150, ans, { stroke: C.yellow });
+      return gg;
+    });
+    const verdict = chip(sPick, 400, 482, 400, "Tier 2: a local orchestrator", { stroke: C.green, fill: C.greenBg, h: 42, size: 17 });
+    hide(job, cols, rows, rows.map((r) => r._ans), verdict);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["write the spec", "say what done means"], ["slice, then fan out", "a check on each piece"], ["judge the evidence", "your scarcest resource"]].map(([a, b], i) => {
+      const o = g(sRecap), x = 100 + i * 345;
+      box(o, x, 92, 310, 80, a, b, { stroke: i === 2 ? C.yellow : C.line, size: 17, subSize: 13 });
+      if (i) arrow(o, x - 31, 132, x - 5, 132);
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to([s1.pane, eyes], { autoAlpha: 1 }, "<")
+      .to(s1.rows.slice(0, 2), { autoAlpha: 1, duration: 0.3, stagger: 0.4 })
+      .to(s2.pane, { autoAlpha: 1 }, "+=0.3")
+      .to(eyes, { x: 560, duration: 0.6, ease: "power2.inOut" })
+      .to(s2.rows.slice(0, 2), { autoAlpha: 1, duration: 0.3, stagger: 0.4 })
+      .to(s1.rows.slice(2), { autoAlpha: 1, duration: 0.3, stagger: 0.4 }, "<0.2")
+      .to(s1.rows.slice(2).map((r) => r._rect), { stroke: C.red, fill: C.redBg, duration: 0.3 }, "<0.2")
+      .to(eyes, { x: 0, duration: 0.6, ease: "power2.inOut" }, "+=0.3")
+      .to(s2.rows.slice(2), { autoAlpha: 1, duration: 0.3, stagger: 0.4 })
+      .to(s2.rows.slice(2).map((r) => r._rect), { stroke: C.red, fill: C.redBg, duration: 0.3 }, "<0.2")
+      .to(turnFour, { autoAlpha: 1 });
+
+    step();
+    tl.to(sTwo, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(you, { autoAlpha: 1 })
+      .fromTo(wContext, { y: -20 }, { y: 0, autoAlpha: 1, immediateRender: false }, "+=0.2")
+      .fromTo(wFocus, { x: -30 }, { x: 0, autoAlpha: 1, immediateRender: false }, "+=0.3")
+      .fromTo(wCoord, { x: 30 }, { x: 0, autoAlpha: 1, immediateRender: false }, "+=0.3")
+      .fromTo(wAttn, { y: 10 }, { y: 0, autoAlpha: 1, immediateRender: false }, "+=0.3")
+      .to([wAttn._rect, you._rect], { stroke: C.yellow, duration: 0.4 }, "+=0.3")
+      .to([wAttn._name, hardest], { fill: C.yellow, autoAlpha: 1, duration: 0.4 }, "<");
+
+    step();
+    tl.to(sWalls, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([...phases, ...bands, condTitle], { autoAlpha: 1, duration: 0.4 })
+      .to(condTitle, { autoAlpha: 0, duration: 0.3 }, "+=1.1")
+      .to(bands[1], { scaleY: 0.1, transformOrigin: "50% 50%", duration: 0.9, ease: "power2.inOut" }, "<")
+      .to([endSpec, endJudge], { autoAlpha: 1 })
+      .to(lanes, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(thin, { autoAlpha: 1 })
+      .to(record, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sEnds, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(card, { autoAlpha: 1 })
+      .to(fields, { autoAlpha: 1, duration: 0.3, stagger: 0.3 })
+      .to([readHead, toRead], { autoAlpha: 1 }, "+=0.4")
+      .to(reads[0], { autoAlpha: 1 })
+      .to(reads[0]._verdict, { autoAlpha: 1 })
+      .to(reads[1], { autoAlpha: 1 }, "+=0.3")
+      .to(reads[1]._verdict, { autoAlpha: 1 });
+
+    step();
+    tl.to(sPack, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(trees.map((t) => t.agent), { autoAlpha: 1, stagger: 0.12 })
+      .to([gains[0], ...trees.map((t) => t.check)], { autoAlpha: 1, stagger: 0.1 })
+      .to([...trees.map((t) => t.gg), gains[1]], { autoAlpha: 1, stagger: 0.1 }, "+=0.4")
+      .to([md, gains[2]], { autoAlpha: 1 }, "+=0.5")
+      .to([reviewer, ...feeds], { autoAlpha: 1 }, "+=0.5")
+      .to(pile, { autoAlpha: 1, duration: 0.3, stagger: 0.25 })
+      .to(gains[3], { autoAlpha: 1 }, "<");
+
+    step();
+    tl.to(sWhy, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(goodHead, { autoAlpha: 1 })
+      .to(pieces, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(joins, { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "+=0.2")
+      .to(joinNote, { autoAlpha: 1 })
+      .to([split, badHead], { autoAlpha: 1 }, "+=0.5")
+      .to([chain[0], links[0], chain[1], links[1], chain[2]], { autoAlpha: 1, duration: 0.25, stagger: 0.18 })
+      .to(waits, { autoAlpha: 1, duration: 0.3, stagger: 0.25 })
+      .to(noFan, { autoAlpha: 1 });
+
+    step();
+    tl.to(sSlice, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([laptop, t1, t1Run], { autoAlpha: 1, stagger: 0.15 })
+      .to([t2, t2Run], { autoAlpha: 1 }, "+=0.5")
+      .to([t3, t3Run], { autoAlpha: 1 }, "+=0.5")
+      .to(lid, { autoAlpha: 1 }, "+=0.7")
+      .to([t1Run, t2Run], { autoAlpha: 0.2, duration: 0.7 })
+      .to(stops, { autoAlpha: 1 }, "<")
+      .to(ready, { autoAlpha: 1 }, "+=0.3")
+      .to(notStage, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(sTiers, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(stairs, { autoAlpha: 1, duration: 0.3, stagger: 0.12 })
+      .to(task, { autoAlpha: 1 })
+      .to(firm, { autoAlpha: 1 }, "+=0.3")
+      .to(task, { x: 375, y: -90, duration: 0.8, ease: "power2.inOut" })
+      .to(chunk, { autoAlpha: 1 }, "+=0.2")
+      .to(chunk, { x: 375, y: -90, duration: 0.8, ease: "power2.inOut" })
+      .to(surprise, { autoAlpha: 1 }, "+=0.5")
+      .to(firm, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(task, { x: 0, y: 0, duration: 0.9, ease: "power2.inOut" })
+      .to(cost, { autoAlpha: 1 });
+
+    step();
+    tl.to(sMove, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([head1, me, ctx1], { autoAlpha: 1, stagger: 0.1 })
+      .to([prompts, promptLabel], { autoAlpha: 1 })
+      .to(fill1, { autoAlpha: 1, duration: 0.25, stagger: 0.25 })
+      .to([mid, head2, script, ctx2], { autoAlpha: 1, stagger: 0.1 }, "+=0.4")
+      .to(fill2, { autoAlpha: 1, duration: 0.25, stagger: 0.2 })
+      .to([toCtx, answer], { autoAlpha: 1, stagger: 0.2 })
+      .to(reuse, { autoAlpha: 1 }, "+=0.2")
+      .to(notTier, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sPlan, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([job, ...cols], { autoAlpha: 1 });
+    rows.forEach((r) => {
+      tl.to(r, { autoAlpha: 1, duration: 0.3 }, "+=0.2")
+        .to(r._ans, { autoAlpha: 1, duration: 0.3 }, "+=0.15");
+    });
+    tl.to(verdict, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sPick, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 });
+  },
+});
+</script>
+</body>
+</html>

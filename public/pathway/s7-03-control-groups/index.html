@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Control groups</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s7-03-control-groups",
+  minutes: 6,
+  credit: "After Rice, Container Security, 2nd ed., ch. 3. The bank's runner for model-written code is invented.",
+  steps: [
+    { title: "One runaway job starves its neighbours",
+      text: "A bank's platform runs model-written Python in containers, on a host it shares with other services. One script leaks memory and keeps growing. Unless something caps it, settlement and statements run out of room, though neither has a bug." },
+    { title: "A cgroup caps a group of processes",
+      text: "A control group, or cgroup, limits what a set of processes may use: memory, CPU, network input and output, even how many processes exist. Containers run as ordinary Linux processes, so each one can get its own limits." },
+    { title: "One tree of directories",
+      text: "Cgroups appear as directories and files under <code>/sys/fs/cgroup</code>, and you manage them by reading and writing those. Version 2, used by Kubernetes and the popular runtimes, keeps one hierarchy for all resources. Version 1 had one per resource type." },
+    { title: "A controller manages each resource",
+      text: "<code>cgroup.controllers</code> lists what the machine offers, such as <code>cpu</code>, <code>memory</code> and <code>pids</code>. Enable one by writing its name into <code>cgroup.subtree_control</code>. A cgroup can only enable what its parent has enabled." },
+    { title: "Making a directory makes a cgroup",
+      text: "Run <code>mkdir</code> under the tree and the kernel fills the new directory with files. Some hold limits you can set, others report current use. The platform makes <code>job-7</code> for one script, and can make child groups inside it." },
+    { title: "A limit is a value written to a file",
+      text: "A new group's <code>memory.max</code> reads <code>max</code>: no limit, so an accidental leak, or an attack that exploits one, can starve the host. Write a byte count to set a ceiling. It reads back about the same, apparently rounded down to a page." },
+    { title: "Move a process in, and children follow",
+      text: "A new process joins its parent's cgroup. Move one by writing its PID into <code>cgroup.procs</code>; each process is in exactly one group. What it starts next is born inside, under the same limits. Try to exceed the memory limit and the process is killed." },
+    { title: "The runtime writes these files for you",
+      text: "Docker makes a cgroup per container, under <code>system.slice</code> with the systemd driver, and <code>--memory</code> lands in its <code>memory.max</code>. Memory and CPU limits in a Kubernetes Pod spec turn into cgroup settings on the host too." },
+    { title: "A fork bomb hits pids.max",
+      text: "Generated code spawns copies of itself, and each copy spawns more. Unchecked, that exponential growth cripples the machine. With <code>pids.max</code> at 64, further forks fail with <code>Resource temporarily unavailable</code> and other processes keep working." },
+    { title: "Kill the group, or cap it up front",
+      text: "Writing 1 to <code>cgroup.kill</code> ends every process in the group, including the shell that started the bomb. To cap in advance, use <code>--pids-limit</code> on <code>docker run</code>. In Kubernetes, as the book was written, one Kubelet setting covers all pods on a node." },
+    { title: "What to remember",
+      text: "A cgroup is a directory: limits are files, members are PIDs, children inherit. Unset means unlimited, so set memory and CPU limits on containers, and cap processes against fork bombs. The similarly named cgroup namespace comes with the namespaces lessons." },
+  ],
+  quiz: [
+    { q: "You just created job-7 with mkdir. What does its memory.max hold?",
+      options: ["0, so nothing runs until you set it", "max, meaning no limit", "An equal share of the host's memory"], answer: 1,
+      why: "Unset is unlimited, so a leak can take the whole host." },
+    { q: "You move the runner shell into job-7. Where does the Python it starts next run?",
+      options: ["In the shell's old cgroup", "In no cgroup until you add its PID", "In job-7, inherited from the shell"], answer: 2,
+      why: "A new process joins the cgroup of its parent." },
+    { q: "A script forks without end in a group where pids.max is 64. What happens?",
+      options: ["New forks fail; the rest of the host carries on", "The host slows until someone reboots it", "The limit rises as demand grows"], answer: 0,
+      why: "The cap contains the bomb inside its own group." },
+    { q: "In Kubernetes, as described here, how is the process limit set?",
+      options: ["Per container, in the Pod spec", "In the Kubelet, for all pods on a node", "It cannot be limited at all"], answer: 1,
+      why: "It is a Kubelet setting, not a choice made pod by pod." },
+  ],
+  build({ svg, C, el, g, txt, rect, line, arrow, box, chip, hide, tl, step }) {
+    const cross = (parent, x, y, size = 16) => txt(parent, x, y, "✕", { anchor: "middle", fill: C.red, size, weight: 700 });
+    const dot = (parent, cx, cy, fill, r = 7) => el("circle", { cx, cy, r, fill }, parent);
+
+    /* ---------- scene 0: one host, one leaking script ---------- */
+    const s0 = g();
+    const hostLabel = txt(s0, 100, 150, "host memory, shared by every container on it", { fill: C.muted });
+    const host = rect(s0, 100, 170, 1000, 100, { fill: "none", rx: 6 });
+    const segSet = rect(s0, 106, 176, 300, 88, { fill: C.line, stroke: C.teal, rx: 4 });
+    const segSta = rect(s0, 410, 176, 250, 88, { fill: C.line, stroke: C.ink, rx: 4 });
+    const segJob = rect(s0, 664, 176, 150, 88, { fill: C.blueBg, stroke: C.blue, rx: 4 });
+    const svcSet = box(s0, 120, 350, 280, 66, "settlement service", "closes the day's payments", { stroke: C.teal });
+    const svcSta = box(s0, 460, 350, 280, 66, "statement service", "answers customers", { stroke: C.ink });
+    const svcJob = box(s0, 800, 350, 280, 66, "model-written script", "leaks memory", { stroke: C.blue });
+    const starved = [260, 600].map((x) => txt(s0, x, 450, "starved of memory", { anchor: "middle", fill: C.red, weight: 600 }));
+    hide(hostLabel, host, segSet, segSta, segJob, svcSet, svcSta, svcJob, starved);
+
+    /* ---------- scene 1: what a cgroup limits ---------- */
+    const s1 = g();
+    const grp = rect(s1, 90, 130, 340, 340, { fill: "none", stroke: C.yellow, rx: 14, sw: 2 });
+    const grpLabel = txt(s1, 108, 160, "one cgroup", { fill: C.yellow, weight: 600 });
+    const procs = ["python script", "a child it started", "another child"].map((s, i) => chip(s1, 140, 200 + i * 80, 240, s, { h: 46, stroke: C.blue, size: 14 }));
+    const feed = arrow(s1, 438, 300, 512, 300, C.yellow);
+    const meters = ["memory", "CPU", "network input/output", "number of processes"].map((s, i) => {
+      const gg = g(s1), y = 168 + i * 82;
+      txt(gg, 530, y, s);
+      rect(gg, 530, y + 12, 560, 22, { fill: "none", rx: 4 });
+      const fill = rect(gg, 533, y + 15, 20, 16, { fill: C.blue, stroke: C.blue, rx: 2 });
+      line(gg, 960, y + 6, 960, y + 40, { stroke: C.red, sw: 3 });
+      txt(gg, 970, y, "limit", { size: 13, fill: C.red });
+      return { gg, fill };
+    });
+    hide(grp, grpLabel, procs, feed, meters.map((m) => m.gg));
+
+    /* ---------- scene 2: v1 trees, v2 tree ---------- */
+    const s2 = g();
+    const v1 = g(s2);
+    txt(v1, 250, 130, "version 1: a tree per resource", { anchor: "middle", fill: C.muted, weight: 600 });
+    ["memory", "cpu", "pids"].forEach((s, i) => {
+      const y = 160 + i * 110;
+      chip(v1, 80, y + 20, 100, s, { ink: C.muted });
+      line(v1, 180, y + 35, 260, y + 10, { stroke: C.line });
+      line(v1, 180, y + 35, 260, y + 60, { stroke: C.line });
+      rect(v1, 260, y - 4, 150, 28, { rx: 5 });
+      rect(v1, 260, y + 46, 150, 28, { rx: 5 });
+      txt(v1, 335, y + 15, "group", { anchor: "middle", size: 13, fill: C.muted });
+      txt(v1, 335, y + 65, "group", { anchor: "middle", size: 13, fill: C.muted });
+    });
+    const divide = line(s2, 480, 110, 480, 500, { stroke: C.line });
+    const v2Head = txt(s2, 830, 130, "version 2: one unified tree", { anchor: "middle", fill: C.green, weight: 600 });
+    const root = box(s2, 710, 160, 240, 52, "/sys/fs/cgroup", "", { stroke: C.green });
+    const kids = [["system.slice", 520], ["user.slice", 740], ["job-7", 960]].map(([s, x]) => {
+      const gg = g(s2);
+      line(gg, 830, 212, x + 90, 300, { stroke: C.muted });
+      box(gg, x, 300, 180, 52, s, "", { stroke: s === "job-7" ? C.yellow : C.line });
+      return gg;
+    });
+    const allRes = txt(s2, 830, 420, "every resource type is managed in this one hierarchy", { anchor: "middle", fill: C.muted });
+    hide(v1, divide, v2Head, root, kids, allRes);
+
+    /* ---------- scene 3: controllers ---------- */
+    const s3 = g();
+    const parent = g(s3);
+    rect(parent, 230, 110, 740, 130);
+    txt(parent, 250, 140, "parent cgroup", { weight: 600 });
+    txt(parent, 950, 140, "cgroup.subtree_control", { anchor: "end", size: 13, fill: C.muted });
+    const cols = [["memory", "memory the processes use", true], ["pids", "how many processes", true], ["cpu", "CPU usage", false]];
+    const offered = cols.map(([name, what, on], i) => {
+      const gg = g(s3), x = 270 + i * 240;
+      chip(gg, x, 158, 180, on ? name + ": enabled" : name + ": not enabled", { stroke: on ? C.green : C.muted, ink: on ? C.ink : C.muted });
+      txt(gg, x + 90, 218, what, { anchor: "middle", size: 12, fill: C.muted });
+      return gg;
+    });
+    const down = cols.map(([, , on], i) => arrow(s3, 360 + i * 240, 248, 360 + i * 240, 362, on ? C.green : C.red));
+    const stop = g(s3);
+    cross(stop, 870, 310, 30);
+    txt(stop, 890, 305, "parent has not", { size: 13, fill: C.red });
+    txt(stop, 890, 323, "enabled it", { size: 13, fill: C.red });
+    const child = g(s3);
+    rect(child, 230, 370, 740, 110, { stroke: C.yellow });
+    txt(child, 250, 400, "child cgroup", { weight: 600, fill: C.yellow });
+    const got = cols.map(([name, , on], i) => chip(s3, 270 + i * 240, 425, 180, on ? "can enable " + name : "cannot enable " + name,
+      { stroke: on ? C.green : C.red, fill: on ? C.greenBg : C.redBg }));
+    hide(parent, offered, down, stop, child, got);
+
+    /* ---------- scene 4: mkdir ---------- */
+    const s4 = g();
+    const cmd = chip(s4, 440, 90, 320, "mkdir /sys/fs/cgroup/job-7", { h: 38, stroke: C.yellow, size: 14 });
+    const dir = g(s4);
+    rect(dir, 100, 160, 1000, 350, { fill: "none", stroke: C.yellow, rx: 12 });
+    txt(dir, 120, 190, "job-7/", { fill: C.yellow, weight: 600 });
+    const column = (x, title, color, files) => {
+      const head = txt(s4, x + 140, 230, title, { anchor: "middle", fill: color, weight: 600 });
+      return [head, ...files.map(([f, what], i) => box(s4, x, 250 + i * 72, 280, 58, f, what, { stroke: color }))];
+    };
+    const knobs = column(130, "limits you set", C.green, [["memory.max", "most memory allowed"], ["pids.max", "most processes allowed"]]);
+    const reads = column(460, "readings", C.muted, [["memory.current", "memory in use now"], ["pids.current", "processes in the group"]]);
+    const members = column(790, "members", C.blue, [["cgroup.procs", "empty: nobody has joined"]]);
+    hide(cmd, dir, knobs, reads, members);
+
+    /* ---------- scene 5: writing a limit ---------- */
+    const s5 = g();
+    const file = g(s5);
+    rect(file, 100, 150, 340, 170);
+    txt(file, 120, 182, "job-7/memory.max", { fill: C.muted });
+    const vMax = txt(s5, 270, 260, "max", { anchor: "middle", size: 40, weight: 600, fill: C.red });
+    const vNum = txt(s5, 270, 260, "268435456", { anchor: "middle", size: 40, weight: 600, fill: C.green });
+    const vNote = txt(s5, 270, 298, "256 MiB, in bytes", { anchor: "middle", size: 13, fill: C.muted });
+    const write = chip(s5, 100, 370, 340, "echo 268435456 > memory.max", { h: 38, stroke: C.yellow, size: 14 });
+    const open = g(s5);
+    txt(open, 520, 170, "with max: the leak keeps growing", { fill: C.red, weight: 600 });
+    rect(open, 520, 186, 580, 50, { fill: "none", rx: 4 });
+    const openFill = rect(s5, 524, 190, 80, 42, { fill: C.redBg, stroke: C.red, rx: 2 });
+    const openEnd = txt(s5, 1100, 262, "can starve everything else on the host", { anchor: "end", size: 13, fill: C.red });
+    const capped = g(s5);
+    txt(capped, 520, 350, "with a limit: the growth has a ceiling", { fill: C.green, weight: 600 });
+    rect(capped, 520, 366, 580, 50, { fill: "none", rx: 4 });
+    line(capped, 760, 358, 760, 426, { stroke: C.green, sw: 3 });
+    txt(capped, 760, 444, "limit", { anchor: "middle", size: 13, fill: C.green });
+    const capFill = rect(s5, 524, 370, 80, 42, { fill: C.greenBg, stroke: C.green, rx: 2 });
+    hide(file, vMax, vNum, vNote, write, open, openFill, openEnd, capped, capFill);
+
+    /* ---------- scene 6: assigning a process ---------- */
+    const s6 = g();
+    const from = g(s6);
+    rect(from, 80, 150, 420, 300);
+    txt(from, 100, 182, "parent's cgroup", { weight: 600, fill: C.muted });
+    const to = g(s6);
+    rect(to, 660, 150, 460, 340, { fill: "none", stroke: C.yellow, rx: 12, sw: 2 });
+    txt(to, 680, 182, "job-7", { weight: 600, fill: C.yellow });
+    txt(to, 1100, 182, "memory.max = 256 MiB", { anchor: "end", size: 13, fill: C.muted });
+    const shell = chip(s6, 170, 215, 240, "runner shell, PID 4120", { h: 46, size: 14, stroke: C.blue });
+    const echo = chip(s6, 390, 95, 420, "echo 4120 > job-7/cgroup.procs", { h: 36, stroke: C.yellow, size: 14 });
+    const born = arrow(s6, 890, 265, 890, 304, C.blue);
+    const py = chip(s6, 770, 310, 240, "python job, PID 4131", { h: 46, size: 14, stroke: C.blue });
+    const bornLabel = txt(s6, 902, 291, "starts inside", { size: 13, fill: C.muted });
+    const meter = g(s6);
+    txt(meter, 690, 397, "memory in use", { size: 13, fill: C.muted });
+    rect(meter, 690, 408, 400, 26, { fill: "none", rx: 4 });
+    line(meter, 1090, 398, 1090, 444, { stroke: C.red, sw: 3 });
+    const use = rect(s6, 693, 411, 40, 20, { fill: C.blue, stroke: C.blue, rx: 2 });
+    const killed = txt(s6, 890, 470, "tried to go over the limit: killed", { anchor: "middle", fill: C.red, weight: 600 });
+    hide(from, to, shell, echo, born, py, bornLabel, meter, use, killed);
+
+    /* ---------- scene 7: containers ---------- */
+    const s7 = g();
+    const run = box(s7, 70, 170, 360, 66, "docker run --memory 512M", "you state the limit", { stroke: C.blue });
+    const a7 = arrow(s7, 438, 203, 572, 203);
+    const scope = g(s7);
+    rect(scope, 580, 100, 540, 230, { stroke: C.yellow });
+    txt(scope, 600, 132, "/sys/fs/cgroup/system.slice/", { size: 13, fill: C.muted });
+    txt(scope, 620, 156, "docker-<id>.scope/", { weight: 600, fill: C.yellow });
+    const rows = [["memory.max", "536870912"], ["memory.current", "what it uses now"], ["cgroup.procs", "the container's PIDs"]].map(([f, v], i) => {
+      const gg = g(s7), y = 172 + i * 48;
+      rect(gg, 620, y, 470, 38, { rx: 5, stroke: i ? C.line : C.green });
+      txt(gg, 636, y + 24, f);
+      txt(gg, 1074, y + 24, v, { anchor: "end", fill: i ? C.muted : C.green });
+      return gg;
+    });
+    const pod = box(s7, 70, 400, 360, 66, "Kubernetes Pod spec", "memory and CPU limits", { stroke: C.blue });
+    const a7b = arrow(s7, 438, 433, 572, 433);
+    const podOut = box(s7, 580, 400, 540, 66, "cgroup settings on the host", "visible once the pod is running", { stroke: C.yellow });
+    hide(run, a7, scope, rows, pod, a7b, podOut);
+
+    /* ---------- scene 8: fork bomb ---------- */
+    const s8 = g();
+    const cage = g(s8);
+    rect(cage, 50, 105, 850, 400, { fill: "none", stroke: C.yellow, rx: 12, sw: 2 });
+    txt(cage, 70, 137, "job-7", { weight: 600, fill: C.yellow });
+    txt(cage, 880, 137, "pids.max = 64", { anchor: "end", weight: 600, fill: C.red });
+    txt(cage, 70, 482, "pids.current", { size: 13, fill: C.muted });
+    const gens = [1, 2, 4, 8, 16, 32].map((n, i) => {
+      const gg = g(s8), x = 200 + i * 90, per = Math.min(n, 16);
+      for (let k = 0; k < n; k++) dot(gg, x + Math.floor(k / 16) * 22, 310 + ((k % 16) - (per - 1) / 2) * 18, C.blue);
+      txt(gg, x + (n > 16 ? 11 : 0), 482, String(2 * n - 1), { anchor: "middle", size: 13 });
+      return gg;
+    });
+    const refused = g(s8);
+    for (let k = 0; k < 6; k++) cross(refused, 770, 220 + k * 36, 20);
+    txt(refused, 770, 180, "fork refused", { anchor: "middle", fill: C.red, weight: 600 });
+    const safe = box(s8, 930, 270, 230, 76, "other processes", "still operate fine", { stroke: C.green });
+    hide(cage, gens, refused, safe);
+
+    /* ---------- scene 9: kill, or cap up front ---------- */
+    const s9 = g();
+    const kill = chip(s9, 90, 100, 360, "echo 1 > job-7/cgroup.kill", { h: 38, stroke: C.red, size: 14 });
+    const pen = g(s9);
+    rect(pen, 90, 160, 360, 300, { fill: "none", stroke: C.yellow, rx: 12 });
+    txt(pen, 110, 190, "job-7", { fill: C.yellow, weight: 600 });
+    const bombs = [];
+    for (let k = 0; k < 24; k++) bombs.push(dot(pen, 140 + (k % 6) * 52, 225 + Math.floor(k / 6) * 40, C.blue, 10));
+    const sh = chip(s9, 160, 400, 220, "the shell that started it", { stroke: C.blue });
+    const gone = g(s9);
+    line(gone, 172, 415, 368, 415, { stroke: C.red, sw: 2.5 });
+    txt(gone, 270, 492, "every process in the group ends", { anchor: "middle", fill: C.red, size: 13 });
+    const docker = g(s9);
+    txt(docker, 520, 130, "docker run --pids-limit: chosen per container", { fill: C.green, weight: 600 });
+    box(docker, 520, 148, 200, 62, "container A", "limit 64", { stroke: C.green });
+    box(docker, 740, 148, 200, 62, "container B", "limit 200", { stroke: C.green });
+    const kube = g(s9);
+    txt(kube, 520, 270, "Kubernetes: a Kubelet setting, for the whole node", { fill: C.yellow, weight: 600 });
+    rect(kube, 520, 288, 640, 172);
+    txt(kube, 540, 318, "node", { fill: C.muted, size: 13 });
+    ["pod A", "pod B", "pod C"].forEach((s, i) => box(kube, 540 + i * 205, 345, 190, 70, s, "same maximum", { stroke: C.yellow }));
+    hide(kill, pen, sh, gone, docker, kube);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const s10 = g();
+    const recap = [["mkdir", "makes a cgroup"], ["write *.max", "sets its limits"], ["cgroup.procs", "names its members"], ["the kernel", "holds them to it"]].map(([a, b], i) => {
+      const o = g(s10), x = 60 + i * 280;
+      box(o, x, 96, 240, 68, a, b, { stroke: i === 3 ? C.green : C.line, size: 17, subSize: 14 });
+      if (i) arrow(o, x - 36, 130, x - 5, 130);
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to([hostLabel, host], { autoAlpha: 1 }, "<")
+      .to([segSet, svcSet, segSta, svcSta, segJob, svcJob], { autoAlpha: 1, duration: 0.3, stagger: 0.12 })
+      .to(segJob, { attr: { x: 232, width: 862 }, fill: C.redBg, stroke: C.red, duration: 2.4, ease: "power1.in" }, "+=0.6")
+      .to(segSet, { attr: { width: 80 }, duration: 2.4, ease: "power1.in" }, "<")
+      .to(segSta, { attr: { x: 190, width: 38 }, duration: 2.4, ease: "power1.in" }, "<")
+      .to([svcSet._rect, svcSta._rect], { stroke: C.red, duration: 0.3 })
+      .to(starved, { autoAlpha: 1 }, "<");
+
+    step();
+    tl.to(s0, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([grp, grpLabel], { autoAlpha: 1 })
+      .to(procs, { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(feed, { autoAlpha: 1, duration: 0.3 })
+      .to(meters.map((m) => m.gg), { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(meters.map((m) => m.fill), { attr: { width: 424 }, duration: 1.6, stagger: 0.2, ease: "power1.inOut" });
+
+    step();
+    tl.to(s1, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(v1, { autoAlpha: 1 })
+      .to([divide, v2Head, root], { autoAlpha: 1, stagger: 0.15 }, "+=1")
+      .to(kids, { autoAlpha: 1, duration: 0.35, stagger: 0.25 })
+      .to(allRes, { autoAlpha: 1 })
+      .to(v1, { autoAlpha: 0.4 }, "<");
+
+    step();
+    tl.to(s2, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(parent, { autoAlpha: 1 })
+      .to(offered, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(child, { autoAlpha: 1 }, "+=0.4")
+      .to(down.slice(0, 2), { autoAlpha: 1, stagger: 0.2 })
+      .to(got.slice(0, 2), { autoAlpha: 1, stagger: 0.2 })
+      .to(down[2], { autoAlpha: 1 }, "+=0.5")
+      .to([stop, got[2]], { autoAlpha: 1 });
+
+    step();
+    tl.to(s3, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(cmd, { autoAlpha: 1 })
+      .to(dir, { autoAlpha: 1 }, "+=0.4")
+      .to(knobs, { autoAlpha: 1, duration: 0.3, stagger: 0.15 }, "+=0.3")
+      .to(reads, { autoAlpha: 1, duration: 0.3, stagger: 0.15 }, "+=0.4")
+      .to(members, { autoAlpha: 1, duration: 0.3, stagger: 0.15 }, "+=0.4");
+
+    step();
+    tl.to(s4, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([file, vMax], { autoAlpha: 1 })
+      .to([open, openFill], { autoAlpha: 1 }, "+=0.2")
+      .to(openFill, { attr: { width: 572 }, duration: 1.4, ease: "power1.in" })
+      .to(openEnd, { autoAlpha: 1, duration: 0.3 })
+      .to(write, { autoAlpha: 1 }, "+=0.4")
+      .to(vMax, { autoAlpha: 0, duration: 0.25 }, "+=0.3")
+      .to([vNum, vNote], { autoAlpha: 1 })
+      .to([capped, capFill], { autoAlpha: 1 })
+      .to(capFill, { attr: { width: 236 }, duration: 0.9, ease: "power1.in" });
+
+    step();
+    tl.to(s5, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([from, to, shell], { autoAlpha: 1, stagger: 0.1 })
+      .to(echo, { autoAlpha: 1 }, "+=0.3")
+      .to(shell, { x: 600, duration: 1, ease: "power2.inOut" })
+      .to([born, bornLabel, py], { autoAlpha: 1, stagger: 0.15 }, "+=0.3")
+      .to([meter, use], { autoAlpha: 1 })
+      .to(use, { attr: { width: 394 }, duration: 1.4, ease: "power1.in" })
+      .to([py._rect, use], { stroke: C.red, duration: 0.3 })
+      .to(py._rect, { fill: C.redBg, duration: 0.3 }, "<")
+      .to(use, { fill: C.red, duration: 0.3 }, "<")
+      .to(killed, { autoAlpha: 1 }, "<");
+
+    step();
+    tl.to(s6, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(run, { autoAlpha: 1 })
+      .to([a7, scope], { autoAlpha: 1, stagger: 0.2 })
+      .to(rows, { autoAlpha: 1, duration: 0.3, stagger: 0.35 })
+      .to(pod, { autoAlpha: 1 }, "+=0.6")
+      .to([a7b, podOut], { autoAlpha: 1, stagger: 0.25 });
+
+    step();
+    tl.to(s7, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(cage, { autoAlpha: 1 })
+      .to(gens, { autoAlpha: 1, duration: 0.2, stagger: 0.45 })
+      .to(refused, { autoAlpha: 1 }, "+=0.3")
+      .to(safe, { autoAlpha: 1 }, "+=0.5");
+
+    step();
+    tl.to(s8, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([pen, sh], { autoAlpha: 1 })
+      .to(kill, { autoAlpha: 1 }, "+=0.3")
+      .to(bombs, { fill: C.dimRed, duration: 0.2, stagger: 0.02 }, "+=0.3")
+      .to(sh._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 })
+      .to(gone, { autoAlpha: 1 }, "<")
+      .to(docker, { autoAlpha: 1 }, "+=0.6")
+      .to(kube, { autoAlpha: 1 }, "+=0.8");
+
+    step();
+    tl.to(s9, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 });
+  },
+});
+</script>
+</body>
+</html>

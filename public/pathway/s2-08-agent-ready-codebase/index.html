@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Making a codebase agent-ready</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s2-08-agent-ready-codebase",
+  minutes: 6,
+  credit: "After Osmani, Agentic Engineering, ch. 14. The access-request service example is invented.",
+  steps: [
+    { title: "Tests pass, and the audit report is empty",
+      text: "An agent tidies a status name in a bank’s nine-year-old access-request service. Every test passes. That night the audit export finds no approvals. The agent could not see who read the old name, and no test could show that the rename was safe." },
+    { title: "The why lives in the links",
+      text: "To an agent a codebase is a graph. The nodes are dull: files, lines, commit IDs. The value is in the links that say why one thing relates to another. Without them a task starts with guesswork. With them the agent follows the recorded intent." },
+    { title: "A short front door, with sizes on it",
+      text: "A page too big for the agent gets cut, skipped or replaced by a guess. Let the top of the README say what this is and what it does, how to run the usual task and where things live. Add an index such as <code>llms.txt</code> that lists key docs with token counts." },
+    { title: "Show it in code that runs",
+      text: "Agents copy patterns, so give them a good one. Code in the repository is held to the tests, while a prose explanation drifts. Mark one exemplar and point the agent at it. Treat internal docs as instructions that every future run will follow." },
+    { title: "Old code: a person draws zones first",
+      text: "Brownfield means old code with users and rules nobody wrote down. Before an agent edits, sort it into three zones. Given a free hand, an agent often heads for the riskiest file. A zone moves only on evidence, not on how sure the model sounds." },
+    { title: "Make the research outlive the session",
+      text: "What an agent learns about a tricky area dies with its session. For yellow and red work, run a separate read-only pass that writes a short memo, each claim citing a file, issue, owner record or dashboard. Plan in a clean context; a person picks." },
+    { title: "Pin today’s behaviour first",
+      text: "Characterization tests record what the code does now, ugly parts included, because the business may run on them. A separate pass or a person writes them, not the session that has to pass them. Where no tests can be trusted, run old and new side by side." },
+    { title: "Move one complete unit at a time",
+      text: "A migration is done only once the replacement runs and the old code is gone. Finish one route, delete its old code, then take the next. Green is not proof: agents have passed a migration’s tests while the new code still called the legacy one." },
+    { title: "Compare first, run in parallel last",
+      text: "Several attempts are cheap now: same pinned tests, criteria written before any attempt, a person decides. Run many changes at once only after you have a check that can say no, a cheap way back and reviews people can absorb. Otherwise the queue just grows." },
+    { title: "Did the codebase get better?",
+      text: "Lines written tell you nothing. Count lead time, review effort, rescues and escaped defects. And about once a month, give a fresh agent a new-hire task and watch without helping. Fix what confused it, then run the same task with another fresh agent." },
+    { title: "What to remember",
+      text: "Make the hidden rules visible, and make small changes safe to trust. Keep an improvement if it would help a new hire on day three. Across teams, share only a few things, such as a skill library and approved harness setups. Now four questions." },
+  ],
+  quiz: [
+    { q: "An agent has to choose which doc to open. What helps most?",
+      options: ["One large page with everything", "A link to the team wiki", "An index that gives each doc’s token count"], answer: 2,
+      why: "It can weigh the cost of a page before spending context on it." },
+    { q: "Code in a yellow zone needs a change. What comes first?",
+      options: ["Tests that pin what it does today", "An agent rewrite, reviewed afterwards", "A tight loop where the agent iterates alone"], answer: 0,
+      why: "Without pinned behaviour, a green suite proves little." },
+    { q: "Who writes the tests that pin today’s behaviour?",
+      options: ["The session changing the code, as it goes", "A separate pass or a person, before the change", "Nobody, a green suite is already enough"], answer: 1,
+      why: "Otherwise the tests may just record what the agent invented." },
+    { q: "When is a migration complete?",
+      options: ["When the tests are green", "When most files use the new pattern", "When the replacement runs and the old code is gone"], answer: 2,
+      why: "Two live patterns both look current to the next agent." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, tl, step }) {
+    const strike = (parent, x1, x2, y) => {
+      const s = line(parent, x1, y, x2, y, { stroke: C.red, sw: 2.5 });
+      gsap.set(s, { scaleX: 0, transformOrigin: "0% 50%" });
+      return s;
+    };
+
+    /* ---------- scene 0: the rename that broke the export ---------- */
+    const sBreak = g();
+    const svcName = txt(sBreak, 60, 100, "access-request service, nine years old", { fill: C.muted });
+    const task = box(sBreak, 60, 125, 320, 52, "task: “tidy up the status names”", "", { stroke: C.blue });
+    const diff = g(sBreak);
+    rect(diff, 60, 200, 320, 120);
+    txt(diff, 80, 230, "requests/status.py", { size: 13, fill: C.muted });
+    txt(diff, 80, 266, "−  DONE = \"done_2\"", { fill: C.red });
+    txt(diff, 80, 296, "+  DONE = \"approved\"", { fill: C.green });
+    const tests = g(sBreak);
+    arrow(tests, 386, 260, 474, 260);
+    chip(tests, 480, 245, 180, "all tests pass", { stroke: C.green, fill: C.greenBg });
+    const night = g(sBreak);
+    arrow(night, 666, 260, 794, 260);
+    txt(night, 730, 248, "that night", { anchor: "middle", size: 13, fill: C.muted });
+    const exp = box(sBreak, 800, 215, 340, 90, "nightly audit export", "still looks for done_2", { size: 16, subSize: 13 });
+    const none = txt(sBreak, 970, 346, "approvals found: 0", { anchor: "middle", fill: C.red, size: 18, weight: 700 });
+    const missing = [["nothing told the agent who reads done_2", 60], ["no test recorded what the export expects", 620]].map(([s, x]) => {
+      const o = g(sBreak);
+      rect(o, x, 420, 520, 60, { stroke: C.red });
+      txt(o, x + 30, 456, "✕", { fill: C.red, size: 18, weight: 700 });
+      txt(o, x + 60, 455, s, { size: 16 });
+      return o;
+    });
+    hide(svcName, task, diff, tests, night, exp, none, missing);
+
+    /* ---------- scene 1: the graph ---------- */
+    const sGraph = g();
+    const nStatus = box(sGraph, 110, 270, 230, 56, "requests/status.py", "line 41");
+    const nCommit = box(sGraph, 320, 110, 250, 56, "commit 9c2e", "");
+    const nRecord = box(sGraph, 690, 110, 230, 56, "decision record", "a short note");
+    const nExport = box(sGraph, 870, 270, 230, 56, "audit export job", "runs nightly");
+    const wip = txt(sGraph, 445, 96, "message: “wip”", { anchor: "middle", size: 13, fill: C.red });
+    const said = txt(sGraph, 445, 96, "message: “keep done_2, audit reads it”", { anchor: "middle", size: 13, fill: C.yellow });
+    const guess = txt(sGraph, 600, 366, "nothing connects these, so the agent guesses", { anchor: "middle", fill: C.red, size: 16 });
+    const edges = [[220, 270, 390, 171, "last changed in", 292, 212, "end"],
+                   [576, 138, 684, 138, "explained in", 630, 128, "middle"],
+                   [830, 172, 970, 264, "written for", 912, 208, "start"],
+                   [864, 298, 346, 298, "reads done_2", 600, 288, "middle"]].map(([x1, y1, x2, y2, s, tx, ty, anchor]) => {
+      const e = g(sGraph);
+      arrow(e, x1, y1, x2, y2, C.yellow);
+      txt(e, tx, ty, s, { anchor, size: 13, fill: C.yellow });
+      return e;
+    });
+    const homes = g(sGraph);
+    txt(homes, 600, 436, "where those links get written down", { anchor: "middle", size: 13, fill: C.muted });
+    ["commit messages", "PR descriptions", "module boundaries", "decision records", "local READMEs"]
+      .forEach((s, i) => chip(homes, 70 + i * 215, 452, 200, s));
+    hide(nStatus, nCommit, nRecord, nExport, wip, said, guess, edges, homes);
+
+    /* ---------- scene 2: the front door ---------- */
+    const sDoor = g();
+    const huge = g(sDoor);
+    rect(huge, 60, 100, 200, 370);
+    for (let i = 0; i < 24; i++) line(huge, 80, 118 + i * 11, 240 - (i % 4) * 22, 118 + i * 11, { stroke: C.line, sw: 3 });
+    rect(huge, 75, 400, 170, 56, { fill: C.panel, stroke: C.red });
+    txt(huge, 160, 424, "193,217 tokens", { anchor: "middle", weight: 700, fill: C.red });
+    txt(huge, 160, 444, "one real quick-start", { anchor: "middle", size: 12, fill: C.muted });
+    const lost = txt(sDoor, 160, 500, "cut, skipped or guessed", { anchor: "middle", fill: C.red });
+    const readme = g(sDoor);
+    rect(readme, 320, 100, 380, 370);
+    txt(readme, 340, 132, "README: the first 500 tokens", { weight: 600 });
+    const fluff = g(sDoor);
+    txt(fluff, 340, 168, "“We believe access should feel effortless…”", { fill: C.muted, size: 14 });
+    const fluffCut = strike(fluff, 340, 628, 163);
+    const answers = ["what this is", "what it does", "the command for the usual task", "where the important things live"].map((s, i) => {
+      const o = g(sDoor);
+      chip(o, 340, 190 + i * 46, 340, s, { stroke: C.green, h: 34 });
+      return o;
+    });
+    const short = txt(sDoor, 340, 450, "whole file: aim under 1,500 tokens", { size: 13, fill: C.muted });
+    const index = g(sDoor);
+    rect(index, 760, 100, 380, 370);
+    txt(index, 780, 132, "llms.txt: an index for agents", { weight: 600 });
+    const rows = [["how a request flows", "~4K"], ["approval rules", "~3K"], ["audit export contract", "~2K"], ["AGENTS.md: the gotchas", "~1K"], ["every doc in one file", "~40K"]]
+      .map(([a, b], i) => {
+        const o = g(index), y = 152 + i * 50;
+        o._rect = rect(o, 780, y, 340, 40);
+        txt(o, 796, y + 25, a, { size: 14 });
+        txt(o, 1104, y + 25, b, { size: 14, anchor: "end", fill: C.muted });
+        return o;
+      });
+    const pick = txt(sDoor, 780, 450, "task touches the export: fetch that one", { size: 13, fill: C.yellow });
+    const plain = g(sDoor);
+    txt(plain, 730, 506, "serve plain Markdown: a page that JavaScript fills in reads as empty", { anchor: "middle", size: 14, fill: C.muted });
+    txt(plain, 730, 532, "and check that robots.txt blocks only what you decided to block", { anchor: "middle", size: 14, fill: C.muted });
+    hide(huge, lost, readme, fluff, answers, short, index, rows, pick, plain);
+
+    /* ---------- scene 3: examples that run ---------- */
+    const sEx = g();
+    const reader = box(sEx, 60, 95, 200, 56, "agent", "needs a pattern", { stroke: C.blue });
+    const change = chip(sEx, 480, 108, 240, "the pattern changes", { stroke: C.yellow, fill: C.yellowBg });
+    const good = g(sEx);
+    const goodRect = rect(good, 60, 210, 500, 120);
+    txt(good, 80, 242, "requests/approve.py", { weight: 600 });
+    txt(good, 80, 272, "# canonical example: change the recipe doc with it", { size: 14, fill: C.yellow });
+    txt(good, 80, 306, "the test suite runs it on every change", { size: 14, fill: C.muted });
+    const stale = g(sEx);
+    const staleRect = rect(stale, 640, 210, 500, 120);
+    txt(stale, 660, 242, "docs/tutorials/old/getting-started-v2.md", { weight: 600 });
+    txt(stale, 660, 272, "a code block buried in a long tutorial", { size: 14, fill: C.muted });
+    txt(stale, 660, 306, "nothing runs it", { size: 14, fill: C.muted });
+    const point = g(sEx);
+    arrow(point, 160, 155, 160, 204, C.blue);
+    txt(point, 176, 185, "point it here", { size: 13, fill: C.blue });
+    const hits = g(sEx);
+    arrow(hits, 492, 142, 420, 204, C.yellow);
+    arrow(hits, 708, 142, 780, 204, C.yellow);
+    const okEx = txt(sEx, 310, 358, "updated, and the tests prove it", { anchor: "middle", fill: C.green });
+    const badEx = txt(sEx, 890, 358, "still shows the old way, and nobody notices", { anchor: "middle", fill: C.red });
+    const habits = g(sEx);
+    txt(habits, 600, 428, "internal docs are now agent instructions", { anchor: "middle", weight: 600, size: 17 });
+    const habitChips = ["answer first", "code over prose", "date what may age", "one home per fact", "fix what confused it"]
+      .map((s, i) => chip(habits, 70 + i * 215, 450, 200, s));
+    const polish = txt(sEx, 600, 522, "polished diagrams and principles don’t help: write how to run it, where the tests are, what bites", { anchor: "middle", size: 14, fill: C.muted });
+    hide(reader, change, good, stale, point, hits, okEx, badEx, habits, habitChips, polish);
+
+    /* ---------- scene 4: zones ---------- */
+    const sZone = g();
+    const cols = [["green: agent iterates alone", "good tests, current style, isolated", C.green],
+                  ["yellow: pin behaviour first", "mixed quality, coverage you can’t trust", C.yellow],
+                  ["red: a person on every step", "money, permissions, sign-in, rare knowledge", C.red]].map(([a, b, c], i) => {
+      const o = g(sZone), x = 60 + i * 370;
+      rect(o, x, 90, 340, 270, { stroke: c });
+      txt(o, x + 170, 124, a, { anchor: "middle", weight: 600, fill: c, size: 16 });
+      txt(o, x + 170, 148, b, { anchor: "middle", size: 13, fill: C.muted });
+      return o;
+    });
+    /* each module is placed where it ends up; gsap.set then drops it into the unsorted row */
+    const mods = [["email templates", 110, 180, 60], ["search filters", 480, 180, 280], ["status + audit export", 480, 224, 500],
+                  ["approval permissions", 850, 180, 720], ["sign-in", 850, 224, 940]].map(([s, x, y, fromX]) => {
+      const c = chip(sZone, x, y, 240, s);
+      c.setAttribute("data-from", `${fromX - x},${400 - y}`);
+      return c;
+    });
+    const unsorted = txt(sZone, 60, 390, "parts of the service, not yet sorted", { size: 13, fill: C.muted });
+    mods.forEach((m) => { const [x, y] = m.getAttribute("data-from").split(",").map(Number); gsap.set(m, { x, y }); });
+    const evidence = para(sZone, 230, 300, 310, "search filters moved up: it now has behaviour tests, and the owner reviewed the agent’s first changes", { size: 13, fill: C.green, anchor: "middle" });
+    const radius = g(sZone);
+    txt(radius, 600, 452, "How much freedom? Ask what it can damage, whether you would see it, and how cheap the undo is.", { anchor: "middle", size: 16 });
+    txt(radius, 600, 486, "This applies to a six-month-old agent-built repo too.", { anchor: "middle", size: 14, fill: C.muted });
+    hide(cols, mods, unsorted, evidence, radius);
+
+    /* ---------- scene 5: research memo ---------- */
+    const sMemo = g();
+    const s1 = g(sMemo);
+    rect(s1, 60, 100, 300, 300, { stroke: C.blue });
+    txt(s1, 80, 132, "session 1: the agent digs in", { weight: 600 });
+    const facts = ["who calls the export", "who owns it", "what the tests miss", "what broke last time"]
+      .map((s, i) => chip(sMemo, 80, 156 + i * 46, 260, s, { stroke: C.blue }));
+    const gone = txt(sMemo, 210, 376, "session ends: all of it is gone", { anchor: "middle", fill: C.red, size: 14 });
+    const memo = g(sMemo);
+    rect(memo, 420, 100, 420, 340, { stroke: C.yellow });
+    txt(memo, 440, 132, "comprehension memo", { weight: 600, fill: C.yellow });
+    const memoRows = [["entry points", "file"], ["owners", "ownership record"], ["callers", "issue or dashboard"], ["existing abstractions", "file"],
+                      ["tests and gaps", "file"], ["production signals", "dashboard"], ["past incidents", "issue"], ["open questions", "not settled"]]
+      .map(([a, b], i) => {
+        const o = g(sMemo), y = 168 + i * 34;
+        txt(o, 440, y, a, { size: 14 });
+        txt(o, 820, y, b, { size: 13, anchor: "end", fill: C.muted });
+        line(o, 440, y + 11, 820, y + 11, { stroke: C.line });
+        return o;
+      });
+    const plan = g(sMemo);
+    arrow(plan, 846, 250, 884, 250);
+    rect(plan, 890, 100, 250, 340);
+    txt(plan, 910, 132, "plan, clean context", { weight: 600 });
+    txt(plan, 910, 172, "for each approach:", { size: 13, fill: C.muted });
+    const asks = ["which files change?", "which rules still hold?", "how do we undo it?"].map((s, i) => chip(sMemo, 905, 190 + i * 46, 220, s));
+    const picks = chip(sMemo, 905, 370, 220, "a person picks", { stroke: C.green, fill: C.greenBg });
+    const stop = txt(sMemo, 600, 500, "the work shows the memo was wrong? stop, do not improvise", { anchor: "middle", fill: C.red, size: 16 });
+    hide(s1, facts, gone, memo, memoRows, plan, asks, picks, stop);
+
+    /* ---------- scene 6: pin behaviour ---------- */
+    const sPin = g();
+    const author = box(sPin, 60, 110, 270, 64, "a separate pass or a person", "writes the test first");
+    const pin = box(sPin, 420, 110, 360, 64, "characterization test", "“approvals export as done_2”", { stroke: C.yellow, subSize: 13 });
+    const coder = box(sPin, 870, 110, 270, 64, "the working session", "renames done_2", { stroke: C.blue });
+    const w1 = arrow(sPin, 336, 142, 414, 142), w2 = arrow(sPin, 864, 142, 786, 142, C.blue);
+    const caught = chip(sPin, 420, 196, 360, "test fails: caught before it ships", { stroke: C.red, fill: C.redBg });
+    const shadow = g(sPin);
+    line(shadow, 60, 252, 1140, 252, { stroke: C.line });
+    txt(shadow, 60, 284, "no test suite worth trusting? compare on real or replayed requests", { weight: 600 });
+    box(shadow, 60, 375, 210, 60, "each request", "");
+    box(shadow, 390, 312, 210, 56, "old path", "");
+    box(shadow, 390, 442, 210, 56, "new path", "");
+    arrow(shadow, 276, 392, 384, 344);
+    arrow(shadow, 276, 418, 384, 466);
+    const serve = g(sPin);
+    arrow(serve, 606, 328, 844, 328, C.green);
+    box(serve, 850, 300, 290, 56, "user still gets the old answer", "", { stroke: C.green });
+    const cmp = g(sPin);
+    arrow(cmp, 606, 352, 844, 448);
+    arrow(cmp, 606, 470, 844, 470);
+    box(cmp, 850, 440, 290, 60, "compare in the background", "users see nothing change");
+    const mism = txt(sPin, 995, 526, "mismatch: done_2 vs approved", { anchor: "middle", fill: C.red, size: 14 });
+    hide(author, pin, coder, w1, w2, caught, shadow, serve, cmp, mism);
+
+    /* ---------- scene 7: complete units ---------- */
+    const sMig = g();
+    const half = g(sMig);
+    txt(half, 60, 104, "30 files converted, both patterns alive", { weight: 600, fill: C.red });
+    for (let i = 0; i < 45; i++) {
+      const isNew = i < 30;
+      rect(half, 60 + (i % 15) * 32, 122 + Math.floor(i / 15) * 30, 24, 22, { rx: 4, fill: isNew ? C.blueBg : C.panel, stroke: isNew ? C.teal : C.muted });
+    }
+    chip(half, 60, 222, 120, "plus a shim", { stroke: C.orange });
+    txt(half, 196, 242, "which one is current? search can’t say", { size: 14, fill: C.red });
+    const whole = g(sMig);
+    txt(whole, 660, 104, "one route, finished end to end", { weight: 600, fill: C.green });
+    box(whole, 660, 122, 480, 52, "new approval check works", "", { stroke: C.green });
+    const oldBox = box(whole, 660, 190, 480, 52, "old approval check", "");
+    const oldCut = strike(whole, 830, 970, 216);
+    const del = txt(sMig, 900, 268, "deleted now, not ticketed for later", { anchor: "middle", size: 14, fill: C.green });
+    const bench = g(sMig);
+    line(bench, 60, 296, 1140, 296, { stroke: C.line });
+    const dots = [];
+    for (let i = 0; i < 520; i++) dots.push(el("rect", { x: 60 + (i % 40) * 12, y: 330 + Math.floor(i / 40) * 14, width: 8, height: 10, rx: 2, fill: C.line }, bench));
+    txt(bench, 580, 362, "520 agent runs on one refactoring benchmark", { size: 17, weight: 600 });
+    const passed = g(sMig);
+    txt(passed, 580, 398, "28 passed all three checks:", { size: 17, fill: C.green, weight: 600 });
+    ["did the migration really happen?", "do the behaviour tests pass?", "does an independent check agree?"]
+      .forEach((s, i) => txt(passed, 580, 430 + i * 28, `${i + 1}.  ${s}`, { size: 15, fill: C.muted }));
+    hide(half, whole, del, bench, passed);
+
+    /* ---------- scene 8: compare, then parallel ---------- */
+    const sWide = g();
+    const critHead = txt(sWide, 60, 104, "first: try several", { weight: 600, size: 17 });
+    const cands = ["attempt A", "attempt B", "attempt C"].map((s, i) => box(sWide, 60, 140 + i * 72, 160, 50, s, "", { stroke: C.blue }));
+    const judge = g(sWide);
+    [165, 237, 309].forEach((y, i) => arrow(judge, 226, y, 284, 213 + i * 24));
+    box(judge, 290, 197, 220, 80, "same pinned tests", "criteria written beforehand", { stroke: C.yellow });
+    const decide = g(sWide);
+    arrow(decide, 400, 283, 400, 344);
+    chip(decide, 310, 350, 180, "a person decides", { stroke: C.green, fill: C.greenBg });
+    const lastHead = g(sWide);
+    line(lastHead, 565, 90, 565, 520, { stroke: C.line });
+    txt(lastHead, 610, 104, "last: many changes at once, once you have", { weight: 600, size: 17 });
+    const ready = ["a check that can say no", "a cheap way back when the check is wrong", "reviews people can absorb"]
+      .map((s, i) => chip(sWide, 610, 122 + i * 40, 360, s, { stroke: C.green }));
+    const slow = box(sWide, 830, 270, 310, 60, "one engineer reads every line", "a queue, then rubber stamps", { stroke: C.red });
+    const fast = box(sWide, 830, 370, 310, 60, "automated checks", "five changes handled at once", { stroke: C.green });
+    const queue = (y) => [0, 1, 2, 3, 4].map((i) => {
+      const r = rect(sWide, 610 + i * 30, y, 22, 36, { rx: 4, fill: C.blueBg, stroke: C.blue });
+      return r;
+    });
+    const qSlow = queue(282), qFast = queue(382);
+    const look = txt(sWide, 610, 482, "people look first at the widest damage and the weakest check", { size: 14, fill: C.muted });
+    hide(critHead, cands, judge, decide, lastHead, ready, slow, fast, qSlow, qFast, look);
+
+    /* ---------- scene 9: measure ---------- */
+    const sMeas = g();
+    const weakHead = txt(sMeas, 60, 104, "says little", { weight: 600, fill: C.red });
+    const weak = g(sMeas);
+    chip(weak, 60, 122, 230, "lines generated");
+    chip(weak, 310, 122, 230, "a green suite, alone");
+    const weakCut = [strike(weak, 116, 234, 137), strike(weak, 356, 494, 137)];
+    const countHead = txt(sMeas, 60, 200, "count these instead", { weight: 600, fill: C.green });
+    const counts = ["lead time", "escaped defects", "review minutes", "rollbacks", "human interventions", "old vs new mismatches", "warnings left suppressed"]
+      .map((s, i) => chip(sMeas, 60 + (i % 2) * 250, 218 + Math.floor(i / 2) * 44, 230, s, { stroke: C.green }));
+    const dayHead = txt(sMeas, 640, 104, "the agent’s first day, run monthly", { weight: 600, size: 17 });
+    const day = [["fresh agent, a new-hire task", "a dry run, no finished PR expected"], ["watch and take notes", "fix nothing while it runs"],
+                 ["then fix the gaps", "a doc line, an example, a skill"], ["same task, another fresh agent", "compare the two runs"]]
+      .map(([a, b], i) => {
+        const o = g(sMeas), y = 124 + i * 96;
+        box(o, 640, y, 440, 62, a, b, { stroke: i === 2 ? C.yellow : C.line, size: 15 });
+        if (i) arrow(o, 860, y - 31, 860, y - 3);
+        return o;
+      });
+    const again = g(sMeas);
+    line(again, 1080, 443, 1125, 443);
+    line(again, 1125, 443, 1125, 155);
+    arrow(again, 1125, 155, 1085, 155);
+    hide(weakHead, weak, countHead, counts, dayHead, day, again);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["make hidden rules visible", "history, short docs, zones, memos"],
+                   ["make changes safe to trust", "pinned behaviour, finished units"],
+                   ["the day-three test", "would it help a new hire?"]].map(([a, b], i) => {
+      const o = g(sRecap);
+      box(o, 100 + i * 345, 96, 310, 74, a, b, { stroke: i === 2 ? C.yellow : C.line, size: 17, subSize: 13 });
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to([svcName, task], { autoAlpha: 1 }, "<")
+      .to(diff, { autoAlpha: 1 })
+      .to(tests, { autoAlpha: 1 }, "+=0.3")
+      .to([night, exp], { autoAlpha: 1 }, "+=0.5")
+      .to(exp._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "+=0.3")
+      .to(none, { autoAlpha: 1 }, "<")
+      .to(missing, { autoAlpha: 1, stagger: 0.4 }, "+=0.6");
+
+    step();
+    tl.to(sBreak, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([nStatus, nCommit, nRecord, nExport, wip], { autoAlpha: 1, duration: 0.3, stagger: 0.12 })
+      .to(guess, { autoAlpha: 1 })
+      .to([wip, guess], { autoAlpha: 0, duration: 0.3 }, "+=1")
+      .to(said, { autoAlpha: 1 })
+      .to(edges, { autoAlpha: 1, duration: 0.35, stagger: 0.35 })
+      .to(homes, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sGraph, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(huge, { autoAlpha: 1 })
+      .to(lost, { autoAlpha: 1 }, "+=0.3")
+      .to([readme, fluff], { autoAlpha: 1 }, "+=0.4")
+      .to(fluffCut, { scaleX: 1, duration: 0.4 }, "+=0.3")
+      .to(answers, { autoAlpha: 1, duration: 0.3, stagger: 0.25 })
+      .to(short, { autoAlpha: 1, duration: 0.3 })
+      .to(index, { autoAlpha: 1 }, "+=0.2")
+      .to(rows, { autoAlpha: 1, duration: 0.25, stagger: 0.1 })
+      .to(rows[2]._rect, { stroke: C.yellow, fill: C.yellowBg, duration: 0.3 }, "+=0.2")
+      .to([pick, plain], { autoAlpha: 1 });
+
+    step();
+    tl.to(sDoor, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([good, stale], { autoAlpha: 1, stagger: 0.25 })
+      .to([reader, point], { autoAlpha: 1 }, "+=0.2")
+      .to([change, hits], { autoAlpha: 1 }, "+=0.7")
+      .to(goodRect, { stroke: C.green, duration: 0.3 }, "+=0.3")
+      .to(okEx, { autoAlpha: 1 }, "<")
+      .to(staleRect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "+=0.4")
+      .to(badEx, { autoAlpha: 1 }, "<")
+      .to(habits, { autoAlpha: 1 }, "+=0.5")
+      .to(habitChips, { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(polish, { autoAlpha: 1 });
+
+    step();
+    tl.to(sEx, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(cols, { autoAlpha: 1, stagger: 0.2 })
+      .to([...mods, unsorted], { autoAlpha: 1, duration: 0.3, stagger: 0.08 })
+      .to(unsorted, { autoAlpha: 0, duration: 0.3 }, "+=0.5")
+      .to(mods, { x: 0, y: 0, duration: 0.7, stagger: 0.18, ease: "power2.inOut" })
+      .to(mods[1], { x: -370, y: 44, duration: 0.8, ease: "power2.inOut" }, "+=0.6")
+      .to(mods[1]._rect, { stroke: C.green, fill: C.greenBg, duration: 0.3 })
+      .to(evidence, { autoAlpha: 1 }, "<")
+      .to(radius, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sZone, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(s1, { autoAlpha: 1 })
+      .to(facts, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(facts, { autoAlpha: 0.15, duration: 0.4 }, "+=0.5")
+      .to(gone, { autoAlpha: 1 }, "<")
+      .to(memo, { autoAlpha: 1 }, "+=0.5")
+      .to(memoRows, { autoAlpha: 1, duration: 0.25, stagger: 0.14 })
+      .to(plan, { autoAlpha: 1 }, "+=0.3")
+      .to(asks, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(picks, { autoAlpha: 1 }, "+=0.2")
+      .to(stop, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sMemo, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(author, { autoAlpha: 1 })
+      .to([w1, pin], { autoAlpha: 1, stagger: 0.15 })
+      .to(coder, { autoAlpha: 1 }, "+=0.4")
+      .to(w2, { autoAlpha: 1, duration: 0.3 })
+      .to(pin._rect, { stroke: C.red, duration: 0.3 })
+      .to(caught, { autoAlpha: 1 }, "<")
+      .to(shadow, { autoAlpha: 1 }, "+=0.9")
+      .to(serve, { autoAlpha: 1 }, "+=0.3")
+      .to(cmp, { autoAlpha: 1 }, "+=0.3")
+      .to(mism, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sPin, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(half, { autoAlpha: 1 })
+      .to(whole, { autoAlpha: 1 }, "+=0.8")
+      .to(oldCut, { scaleX: 1, duration: 0.4 }, "+=0.3")
+      .to(oldBox._title, { fill: C.muted, duration: 0.3 }, "<")
+      .to(del, { autoAlpha: 1 })
+      .to(bench, { autoAlpha: 1 }, "+=0.6")
+      .to(dots.slice(0, 28), { fill: C.green, duration: 0.2, stagger: 0.03 }, "+=0.4")
+      .to(passed, { autoAlpha: 1 }, "<");
+
+    step();
+    tl.to(sMig, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([critHead, ...cands], { autoAlpha: 1, duration: 0.3, stagger: 0.12 })
+      .to(judge, { autoAlpha: 1 })
+      .to(decide, { autoAlpha: 1 }, "+=0.2")
+      .to(lastHead, { autoAlpha: 1 }, "+=0.4")
+      .to(ready, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to([slow, fast, ...qSlow, ...qFast], { autoAlpha: 1, duration: 0.3 }, "+=0.2")
+      .to(qFast, { x: 200, autoAlpha: 0, duration: 0.5, ease: "power1.in" }, "+=0.2")
+      .to(qSlow, { x: 64, duration: 0.6 }, "<")
+      .to(look, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sWide, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([weakHead, weak], { autoAlpha: 1 })
+      .to(weakCut, { scaleX: 1, duration: 0.35, stagger: 0.2 })
+      .to(countHead, { autoAlpha: 1 })
+      .to(counts, { autoAlpha: 1, duration: 0.25, stagger: 0.1 })
+      .to(dayHead, { autoAlpha: 1 }, "+=0.2")
+      .to(day, { autoAlpha: 1, duration: 0.35, stagger: 0.45 })
+      .to(again, { autoAlpha: 1 });
+
+    step();
+    tl.to(sMeas, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.3 });
+  },
+});
+</script>
+</body>
+</html>

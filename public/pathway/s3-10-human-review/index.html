@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Picking traces for human review</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s3-10-human-review",
+  minutes: 6,
+  credit: "After Shankar & Husain, Evals for AI Engineers, ch. 10. The IT helpdesk example is invented.",
+  steps: [
+    { title: "One trace, squeezed into one row",
+      text: "A helpdesk agent took one request, ran three tools and wrote a reply. A spreadsheet puts all of it in one row. To judge it you decode JSON by eye, hold it against the request, then check the reply. Automated checks miss things, so a person still has to read these." },
+    { title: "Start where you are, and note what hurts",
+      text: "A spreadsheet or your logging platform's trace viewer is a fair start. Spend a week in it and log each snag: a blob you cannot read, a missing filter, a slow page. That list says what to build first, and a coding assistant can draft a simple page in minutes." },
+    { title: "Lay the trace out so it reads",
+      text: "Request on top, tool calls folded until needed, the reply shown as the user gets it. Add the run's numbers: a right answer can still cost 10× too much because the agent looped. In the book's example, five minutes per trace in a spreadsheet became 30 seconds." },
+    { title: "Take a verdict and a reason",
+      text: "One quick verdict, tick boxes for failure modes found in error analysis, and a free note for surprises. Require a reason on Fail and let the reviewer mark the bad sentence. <em>Defer</em> is for real doubt, so a shaky guess never becomes a label." },
+    { title: "Make each review cheaper",
+      text: "Hotkeys first: even Next, Pass, Fail and Defer alone can double throughput. Show tags only after a Fail and make the reply stand out. Filters and a progress count keep your bearings. Grouping look-alike traces lets one label cover many, if used carefully." },
+    { title: "You cannot read them all: draw at random",
+      text: "A random draw is unbiased and, if large enough, shows how the system does overall. It also spends your time on good answers and misses rare failures. A handful after each change is too few: subtle ones appear only after dozens or hundreds of traces." },
+    { title: "Follow the alarms",
+      text: "<em>Failure-driven sampling</em> queues what a signal already flagged: a guardrail hit, a thumbs-down. It is the quickest way to learn why known bad cases fail. A failure that no signal looks for never gets queued, however long you review, so do not rely on this alone." },
+    { title: "Read where the checks disagree",
+      text: "<em>Uncertainty sampling</em> picks traces where checks conflict, or one judge flips between runs. These borderline cases show where your criteria need tightening. Judges with similar prompts agree and disagree together, leaving whole failure types unseen: add a rule check." },
+    { title: "Mix all three",
+      text: "A fair start is 50% flagged, 30% disagreement, 20% random. With few failures (under 5%), lean to random and disagreement; with many (over 20%), to flagged. Keep random in every session, passed traces included: only it gives an unbiased view of quality." },
+    { title: "Make review part of the week",
+      text: "A daily or weekly job picks the batch and pings reviewers. Safety violations and broken tool calls alert on-call at once. Labels then do work: failed traces join the CI tests, and humans failing what the judge passed means the judge needs fixing." },
+    { title: "What to remember",
+      text: "Make the trace easy to read and the verdict quick, choose traces on purpose, and feed every label back. If nobody opens the tool, there is probably still too much friction. Then try the four questions." },
+  ],
+  quiz: [
+    { q: "You review in a spreadsheet and want a custom tool. First move?",
+      options: ["Build the full interface, grouping included", "Use what you have for a week and note the snags", "Pause reviews until a platform is bought"], answer: 1,
+      why: "The friction you hit tells you what to build first." },
+    { q: "Which failure will failure-driven sampling never queue?",
+      options: ["One that no guardrail or signal looks for", "One a user marked thumbs-down", "One a guardrail caught"], answer: 0,
+      why: "It only pulls what your signals are already set up to flag." },
+    { q: "Your three LLM judges share a prompt style. What does disagreement miss?",
+      options: ["Nothing, since three judges cover it", "Only traces with slow tool calls", "Failures they all judge the same way"], answer: 2,
+      why: "Similar judges err together, so add a rule-based check." },
+    { q: "A reviewer cannot tell whether a reply is right. What should the tool offer?",
+      options: ["A forced Pass or Fail", "A Defer button", "A score from 1 to 10"], answer: 1,
+      why: "A forced guess puts an unreliable label in your dataset." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, tl, step }) {
+    /* ---------- scene 0: the spreadsheet row ---------- */
+    const sSheet = g();
+    const sheet = g(sSheet);
+    txt(sheet, 60, 130, "trace export, one row per request", { fill: C.muted, size: 13 });
+    const cols = [[60, 90, "id", "tr-41c"], [150, 240, "request", "My VPN stopped working af…"],
+                  [390, 310, "tool_calls", "[{\"tool\":\"read_vpn_log\",\"out\":{\"er…"],
+                  [700, 280, "reply", "Hi Dana, your VPN failed becau…"], [980, 160, "notes", "ok; long; tone?"]];
+    cols.forEach(([x, w, h, v]) => {
+      rect(sheet, x, 145, w, 36, { rx: 0 });
+      txt(sheet, x + 12, 168, h, { size: 13, weight: 600 });
+      rect(sheet, x, 181, w, 46, { rx: 0, fill: "none" });
+      txt(sheet, x + 12, 209, v, { size: 13, fill: C.muted });
+    });
+    const eye = el("rect", { x: 390, y: 181, width: 310, height: 46, fill: "none", stroke: C.yellow, "stroke-width": 3 }, sSheet);
+    const passes = [["1. decode the JSON by eye", 545], ["2. compare with the request", 270], ["3. check the reply against both", 840]].map(([s, x]) => {
+      const o = g(sSheet);
+      arrow(o, x, 296, x, 238, C.yellow);
+      chip(o, x - 120, 302, 240, s, { stroke: C.yellow, h: 36, size: 14 });
+      return o;
+    });
+    const sum = txt(sSheet, 600, 430, "three rounds of work in your head, for a single trace", { anchor: "middle", size: 18, weight: 600 });
+    hide(sheet, eye, passes, sum);
+
+    /* ---------- scene 1: a week of friction becomes a build list ---------- */
+    const sWeek = g();
+    const current = box(sWeek, 60, 110, 300, 60, "what you have today", "spreadsheet or trace viewer");
+    const days = ["Mon", "Tue", "Wed", "Thu", "Fri"].map((d, i) => chip(sWeek, 60 + i * 62, 190, 52, d));
+    const list = g(sWeek);
+    rect(list, 800, 110, 300, 340, { stroke: C.green });
+    txt(list, 950, 142, "build these first", { anchor: "middle", fill: C.green, weight: 600, size: 17 });
+    const snags = ["cannot read the tool output", "no filter for agent version", "every page takes ages to load"]
+      .map((s, i) => note(sWeek, 90, 244 + i * 82, s, { w: 240, h: 58, tilt: i === 1 ? 1.2 : -1 }));
+    const draft = g(sWeek);
+    arrow(draft, 794, 380, 436, 380);
+    txt(draft, 615, 362, "a coding assistant drafts it", { anchor: "middle", fill: C.muted });
+    box(draft, 60, 340, 370, 80, "a first simple page", "one trace at a time, Pass / Fail, a comment box", { stroke: C.blue });
+    hide(current, days, list, snags, draft);
+
+    /* ---------- scenes 2 to 4: one review screen that gains controls ---------- */
+    const sUI = g();
+    const shell = g(sUI);
+    rect(shell, 150, 76, 900, 458, { fill: "none", rx: 12 });
+    txt(shell, 170, 102, "ticket tr-41c", { weight: 600 });
+    txt(shell, 1030, 102, "agent v12 · LLM judge: pass", { anchor: "end", size: 13, fill: C.muted });
+    txt(shell, 290, 102, "3 of 40", { size: 13, fill: C.muted });
+    const req = g(sUI);
+    rect(req, 170, 118, 620, 50, { stroke: C.blue });
+    txt(req, 186, 149, "“My VPN stopped working after I got a new laptop.”");
+    const tools = ["▸ get_account", "▸ search_help_articles", "▾ read_vpn_log"].map((s, i) => {
+      const o = g(sUI);
+      rect(o, 170, 176 + i * 31, 620, 27, { rx: 5 });
+      txt(o, 186, 194 + i * 31, s, { size: 13, fill: C.muted });
+      return o;
+    });
+    const logOut = g(sUI);
+    rect(logOut, 192, 270, 598, 28, { stroke: C.yellow, rx: 5 });
+    txt(logOut, 206, 289, "error: no device certificate on this laptop", { size: 13 });
+    const reply = g(sUI);
+    const replyRect = rect(reply, 170, 306, 620, 164);
+    txt(reply, 186, 330, "To: Dana · Subject: your VPN access", { size: 13, fill: C.muted });
+    line(reply, 186, 342, 774, 342, { stroke: C.line });
+    const mark = el("rect", { x: 180, y: 374, width: 380, height: 23, rx: 3, fill: C.yellow, "fill-opacity": 0.28 }, reply);
+    txt(reply, 186, 366, "Hi Dana,");
+    txt(reply, 186, 391, "Your VPN failed because your password expired.");
+    txt(reply, 186, 416, "Reset it in the portal, then connect again.");
+    txt(reply, 186, 450, "IT helpdesk agent", { size: 13, fill: C.muted });
+    const who = g(sUI);
+    rect(who, 810, 118, 220, 84);
+    txt(who, 826, 140, "who asked", { size: 13, fill: C.muted });
+    txt(who, 826, 164, "Dana, finance");
+    txt(who, 826, 188, "new laptop today");
+    const run = g(sUI);
+    rect(run, 810, 212, 220, 112);
+    txt(run, 826, 234, "this run", { size: 13, fill: C.muted });
+    ["3 tool calls, in order", "4,100 tokens, $0.02", "8 s, most in the log read"].forEach((s, i) => txt(run, 826, 260 + i * 24, s, { size: 13 }));
+    const tags = g(sUI);
+    rect(tags, 810, 336, 220, 134, { stroke: C.red });
+    txt(tags, 826, 358, "what went wrong", { size: 13, fill: C.muted });
+    ["wrong cause", "missing step", "wrong tone"].forEach((s, i) => {
+      rect(tags, 826, 373 + i * 30, 15, 15, { rx: 3, fill: "none", stroke: C.muted });
+      txt(tags, 850, 386 + i * 30, s);
+    });
+    const tick = txt(tags, 828, 386, "✓", { fill: C.red, weight: 700, size: 17 });
+    const btns = [["Pass", C.green], ["Fail", C.red], ["Defer", C.muted], ["Next", C.muted]].map(([s, c], i) =>
+      chip(sUI, 170 + i * 128, 482, 116, s, { stroke: c, h: 38, size: 15 }));
+    const keys = ["P", "F", "D", "N"].map((s, i) => {
+      const o = g(sUI), x = 170 + i * 128 + 86;
+      rect(o, x, 491, 20, 20, { rx: 4, fill: C.yellow, stroke: C.yellow });
+      txt(o, x + 10, 506, s, { anchor: "middle", size: 13, weight: 700, fill: C.panel });
+      return o;
+    });
+    const why = g(sUI);
+    rect(why, 684, 482, 346, 38, { stroke: C.line });
+    const whyHint = txt(why, 698, 506, "note: why did it fail?", { size: 13, fill: C.muted });
+    const whyText = txt(why, 698, 506, "blames the password; log says certificate", { size: 13 });
+    const filt = chip(sUI, 400, 84, 190, "filter: VPN tickets", { stroke: C.yellow, h: 26 });
+    const prog = g(sUI);
+    rect(prog, 610, 93, 150, 8, { rx: 4, fill: C.line, stroke: "none" });
+    el("rect", { x: 610, y: 93, width: 11, height: 8, rx: 4, fill: C.yellow }, prog);
+    hide(shell, req, tools, logOut, reply, mark, who, run, tags, tick, btns, keys, why, whyText, filt, prog);
+
+    /* ---------- scenes 5 to 7: a field of production traces ---------- */
+    const sField = g();
+    const field = g(sField);
+    txt(field, 70, 100, "production traces (a tiny slice)", { fill: C.muted, size: 13 });
+    const at = (i) => [80 + (i % 16) * 40, 130 + Math.floor(i / 16) * 38];
+    const dots = Array.from({ length: 144 }, (_, i) => {
+      const [x, y] = at(i);
+      return el("circle", { cx: x, cy: y, r: 9, fill: C.line }, field);
+    });
+    const flagged = [3, 19, 38, 57, 70, 89, 101, 118, 127, 140];
+    const hidden = [27, 66, 96, 133];
+    const split = [12, 44, 52, 83, 108, 115, 137];
+    const random = [7, 22, 35, 49, 62, 74, 87, 98, 101, 110, 121, 143];
+    const ring = (i, color, dash) => {
+      const [x, y] = at(i);
+      const c = el("circle", { cx: x, cy: y, r: 15, fill: "none", stroke: color, "stroke-width": 2.5 }, sField);
+      if (dash) c.setAttribute("stroke-dasharray", "4 4");
+      return c;
+    };
+    const rndRings = random.map((i) => ring(i, C.teal));
+    const flagRings = flagged.map((i) => ring(i, C.red));
+    const splitRings = split.map((i) => ring(i, C.yellow));
+    const missRings = hidden.map((i) => ring(i, C.red, true));
+    const legend = g(sField);
+    el("circle", { cx: 82, cy: 486, r: 11, fill: "none", stroke: C.red, "stroke-width": 2.5, "stroke-dasharray": "4 4" }, legend);
+    txt(legend, 102, 491, "a real failure that no signal flags", { size: 14 });
+
+    const pRand = g(sField);
+    txt(pRand, 770, 140, "random sampling", { size: 20, weight: 600, fill: C.teal });
+    const randFacts = [
+      txt(pRand, 770, 186, "12 picked, any trace equally likely"),
+      txt(pRand, 770, 220, "11 are fine: time spent confirming"),
+      txt(pRand, 770, 254, "1 failure found"),
+      txt(pRand, 770, 310, "the rare ones were skipped", { fill: C.red, weight: 600 }),
+    ];
+    const pFail = g(sField);
+    txt(pFail, 770, 140, "failure-driven", { size: 20, weight: 600, fill: C.red });
+    const signals = ["guardrail caught something", "user clicked thumbs-down"].map((s, i) => chip(pFail, 770, 166 + i * 42, 280, s, { stroke: C.red }));
+    const failFacts = [
+      txt(pFail, 770, 290, "every flagged trace joins the queue"),
+      txt(pFail, 770, 346, "dashed ones are never queued", { fill: C.red, weight: 600 }),
+      para(pFail, 770, 376, 370, "No guardrail or user signal looks for them.", { fill: C.muted }),
+    ];
+    const pSplit = g(sField);
+    txt(pSplit, 770, 140, "uncertainty sampling", { size: 20, weight: 600, fill: C.yellow });
+    const conflict = g(pSplit);
+    txt(conflict, 770, 180, "one trace, two checks:", { fill: C.muted, size: 13 });
+    chip(conflict, 770, 192, 170, "LLM judge: pass", { stroke: C.green });
+    chip(conflict, 950, 192, 170, "rule check: fail", { stroke: C.red });
+    txt(conflict, 770, 250, "they conflict, so a person reads it", { fill: C.yellow });
+    const clones = g(pSplit);
+    txt(clones, 770, 316, "three judges with similar prompts:", { fill: C.muted, size: 13 });
+    [0, 1, 2].forEach((i) => chip(clones, 770 + i * 118, 328, 106, "pass", { stroke: C.green }));
+    para(clones, 770, 386, 370, "All agree, all wrong together. Nothing sends this trace to you.", { fill: C.red });
+    hide(field, rndRings, flagRings, splitRings, missRings, legend, pRand, randFacts, pFail, signals, failFacts, pSplit, conflict, clones);
+
+    /* ---------- scene 8: the mix ---------- */
+    const sMix = g();
+    const mixTitle = txt(sMix, 100, 128, "a starting split for one review batch", { fill: C.muted });
+    const parts = [[100, 500, "50% flagged", C.red], [600, 300, "30% disagreement", C.yellow], [900, 200, "20% random", C.teal]].map(([x, w, s, c]) => {
+      const o = g(sMix);
+      rect(o, x + 2, 150, w - 4, 80, { stroke: c, sw: 2.5 });
+      txt(o, x + w / 2, 197, s, { anchor: "middle", size: 18, weight: 600, fill: c });
+      return o;
+    });
+    const shifts = [[100, "failures are rare (under 5%)", "more random and disagreement", "flagged ones run out fast", C.teal],
+                    [620, "failures are common (over 20%)", "more flagged", "random mostly shows what works", C.red]].map(([x, a, b, c, col]) => {
+      const o = g(sMix);
+      rect(o, x, 280, 480, 130);
+      txt(o, x + 240, 312, a, { anchor: "middle", fill: C.muted });
+      txt(o, x + 240, 350, b, { anchor: "middle", size: 19, weight: 600, fill: col });
+      txt(o, x + 240, 386, c, { anchor: "middle", fill: C.muted, size: 13 });
+      return o;
+    });
+    const keep = txt(sMix, 600, 470, "without the random part, the picture looks worse than it is", { anchor: "middle", size: 17 });
+    hide(mixTitle, parts, shifts, keep);
+
+    /* ---------- scene 9: the workflow ---------- */
+    const sFlow = g();
+    const job = box(sFlow, 50, 240, 220, 70, "scheduled job", "daily or weekly, picks a batch");
+    const ping = box(sFlow, 340, 240, 190, 70, "ping", "Slack or email");
+    const rev = box(sFlow, 600, 240, 220, 70, "reviewer", "reads and labels", { stroke: C.yellow });
+    const ci = box(sFlow, 920, 140, 230, 70, "CI test set", "failed traces, rerun on changes", { stroke: C.green });
+    const judge = box(sFlow, 920, 340, 230, 70, "LLM judge", "revise it when humans differ", { stroke: C.blue });
+    const agent = box(sFlow, 600, 440, 220, 60, "your agent", "gets fixed", { stroke: C.blue });
+    const a1 = arrow(sFlow, 276, 275, 334, 275), a2 = arrow(sFlow, 536, 275, 594, 275);
+    const toCi = arrow(sFlow, 826, 260, 914, 182), toJudge = arrow(sFlow, 826, 290, 914, 368);
+    const toAgent = arrow(sFlow, 710, 316, 710, 434);
+    const fix = txt(sFlow, 724, 382, "bug report, prefilled", { size: 13, fill: C.muted });
+    const urgent = g(sFlow);
+    chip(urgent, 250, 120, 300, "safety violation or broken tool call", { stroke: C.red });
+    arrow(urgent, 552, 135, 660, 234, C.red);
+    txt(urgent, 630, 150, "alert on-call now", { fill: C.red, weight: 600 });
+    const click = txt(sFlow, 1035, 124, "one click from the review screen", { anchor: "middle", size: 13, fill: C.green });
+    const token = el("circle", { cx: 160, cy: 225, r: 8, fill: C.yellow }, sFlow);
+    hide(job, ping, rev, ci, judge, agent, a1, a2, toCi, toJudge, toAgent, fix, urgent, click, token);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["readable trace", false], ["quick verdict", false], ["chosen on purpose", true], ["labels fed back", false]].map(([s, hot], i) => {
+      const o = g(sRecap), x = 70 + i * 275;
+      rect(o, x, 96, 235, 62, { stroke: hot ? C.yellow : C.line, sw: hot ? 2.5 : 1.5 });
+      txt(o, x + 117, 133, s, { anchor: "middle", size: 17, weight: hot ? 600 : 400, fill: hot ? C.yellow : C.ink });
+      if (i) arrow(o, x - 36, 127, x - 4, 127);
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to(sheet, { autoAlpha: 1 }, "<")
+      .to([eye, passes[0]], { autoAlpha: 1 }, "+=0.6")
+      .to(eye, { attr: { x: 150, width: 240 }, duration: 0.6 }, "+=0.7")
+      .to(passes[1], { autoAlpha: 1 })
+      .to(eye, { attr: { x: 700, width: 280 }, duration: 0.6 }, "+=0.7")
+      .to(passes[2], { autoAlpha: 1 })
+      .to(sum, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sSheet, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(current, { autoAlpha: 1 })
+      .to(days, { autoAlpha: 1, duration: 0.2, stagger: 0.12 })
+      .to(snags, { autoAlpha: 1, duration: 0.35, stagger: 0.45 }, "<0.2")
+      .to(list, { autoAlpha: 1 }, "+=0.3")
+      .to(snags, { x: 830, y: (i) => 172 + i * 86, duration: 0.8, stagger: 0.25, ease: "power2.inOut" })
+      .to(draft, { autoAlpha: 1 });
+
+    step();
+    tl.to(sWeek, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([shell, req], { autoAlpha: 1 })
+      .to(tools, { autoAlpha: 1, duration: 0.25, stagger: 0.15 })
+      .to(logOut, { autoAlpha: 1 }, "+=0.2")
+      .to(reply, { autoAlpha: 1 }, "+=0.2")
+      .to(who, { autoAlpha: 1 }, "+=0.2")
+      .to(run, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to([...btns, why], { autoAlpha: 1, duration: 0.3, stagger: 0.08 }, "<0.3")
+      .to(btns[1]._rect, { fill: C.redBg, duration: 0.3 }, "+=0.5")
+      .to(tags, { autoAlpha: 1 })
+      .to(tick, { autoAlpha: 1 }, "+=0.3")
+      .to(mark, { autoAlpha: 1 }, "+=0.4")
+      .to(whyHint, { autoAlpha: 0, duration: 0.2 }, "+=0.4")
+      .to(whyText, { autoAlpha: 1 });
+
+    step();
+    tl.to([tags, tick, mark, whyText], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(btns[1]._rect, { fill: C.panel, duration: 0.3 }, "<")
+      .to(whyHint, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(keys, { autoAlpha: 1, duration: 0.3, stagger: 0.12 })
+      .to(replyRect, { attr: { stroke: C.yellow, "stroke-width": 3 }, duration: 0.3 }, "+=0.3")
+      .to(btns[1]._rect, { fill: C.redBg, duration: 0.2 }, "+=0.4")
+      .to(tags, { autoAlpha: 1, duration: 0.3 })
+      .to([filt, prog], { autoAlpha: 1 }, "+=0.5");
+
+    step();
+    tl.to(sUI, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(field, { autoAlpha: 1 })
+      .to(pRand, { autoAlpha: 1 })
+      .to(rndRings, { autoAlpha: 1, duration: 0.2, stagger: 0.08 })
+      .to(randFacts[0], { autoAlpha: 1 }, "<")
+      .to(random.map((i) => dots[i]), { attr: { fill: (i) => random[i] === 101 ? C.red : C.green }, duration: 0.4 })
+      .to([randFacts[1], randFacts[2]], { autoAlpha: 1, stagger: 0.3 })
+      .to([...missRings, legend, randFacts[3]], { autoAlpha: 1, duration: 0.35, stagger: 0.12 }, "+=0.4");
+
+    step();
+    tl.to([...rndRings, pRand], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(random.map((i) => dots[i]), { attr: { fill: C.line }, duration: 0.3 }, "<")
+      .to(pFail, { autoAlpha: 1 })
+      .to(signals, { autoAlpha: 1, stagger: 0.25 })
+      .to(flagged.map((i) => dots[i]), { attr: { fill: C.red }, duration: 0.3, stagger: 0.08 })
+      .to(flagRings, { autoAlpha: 1, duration: 0.25, stagger: 0.08 })
+      .to(failFacts[0], { autoAlpha: 1 })
+      .to([failFacts[1], failFacts[2]], { autoAlpha: 1 }, "+=0.5");
+
+    step();
+    tl.to([...flagRings, pFail], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(flagged.map((i) => dots[i]), { attr: { fill: C.line }, duration: 0.3 }, "<")
+      .to(pSplit, { autoAlpha: 1 })
+      .to(conflict, { autoAlpha: 1 })
+      .to(split.map((i) => dots[i]), { attr: { fill: C.yellow }, duration: 0.3, stagger: 0.1 })
+      .to(splitRings, { autoAlpha: 1, duration: 0.25, stagger: 0.1 }, "<0.2")
+      .to(clones, { autoAlpha: 1 }, "+=0.8");
+
+    step();
+    tl.to(sField, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(mixTitle, { autoAlpha: 1 })
+      .to(parts, { autoAlpha: 1, stagger: 0.4 })
+      .to(shifts[0], { autoAlpha: 1 }, "+=0.5")
+      .to(shifts[1], { autoAlpha: 1 }, "+=0.6")
+      .to(keep, { autoAlpha: 1 }, "+=0.5");
+
+    step();
+    tl.to(sMix, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([job, token], { autoAlpha: 1 })
+      .to([a1, ping], { autoAlpha: 1, duration: 0.3 })
+      .to(token, { attr: { cx: 435 }, duration: 0.5 }, "<")
+      .to([a2, rev], { autoAlpha: 1, duration: 0.3 })
+      .to(token, { attr: { cx: 710 }, duration: 0.5 }, "<")
+      .to(urgent, { autoAlpha: 1 }, "+=0.3")
+      .to(token, { autoAlpha: 0, duration: 0.2 }, "+=0.3")
+      .to([toCi, ci, toJudge, judge], { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to([toAgent, fix, agent], { autoAlpha: 1, duration: 0.3, stagger: 0.12 })
+      .to(click, { autoAlpha: 1 });
+
+    step();
+    tl.to(sFlow, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 });
+  },
+});
+</script>
+</body>
+</html>

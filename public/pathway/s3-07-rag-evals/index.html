@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAG evals: the essentials</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s3-07-rag-evals",
+  minutes: 6,
+  credit: "After Shankar & Husain, Evals for AI Engineers, ch. 7. The IT helpdesk and VPN token example is invented.",
+  steps: [
+    { title: "A wrong answer with two suspects",
+      text: "An employee asks the helpdesk assistant how long a temporary VPN token lasts. It says 30 days; the policy says 8 hours. Either the passage with that rule never came back, or it did and the model did not use it. One right-or-wrong score cannot tell you which." },
+    { title: "Grade the two halves separately",
+      text: "Retrieval often runs in two stages: a cheap, wide search to get the right passage in, then a slower reranker to put the best on top. Grade retrieval on its own first. If the passage never arrives, no tuning on the answer side will fix the answer." },
+    { title: "Split the blame, trace by trace",
+      text: "Ask two things of each trace: did the right passage come back, and was the answer right? The counts show where to spend effort. A right answer with the passage missing was a coincidence, so do not count it as your system working." },
+    { title: "Build test questions from your own chunks",
+      text: "Testing retrieval needs questions with known right passages. Writing them by hand is most reliable but slow. To scale, have an LLM pull one fact from each chunk and write the question it answers. With these <em>synthetic</em> pairs, you already know the target." },
+    { title: "Easy questions flatter the retriever",
+      text: "A question written from one chunk reuses its wording, so keyword matching finds it. Real users are messier. Take a target chunk, find a similar one without the answer, and ask the LLM for a question that borrows its words but only the target answers." },
+    { title: "Filter, then check against real queries",
+      text: "Some generated questions are unrealistic. Rate a sample yourself, let another LLM score the rest from your examples, and drop the weak ones. If scores look great but users still get bad answers, add 20 to 30 real queries from your logs." },
+    { title: "Two counts on the top k results",
+      text: "<em>k</em> is how many results you keep. <em>Recall at k</em>: of the passages the question needs, how many made the top k. <em>Precision at k</em>: of those k results, how many are relevant. Here one needed passage sits further down, at rank 8." },
+    { title: "Widen k: recall rises, so does noise",
+      text: "At k = 10 the missing passage gets in, along with more irrelevant ones that cost tokens. In the first stage favour recall: noise hurts less than a missing passage. Fit k to the job: one fact may need 1 or 2 results, a summary 5 to 10." },
+    { title: "Then grade the answer itself",
+      text: "<em>Faithful</em>: the answer matches what was retrieved, with nothing added, dropped or twisted. <em>Relevant</em>: it answers what was asked. An LLM judge reads passage and answer to check faithfulness. For relevance, a code check for the topic is sometimes enough." },
+    { title: "Swap the context to catch memory answers",
+      text: "Replace the retrieved passages with unrelated ones and ask again. If the answer barely changes, the model is answering from memory, even when it happens to be right. The fix is usually in the prompt. Use this to debug, not as a metric at scale." },
+    { title: "What to remember",
+      text: "Build questions with known target chunks, score retrieval with recall and precision, score answers for faithfulness and relevance, and assign every failure to one half. One end-to-end score hides the culprit. Now try the four questions." },
+  ],
+  quiz: [
+    { q: "The right passage was retrieved, but the answer is wrong. Where do you work?",
+      options: ["The retriever's index", "The answer side: prompt and model", "The set of test questions"], answer: 1,
+      why: "The passage arrived, so the model or its prompt failed to use it." },
+    { q: "4 passages are needed. The top 5 holds 3 of them and 2 others. Recall@5?",
+      options: ["3 of 5", "2 of 5", "3 of 4"], answer: 2,
+      why: "Recall counts the needed passages found. 3 of 5 is the precision." },
+    { q: "Why do questions written straight from one chunk flatter a retriever?",
+      options: ["They reuse the chunk's own wording", "They are too long to embed", "They have no correct chunk"], answer: 0,
+      why: "Matching keywords is enough to find the chunk they were copied from." },
+    { q: "You swap in unrelated documents and the answer stays the same. Meaning?",
+      options: ["The retriever is very robust", "The model is ignoring the context", "The answer is faithful"], answer: 1,
+      why: "It answers from memory, and will make things up when memory fails." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, hide, tl, step }) {
+    /* One line of text in coloured runs: [["plain "], ["marked", C.yellow]]. */
+    function runs(parent, x, y, parts, o = {}) {
+      const t = txt(parent, x, y, "", o);
+      parts.forEach(([s, fill]) => el("tspan", fill ? { fill, "font-weight": 700 } : {}, t, s));
+      return t;
+    }
+
+    /* ---------- scene 0: the wrong answer ---------- */
+    const sBad = g();
+    const ask = g(sBad);
+    rect(ask, 60, 120, 370, 74);
+    txt(ask, 245, 151, "“How long does a temporary", { anchor: "middle" });
+    txt(ask, 245, 173, "VPN token last?”", { anchor: "middle" });
+    const rag = box(sBad, 500, 120, 200, 74, "helpdesk assistant", "retrieves, then answers", { stroke: C.blue });
+    const b1 = arrow(sBad, 436, 157, 494, 157), b2 = arrow(sBad, 706, 157, 764, 157);
+    const said = g(sBad);
+    rect(said, 770, 120, 370, 74, { stroke: C.red });
+    txt(said, 955, 163, "“It lasts 30 days.”", { anchor: "middle", size: 17 });
+    const truth = txt(sBad, 955, 222, "the policy says 8 hours", { anchor: "middle", fill: C.red, weight: 600 });
+    const suspects = [["suspect 1: retrieval", "the rule never came back", 230], ["suspect 2: generation", "it came back and was not used", 670]].map(([a, b, x]) => {
+      const gg = g(sBad);
+      arrow(gg, 600, 200, x + 150, 294, C.yellow);
+      box(gg, x, 300, 300, 80, a, b, { stroke: C.yellow, size: 16, subSize: 13 });
+      return gg;
+    });
+    const score = g(sBad);
+    chip(score, 440, 430, 320, "one end-to-end score: “wrong”", { stroke: C.red });
+    txt(score, 600, 492, "fits both suspects, so it does not say what to fix", { anchor: "middle", fill: C.muted });
+    hide(ask, rag, b1, b2, said, truth, suspects, score);
+
+    /* ---------- scene 1: two halves of the pipeline ---------- */
+    const sPipe = g();
+    const stages = [["question", "from the employee"], ["first pass", "search every chunk"], ["rerank", "read and reorder"], ["model", "writes the answer"]]
+      .map(([a, b], i) => box(sPipe, 60 + i * 290, 190, 210, 70, a, b, { stroke: i === 3 ? C.blue : C.line, size: 16, subSize: 13 }));
+    const links = [0, 1, 2].map((i) => arrow(sPipe, 276 + i * 290, 225, 344 + i * 290, 225));
+    const wide = Array.from({ length: 18 }, (_, i) =>
+      rect(sPipe, 355 + (i % 6) * 33, 282 + Math.floor(i / 6) * 22, 27, 14, { rx: 3, stroke: i === 9 ? C.green : C.line, fill: i === 9 ? C.greenBg : C.panel }));
+    const wideLabel = txt(sPipe, 455, 370, "wide net: get it in", { anchor: "middle", fill: C.muted, size: 13 });
+    const narrow = [0, 1, 2, 3].map((i) =>
+      rect(sPipe, 700, 282 + i * 20, 100, 14, { rx: 3, stroke: i === 0 ? C.green : C.line, fill: i === 0 ? C.greenBg : C.panel }));
+    const narrowLabel = txt(sPipe, 750, 382, "best on top", { anchor: "middle", fill: C.muted, size: 13 });
+    function bracket(x1, x2, label, color) {
+      const gg = g(sPipe);
+      el("path", { d: `M ${x1} 168 v -14 H ${x2} v 14`, fill: "none", stroke: color, "stroke-width": 2 }, gg);
+      txt(gg, (x1 + x2) / 2, 138, label, { anchor: "middle", fill: color, weight: 600, size: 17 });
+      return gg;
+    }
+    const halfR = bracket(350, 850, "retrieval: grade this first", C.yellow);
+    const halfG = bracket(930, 1140, "generation: grade after", C.blue);
+    const never = txt(sPipe, 600, 460, "a passage that never arrives cannot be fixed by a better prompt", { anchor: "middle", fill: C.red, size: 16 });
+    hide(stages, links, wide, wideLabel, narrow, narrowLabel, halfR, halfG, never);
+
+    /* ---------- scene 2: four cases ---------- */
+    const sFour = g();
+    const colHeads = [["right passage came back", 590], ["right passage missed", 950]].map(([s, x]) => txt(sFour, x, 130, s, { anchor: "middle", weight: 600 }));
+    const rowHeads = [["answer right", 240], ["answer wrong", 430]].map(([s, y]) => txt(sFour, 400, y, s, { anchor: "end", weight: 600 }));
+    const cells = [[420, 150, "working", C.green], [780, 150, "a coincidence", C.orange],
+                   [420, 340, "generation failure", C.red], [780, 340, "retrieval failure", C.red]].map(([x, y, s, c]) => {
+      const n = g(sFour);
+      n._rect = rect(n, x, y, 340, 170, { stroke: c });
+      txt(n, x + 18, y + 28, s, { fill: c, weight: 600 });
+      return n;
+    });
+    const pileLabel = txt(sFour, 140, 150, "20 traces", { anchor: "middle", fill: C.muted });
+    /* 11 working, 1 coincidence, 2 generation, 6 retrieval */
+    const spots = [[420, 150, 11], [780, 150, 1], [420, 340, 2], [780, 340, 6]]
+      .flatMap(([x, y, n]) => Array.from({ length: n }, (_, i) => [x + 36 + (i % 6) * 34, y + 66 + Math.floor(i / 6) * 34]));
+    const dotsAt = spots.map((_, i) => el("circle", { cx: 89 + (i % 4) * 34, cy: 180 + Math.floor(i / 4) * 34, r: 10, fill: C.muted }, sFour));
+    const counts = [[742, 300, "11"], [1102, 300, "1"], [742, 490, "2"], [1102, 490, "6"]]
+      .map(([x, y, s]) => txt(sFour, x, y, s, { anchor: "end", size: 30, weight: 600 }));
+    hide(colHeads, rowHeads, cells, pileLabel, dotsAt, counts);
+
+    /* ---------- scene 3: synthetic pairs ---------- */
+    const sPairs = g();
+    const docLabel = txt(sPairs, 50, 122, "VPN policy, split into chunks", { fill: C.muted });
+    const facts = [["chunk 1", "Temporary tokens last 8 hours."], ["chunk 2", "A sponsor approves each new one."], ["chunk 3", "The laptop passes a check first."]];
+    const chunks = facts.map(([a, b], i) => box(sPairs, 50, 145 + i * 100, 320, 70, a, b, { subSize: 13 }));
+    const maker = box(sPairs, 475, 235, 170, 90, "LLM", "one fact, one question", { stroke: C.blue, size: 18 });
+    const inArrows = [0, 1, 2].map((i) => arrow(sPairs, 376, 180 + i * 100, 469, 262 + i * 18));
+    const outArrows = [0, 1, 2].map((i) => arrow(sPairs, 651, 262 + i * 18, 724, 180 + i * 100));
+    const pairs = ["How long does a temporary token last?", "Who approves a new temporary token?", "What must a laptop pass first?"].map((q, i) => {
+      const gg = g(sPairs), y = 145 + i * 100;
+      rect(gg, 730, y, 420, 70, { stroke: C.green });
+      txt(gg, 750, y + 30, q, { weight: 600 });
+      txt(gg, 750, y + 54, `right answer is in chunk ${i + 1}`, { size: 13, fill: C.green });
+      return gg;
+    });
+    const byHand = txt(sPairs, 600, 478, "the target is known because the question was made from it", { anchor: "middle", fill: C.yellow, size: 16 });
+    hide(docLabel, chunks, maker, inArrows, outArrows, pairs, byHand);
+
+    /* ---------- scene 4: harder questions ---------- */
+    const sHard = g();
+    function passage(x, label, color, l1, l2) {
+      const gg = g(sHard);
+      rect(gg, x, 100, 500, 112, { stroke: color });
+      txt(gg, x + 20, 128, label, { fill: color, weight: 600, size: 14 });
+      runs(gg, x + 20, 160, l1, { size: 16 });
+      runs(gg, x + 20, 188, l2, { size: 16 });
+      return gg;
+    }
+    const chunkA = passage(60, "chunk A: the target", C.green,
+      [["Contractors get temporary VPN tokens."]], [["Each one lasts 8 hours."]]);
+    const chunkB = passage(640, "chunk B: similar, no answer", C.muted,
+      [["If a staff token has "], ["expired", C.yellow], [", the"]], [["helpdesk", C.yellow], [" will "], ["reissue", C.yellow], [" it."]]);
+    const easy = g(sHard);
+    rect(easy, 250, 355, 700, 80);
+    txt(easy, 270, 381, "easy question", { size: 13, fill: C.muted });
+    txt(easy, 270, 412, "“How long do temporary VPN tokens last for contractors?”", { size: 16 });
+    const easyArrow = arrow(sHard, 370, 349, 310, 218, C.green);
+    const hard = g(sHard);
+    rect(hard, 200, 355, 800, 108, { stroke: C.yellow });
+    txt(hard, 220, 381, "harder question", { size: 13, fill: C.yellow });
+    runs(hard, 220, 414, [["“My token "], ["expired", C.yellow], [" and the "], ["helpdesk", C.yellow], [" must "], ["reissue", C.yellow], [" it."]], { size: 16 });
+    txt(hard, 220, 442, "I am a contractor. How long had it been good for?”", { size: 16 });
+    const pull = g(sHard), only = g(sHard);
+    arrow(pull, 830, 349, 890, 218, C.yellow);
+    txt(pull, 880, 292, "shared words pull here", { fill: C.yellow, size: 14 });
+    arrow(only, 370, 349, 310, 218, C.green);
+    txt(only, 320, 292, "only A answers", { anchor: "end", fill: C.green, size: 14 });
+    const lesson = txt(sHard, 600, 510, "the retriever now has to tell A from B", { anchor: "middle", fill: C.muted });
+    hide(chunkA, chunkB, easy, easyArrow, hard, pull, only, lesson);
+
+    /* ---------- scene 5: filter, then add real queries ---------- */
+    const sFilter = g();
+    const genLabel = txt(sFilter, 60, 122, "generated questions", { fill: C.muted });
+    const rateLabel = txt(sFilter, 540, 122, "realism, 1 to 5", { anchor: "middle", fill: C.muted });
+    const qs = [["How do I get a new VPN token?", 5], ["Who signs off a contractor token?", 4],
+                ["What is the third word of the VPN policy?", 1], ["Add up the hours of every token type.", 2]].map(([s, r], i) => {
+      const gg = g(sFilter), y = 140 + i * 74;
+      const bx = rect(gg, 60, y, 420, 52);
+      txt(gg, 80, y + 31, s);
+      const mark = g(sFilter);
+      el("circle", { cx: 540, cy: y + 26, r: 20, fill: C.panel, stroke: r > 3 ? C.green : C.red, "stroke-width": 2 }, mark);
+      txt(mark, 540, y + 32, String(r), { anchor: "middle", size: 17, weight: 600, fill: r > 3 ? C.green : C.red });
+      const strike = line(sFilter, 76, y + 26, 464, y + 26, { stroke: C.red, sw: 2.5 });
+      gsap.set(strike, { scaleX: 0, transformOrigin: "0% 50%" });
+      return { gg, bx, mark, strike, keep: r > 3 };
+    });
+    const how = txt(sFilter, 60, 462, "you rate a sample, an LLM rates the rest", { fill: C.muted, size: 13 });
+    const set = box(sFilter, 660, 195, 190, 130, "test set", "kept questions", { stroke: C.yellow, size: 18, subSize: 13 });
+    const keepArrow = g(sFilter);
+    el("path", { d: "M 572 150 h 14 V 256 h -14", fill: "none", stroke: C.green, "stroke-width": 2 }, keepArrow);
+    arrow(keepArrow, 586, 226, 654, 242, C.green);
+    const realLabel = txt(sFilter, 1025, 122, "real queries from logs", { anchor: "middle", fill: C.blue, weight: 600 });
+    const logs = ["vpn dead again??", "token gone mid shift", "cant get in from home"].map((s, i) => chip(sFilter, 920, 160 + i * 74, 210, s, { stroke: C.blue, h: 40 }));
+    const logArrow = arrow(sFilter, 914, 254, 856, 254, C.blue);
+    const realNote = para(sFilter, 660, 370, 470, "Generated questions tend to miss messy wording and questions that need several passages or a judgment call.", { fill: C.muted });
+    hide(genLabel, rateLabel, qs.map((q) => [q.gg, q.mark]), how, set, keepArrow, realLabel, logs, logArrow, realNote);
+
+    /* ---------- scenes 6 and 7: recall and precision at k. One group, two steps. ---------- */
+    const sK = g();
+    const kAsk = txt(sK, 600, 92, "“My contractor VPN token stopped working. What now?”", { anchor: "middle", size: 17, weight: 600 });
+    const needLabel = txt(sK, 250, 155, "needed to answer:", { anchor: "end", fill: C.muted });
+    const needs = ["token lifetime", "sponsor approval", "device check", "request form"].map((s, i) => chip(sK, 270 + i * 205, 135, 185, s));
+    const ranked = [["token", "lifetime", 1], ["office", "Wi-Fi", 0], ["sponsor", "approval", 1], ["device", "check", 1], ["printer", "setup", 0],
+                    ["staff", "renewal", 0], ["travel", "policy", 0], ["request", "form", 1], ["password", "rules", 0], ["VPN on", "macOS", 0]];
+    const cards = ranked.map(([a, b, rel], i) => {
+      const n = g(sK), x = 75 + i * 106;
+      n._rect = rect(n, x, 270, 96, 72);
+      n._words = [a, b].map((s, k) => txt(n, x + 48, 301 + k * 19, s, { anchor: "middle", size: 14, fill: C.muted }));
+      txt(n, x + 48, 376, String(i + 1), { anchor: "middle", size: 13, fill: C.muted });
+      n._rel = rel;
+      return n;
+    });
+    const win = rect(sK, 68, 258, 534, 96, { fill: "none", stroke: C.yellow, sw: 2.5 });
+    const k5 = txt(sK, 68, 244, "top 5", { fill: C.yellow, weight: 600 });
+    const k10 = txt(sK, 68, 244, "top 10", { fill: C.yellow, weight: 600 });
+    const rankNote = txt(sK, 1132, 244, "ranked results, best first", { anchor: "end", fill: C.muted, size: 13 });
+    function readout(x, name, value, sub) {
+      const gg = g(sK);
+      txt(gg, x, 415, name, { anchor: "middle", weight: 600 });
+      const v = txt(gg, x, 458, value, { anchor: "middle", size: 36, weight: 700, fill: C.yellow });
+      txt(gg, x, 486, sub, { anchor: "middle", size: 13, fill: C.muted });
+      return { g: gg, v };
+    }
+    const rec5 = readout(360, "recall at 5", "3 of 4", "needed passages that made it in");
+    const pre5 = readout(840, "precision at 5", "3 of 5", "results that are relevant");
+    const rec10 = readout(360, "recall at 10", "4 of 4", "needed passages that made it in");
+    const pre10 = readout(840, "precision at 10", "4 of 10", "results that are relevant");
+    const also = txt(sK, 600, 525, "Ranking-aware metrics also exist, and chunking is judged with these same retrieval measures.", { anchor: "middle", size: 13, fill: C.muted });
+    hide(kAsk, needLabel, needs, cards, win, k5, k10, rankNote, rec5.g, pre5.g, rec10.g, pre10.g, also);
+
+    /* ---------- scene 8: faithful and relevant ---------- */
+    const sAns = g();
+    const got = g(sAns);
+    rect(got, 60, 80, 1080, 78, { stroke: C.yellow });
+    txt(got, 80, 108, "retrieved", { size: 13, fill: C.yellow, weight: 600 });
+    txt(got, 80, 138, "Temporary tokens last 8 hours. A sponsor must approve a new one. Staff tokens renew every 90 days.", { size: 16 });
+    const q = txt(sAns, 60, 192, "asked: “How do I get a new temporary token, and how long does it last?”", { fill: C.muted });
+    const answers = [["Ask your sponsor to approve it. It lasts 8 hours.", "faithful and relevant", C.green, C.greenBg],
+                     ["Your sponsor approves it, you pay a fee, it lasts 8 hours.", "added: a made-up fee", C.red, C.redBg],
+                     ["It lasts 8 hours.", "dropped: the sponsor step", C.red, C.redBg],
+                     ["Your sponsor can stretch it beyond 8 hours.", "twisted: not what it says", C.red, C.redBg],
+                     ["Staff tokens renew every 90 days.", "faithful, but not relevant", C.orange, C.yellowBg]].map(([a, verdict, c, bg], i) => {
+      const y = 210 + i * 62, row = g(sAns), tag = g(sAns);
+      rect(row, 60, y, 720, 50);
+      txt(row, 80, y + 30, "“" + a + "”");
+      chip(tag, 810, y + 8, 330, verdict, { stroke: c, fill: bg, h: 34, size: 14 });
+      return { row, tag };
+    });
+    hide(got, q, answers.map((a) => [a.row, a.tag]));
+
+    /* ---------- scene 9: context swap ---------- */
+    const sSwap = g();
+    const swapAsk = txt(sSwap, 600, 88, "asked each time: “How do I lock my Windows laptop?”", { anchor: "middle", size: 16, weight: 600 });
+    function run(y, head, color, p1, p2, out, verdict) {
+      const label = txt(sSwap, 60, y - 12, head, { weight: 600, size: 14 });
+      const ctx = g(sSwap);
+      rect(ctx, 60, y, 370, 68, { stroke: color });
+      txt(ctx, 245, y + 29, p1, { anchor: "middle" });
+      txt(ctx, 245, y + 51, p2, { anchor: "middle" });
+      const rest = g(sSwap);
+      arrow(rest, 436, y + 34, 514, y + 34);
+      box(rest, 520, y, 150, 68, "model", null, { stroke: C.blue, size: 16 });
+      arrow(rest, 676, y + 34, 754, y + 34);
+      const res = g(sSwap);
+      rect(res, 760, y, 380, 68, { stroke: verdict[1] });
+      txt(res, 950, y + 30, out, { anchor: "middle", size: 16 });
+      txt(res, 950, y + 53, verdict[0], { anchor: "middle", size: 13, fill: verdict[1] });
+      return { label, ctx, rest, res };
+    }
+    const runA = run(125, "normal run", C.line, "Laptop policy: lock the screen", "with Windows + L.", "“Press Windows + L.”", ["looks fine", C.muted]);
+    const runB = run(265, "swapped: unrelated passages", C.yellow, "Canteen rules: lunch is served", "from noon to two.", "“Press Windows + L.”", ["same answer: the context was ignored", C.red]);
+    const runC = run(405, "swapped, with a stricter prompt", C.yellow, "Canteen rules: lunch is served", "from noon to two.", "“The documents do not say.”", ["now it depends on the passages", C.green]);
+    const rule = txt(sSwap, 600, 515, "added to the prompt: “Use only the provided documents. If they lack the answer, say so.”", { anchor: "middle", fill: C.green, size: 14 });
+    const all = [runA, runB, runC];
+    hide(swapAsk, all.map((r) => [r.label, r.ctx, r.rest, r.res]), rule);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["build test pairs", "harder, filtered, plus real"], ["grade retrieval", "recall and precision at k"],
+                   ["grade the answer", "faithful and relevant"], ["assign the blame", "which half failed?"]].map(([a, b], i) => {
+      const o = g(sRecap), x = 45 + i * 290;
+      box(o, x, 95, 240, 76, a, b, { stroke: i === 3 ? C.yellow : C.line, size: 17, subSize: 13 });
+      if (i) arrow(o, x - 45, 133, x - 6, 133);
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to(ask, { autoAlpha: 1 }, "<")
+      .to([b1, rag], { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to([b2, said], { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(truth, { autoAlpha: 1 }, "+=0.4")
+      .to(suspects, { autoAlpha: 1, stagger: 0.5 }, "+=0.4")
+      .to(score, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sBad, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(stages[0], { autoAlpha: 1, duration: 0.3 })
+      .to([links[0], stages[1]], { autoAlpha: 1, duration: 0.3 })
+      .to(wide, { autoAlpha: 1, duration: 0.2, stagger: 0.03 })
+      .to(wideLabel, { autoAlpha: 1, duration: 0.3 })
+      .to([links[1], stages[2]], { autoAlpha: 1, duration: 0.3 })
+      .to([...narrow, narrowLabel], { autoAlpha: 1, duration: 0.3, stagger: 0.08 })
+      .to([links[2], stages[3]], { autoAlpha: 1, duration: 0.3 })
+      .to(halfR, { autoAlpha: 1 })
+      .to(halfG, { autoAlpha: 1 }, "+=0.3")
+      .to(never, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sPipe, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([...colHeads, ...rowHeads, ...cells], { autoAlpha: 1, duration: 0.3, stagger: 0.06 })
+      .to([pileLabel, ...dotsAt], { autoAlpha: 1, duration: 0.2, stagger: 0.02 })
+      .to(dotsAt, { attr: { cx: (i) => spots[i][0], cy: (i) => spots[i][1] }, duration: 0.8, stagger: 0.06, ease: "power2.inOut" }, "+=0.3")
+      .to(pileLabel, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(counts, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(cells[3]._rect, { stroke: C.yellow, fill: C.yellowBg, duration: 0.4 }, "+=0.3");
+
+    step();
+    tl.to(sFour, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(docLabel, { autoAlpha: 1, duration: 0.3 })
+      .to(chunks, { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(maker, { autoAlpha: 1 });
+    [0, 1, 2].forEach((i) => {
+      tl.to(inArrows[i], { autoAlpha: 1, duration: 0.25 })
+        .to(outArrows[i], { autoAlpha: 1, duration: 0.25 })
+        .to(pairs[i], { autoAlpha: 1, duration: 0.35 });
+    });
+    tl.to(byHand, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sPairs, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(chunkA, { autoAlpha: 1 })
+      .to(easy, { autoAlpha: 1 })
+      .to(easyArrow, { autoAlpha: 1 })
+      .to(chunkB, { autoAlpha: 1 }, "+=0.7")
+      .to([easy, easyArrow], { autoAlpha: 0, duration: 0.3 }, "+=0.3")
+      .to(hard, { autoAlpha: 1 })
+      .to(pull, { autoAlpha: 1 }, "+=0.5")
+      .to(only, { autoAlpha: 1 }, "+=0.5")
+      .to(lesson, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sHard, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([genLabel, ...qs.map((x) => x.gg)], { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to([rateLabel, how, ...qs.map((x) => x.mark)], { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to(qs.filter((x) => !x.keep).map((x) => x.strike), { scaleX: 1, duration: 0.35, stagger: 0.2 }, "+=0.2")
+      .to(qs.filter((x) => !x.keep).map((x) => x.gg), { opacity: 0.55, duration: 0.3 })
+      .to(qs.filter((x) => x.keep).map((x) => x.bx), { stroke: C.green, duration: 0.3 })
+      .to([keepArrow, set], { autoAlpha: 1, stagger: 0.15 })
+      .to([realLabel, ...logs], { autoAlpha: 1, duration: 0.3, stagger: 0.15 }, "+=0.4")
+      .to([logArrow, realNote], { autoAlpha: 1, stagger: 0.15 });
+
+    step();
+    tl.to(sFilter, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([kAsk, needLabel, ...needs], { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to([rankNote, ...cards], { autoAlpha: 1, duration: 0.3, stagger: 0.07 })
+      .to([win, k5], { autoAlpha: 1 }, "+=0.3");
+    [0, 2, 3].forEach((c, i) => {
+      const need = needs[[0, 1, 2][i]];
+      tl.to(cards[c]._rect, { stroke: C.green, fill: C.greenBg, duration: 0.25 })
+        .to(cards[c]._words, { fill: C.ink, duration: 0.25 }, "<")
+        .to(need._rect, { stroke: C.green, fill: C.greenBg, duration: 0.25 }, "<");
+    });
+    tl.to(needs[3]._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 })
+      .to(rec5.g, { autoAlpha: 1 }, "+=0.2")
+      .to(pre5.g, { autoAlpha: 1 }, "+=0.5");
+
+    step();
+    tl.to([rec5.g, pre5.g, k5], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(win, { attr: { width: 1064 }, duration: 1.2, ease: "power2.inOut" })
+      .to(k10, { autoAlpha: 1, duration: 0.3 })
+      .to(cards[7]._rect, { stroke: C.green, fill: C.greenBg, duration: 0.3 })
+      .to(cards[7]._words, { fill: C.ink, duration: 0.3 }, "<")
+      .to(needs[3]._rect, { stroke: C.green, fill: C.greenBg, duration: 0.3 }, "<")
+      .to(rec10.g, { autoAlpha: 1 }, "+=0.2")
+      .to(pre10.g, { autoAlpha: 1 }, "+=0.5")
+      .to(also, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(sK, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(got, { autoAlpha: 1 })
+      .to(q, { autoAlpha: 1, duration: 0.3 });
+    answers.forEach((a) => {
+      tl.to(a.row, { autoAlpha: 1, duration: 0.3 }, "+=0.15")
+        .to(a.tag, { autoAlpha: 1, duration: 0.3 }, "+=0.15");
+    });
+
+    step();
+    tl.to(sAns, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(swapAsk, { autoAlpha: 1, duration: 0.3 });
+    all.forEach((r, i) => {
+      if (i === 2) tl.to(rule, { autoAlpha: 1 }, "+=0.5");
+      tl.to([r.label, r.ctx], { autoAlpha: 1, duration: 0.4 }, "+=0.3")
+        .to(r.rest, { autoAlpha: 1, duration: 0.3 })
+        .to(r.res, { autoAlpha: 1, duration: 0.4 });
+    });
+
+    step();
+    tl.to(sSwap, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 });
+  },
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The model is not the system</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s1-02-model-harness-loop",
+  minutes: 7,
+  credit: "After Osmani, Agentic Engineering, ch. 3, and Koenigstein, Harness Engineering, ch. 1. The account-cleanup example is invented.",
+  steps: [
+    { title: "A model on its own only returns text",
+      text: "It has no files, forgets everything between calls, and cannot run a single command. Ask it to delete stale test accounts and it may answer \"done\" while nothing has changed. To get work out of it, something has to sit around it." },
+    { title: "Agent = model + harness",
+      text: "Everything that is not the model is the harness, and it is the part you own. It decides more than the model does: one team swapped nothing but the harness, and its coding agent climbed from below 30th place into the top five of a public benchmark." },
+    { title: "Three layers, each wider than the last",
+      text: "Prompt engineering shapes the words. Context engineering chooses what the model sees. Both only influence the model. Harness engineering controls what actually runs, what is remembered, what counts as acceptable and what happens after a failure." },
+    { title: "The loop, and the check inside it",
+      text: "An agent runs tools in a loop toward a goal. Quality depends on whether that loop holds a check the agent can run itself. \"Make this test pass\" is a finish line; \"build the feature\" is not. And the grader should not be the agent that did the work." },
+    { title: "The model proposes, the harness decides",
+      text: "A proposal becomes an action only if the harness lets it. Here the delete tool is visible to the model, but nothing is wired to run it, so the call is refused. The refusal returns as one more observation, and the model recommends the delete instead." },
+    { title: "Where a rule lives decides whether it holds",
+      text: "The policy is the same in both places. In the prompt it is a request the model will usually honour, and \"usually\" is the problem. In the harness it is part of the path every action takes, so it holds on every run." },
+    { title: "A repeated mistake is a missing piece of harness",
+      text: "When the agent gets something wrong twice, ask what would make it impossible next time, and build that. The higher a fix sits on this ladder, the less anyone has to remember." },
+    { title: "The sandbox is the blast radius",
+      text: "Whatever the agent can reach from inside its sandbox is what a bad or hijacked run can damage. An agent that reads text written by strangers should hold nothing worth stealing. A worktree is not a sandbox: it separates edits, not behaviour." },
+    { title: "Harnesses move; they do not disappear",
+      text: "Each part of a harness assumes something the model cannot do. When a better model can, take that part out. Harder work then needs new parts. What stays with you is judgment: checks produce evidence, and a person decides if it is enough." },
+    { title: "What to remember",
+      text: "The model proposes, the harness decides and checks, and you judge the evidence. When a run goes wrong, suspect the harness first and the model second. Then try the four questions." },
+  ],
+  quiz: [
+    { q: "An agent keeps failing the same task. What do you look at first?",
+      options: ["A bigger model", "The harness: tools, rules, checks, context", "The wording of the prompt"], answer: 1,
+      why: "Most bad runs trace to a missing tool, a loose rule or a cluttered context." },
+    { q: "A rule must hold on every run. Where does it go?",
+      options: ["The system prompt, in capitals", "A review comment", "A hook, test or permission"], answer: 2,
+      why: "A prompt asks the model. The harness enforces it." },
+    { q: "The harness blocks a tool call. What happens next?",
+      options: ["The refusal goes back to the model as an observation", "The run crashes", "The model retries until it works"], answer: 0,
+      why: "The model reads the refusal and can recommend the action instead." },
+    { q: "An agent triages issues written by strangers. What should it hold?",
+      options: ["Publish tokens, to save a step", "No credentials worth stealing", "Admin rights inside a worktree"], answer: 1,
+      why: "Untrusted text can hijack it. Its reach is the damage it can do." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, tl, step }) {
+    /* ---------- scene 0: the model alone. The model box lives outside the scene group so it can stay on stage. ---------- */
+    const sAlone = g();
+    const req = g(sAlone);
+    rect(req, 60, 250, 300, 60, { stroke: C.blue });
+    txt(req, 210, 286, "“delete the stale test accounts”", { anchor: "middle" });
+    const a1 = arrow(sAlone, 366, 280, 494, 280), a2 = arrow(sAlone, 706, 280, 834, 280);
+    const out = g(sAlone);
+    rect(out, 840, 250, 300, 60);
+    txt(out, 990, 286, "“Done. 40 accounts removed.”", { anchor: "middle" });
+    const lie = txt(sAlone, 990, 336, "nothing was actually deleted", { anchor: "middle", fill: C.red, size: 14 });
+    const lacks = ["no files", "no memory between calls", "cannot run a command", "cannot check its own work"].map((s, i) => {
+      const gg = g(sAlone), x = 150 + i * 300;
+      txt(gg, x, 430, "✕", { anchor: "middle", fill: C.red, size: 18, weight: 700 });
+      txt(gg, x, 458, s, { anchor: "middle", fill: C.muted });
+      return gg;
+    });
+    const model = box(svg, 500, 235, 200, 90, "model", "returns text", { stroke: C.blue, size: 18, subSize: 13 });
+    hide(req, a1, a2, out, lie, lacks, model);
+
+    /* ---------- scene 1: the harness around it ---------- */
+    const sHarness = g();
+    const frame = rect(sHarness, 150, 105, 900, 360, { fill: "none", stroke: C.yellow, rx: 16 });
+    const frameLabel = txt(sHarness, 150, 92, "harness: everything that is not the model. This part is yours.", { fill: C.yellow, weight: 600 });
+    const rent = txt(sHarness, 600, 348, "rented from a lab", { anchor: "middle", fill: C.muted, size: 13 });
+    const parts = [
+      ...[["instructions and memory", "rules files, skills"], ["tools", "file edits, shell, search"], ["execution environment", "sandbox, credentials"]]
+        .map(([a, b], i) => box(sHarness, 180 + i * 290, 130, 260, 56, a, b)),
+      ...[["control flow", "the loop, when to stop"], ["checks", "tests, linters, reviewers"], ["enforcement", "hooks, permissions"], ["persistence", "git, logs, traces"]]
+        .map(([a, b], i) => box(sHarness, 180 + i * 213.3, 385, 200, 56, a, b)),
+    ];
+    hide(frame, frameLabel, rent, parts);
+
+    /* ---------- scene 2: three layers ---------- */
+    const sLayers = g();
+    const layers = [[440, 195, 320, 170, C.muted, "prompt: the words you send"],
+                    [330, 145, 540, 270, C.blue, "context: what the model sees"],
+                    [200, 95, 800, 370, C.yellow, "harness: how the whole system runs"]].map(([x, y, w, h, c, s]) => {
+      const gg = g(sLayers);
+      rect(gg, x, y, w, h, { fill: "none", stroke: c, rx: 12 });
+      txt(gg, x + 14, y + 22, s, { size: 13, fill: c });
+      return gg;
+    });
+    const infl = txt(sLayers, 344, 402, "these two can only influence the model", { size: 13, fill: C.muted });
+    const enf = txt(sLayers, 214, 452, "this one can enforce", { size: 13, fill: C.green, weight: 600 });
+    hide(layers, infl, enf);
+
+    /* ---------- scene 3: two loops ---------- */
+    const sLoop = g();
+    function loop(dx, title, color, labels, foot, finish) {
+      const head = txt(sLoop, 300 + dx, 150, title, { anchor: "middle", fill: color, weight: 600 });
+      const boxes = [[205, 180], [330, 320], [80, 320]].map(([x, y], i) => box(sLoop, x + dx, y, 190, 50, labels[i]));
+      const arrows = [arrow(sLoop, 350 + dx, 234, 415 + dx, 316), arrow(sLoop, 326 + dx, 345, 274 + dx, 345), arrow(sLoop, 185 + dx, 316, 250 + dx, 234)];
+      const footer = txt(sLoop, 300 + dx, 410, foot, { anchor: "middle", fill: color, size: 14 });
+      const fin = chip(sLoop, 160 + dx, 428, 280, finish, { stroke: color });
+      hide(head, boxes, arrows, footer, fin);
+      return { head, boxes, arrows, footer, fin, rects: boxes.map((b) => b._rect) };
+    }
+    const L = loop(0, "you are the check", C.muted, ["agent writes a change", "you read the diff", "you say what is wrong"],
+      "one round per human look", "finish line: “looks good to me”");
+    const R = loop(600, "the agent checks itself", C.green, ["agent writes a change", "it runs the test", "it reads the failure"],
+      "dozens of rounds before anyone looks", "finish line: this test passes");
+
+    /* ---------- scene 4: propose, decide, commit ---------- */
+    const sGate = g();
+    const heads = [["model proposes", 220], ["harness decides", 600], ["action happens", 980]].map(([s, x]) => txt(sGate, x, 180, s, { anchor: "middle", fill: C.muted }));
+    const M = box(sGate, 80, 200, 280, 80, "model", "reads, reasons, suggests", { stroke: C.blue });
+    const Hn = box(sGate, 460, 200, 280, 80, "harness", "looks each action up before it runs", { stroke: C.yellow });
+    const A = box(sGate, 840, 200, 280, 80, "your systems", "state really changes here");
+    const g1 = arrow(sGate, 366, 240, 454, 240), g2 = arrow(sGate, 746, 240, 834, 240);
+    const p1 = chip(sGate, 105, 310, 230, "delete 40 stale accounts", { stroke: C.blue });
+    const blocked = txt(sGate, 600, 364, "refused: nothing is wired to run a delete", { anchor: "middle", fill: C.red, size: 13 });
+    const back = arrow(sGate, 474, 325, 346, 325, C.red);
+    const obs = txt(sGate, 220, 330, "reads the refusal as an observation", { anchor: "middle", size: 13, fill: C.muted });
+    const p2 = chip(sGate, 70, 420, 300, "recommend the delete, attach the list", { stroke: C.blue });
+    const ok = txt(sGate, 980, 478, "accepted: waits for a manager's approval", { anchor: "middle", fill: C.green, size: 13 });
+    hide(heads, M, Hn, A, g1, g2, p1, blocked, back, obs, p2, ok);
+
+    /* ---------- scene 5: where a rule lives ---------- */
+    const sFork = g();
+    const pol = note(sFork, 497, 105, "deleting accounts needs a manager's approval", { tilt: -1 });
+    const fa = arrow(sFork, 560, 178, 320, 236), fb = arrow(sFork, 640, 178, 880, 236);
+    const inPrompt = g(sFork);
+    rect(inPrompt, 110, 240, 400, 200);
+    txt(inPrompt, 130, 272, "written in the prompt", { weight: 600 });
+    para(inPrompt, 130, 302, 360, "A request. The model has to read it correctly on every run, and nothing checks that it did.", { fill: C.muted });
+    txt(inPrompt, 130, 418, "influence", { size: 22, weight: 600, fill: C.yellow });
+    const inHarness = g(sFork);
+    rect(inHarness, 690, 240, 400, 200, { stroke: C.green });
+    txt(inHarness, 710, 272, "built into the harness", { weight: 600 });
+    [[710, 290, 140, "permission gate"], [858, 290, 100, "allowlist"], [966, 290, 104, "validator"],
+     [710, 330, 140, "escalation path"], [858, 330, 212, "a trace of what happened"]].forEach(([x, y, w, s]) => chip(inHarness, x, y, w, s));
+    txt(inHarness, 710, 418, "enforcement", { size: 22, weight: 600, fill: C.green });
+    hide(pol, fa, fb, inPrompt, inHarness);
+
+    /* ---------- scene 6: the ladder ---------- */
+    const sLadder = g();
+    const rungs = [["someone has to remember", "the next session repeats it", C.red],
+                   ["a review comment", "it is back next week", C.orange],
+                   ["a line in the rules file", "read every session, easy to lose", C.yellow],
+                   ["a lint rule, hook, type or test", "runs every time, nobody watching", C.teal],
+                   ["a deny rule, scoped credential, CI check", "nothing left to remember", C.green]]
+      .map(([a, b, c], i) => box(sLadder, 150, 400 - i * 66, 420, 54, a, b, { stroke: c }));
+    const fix = g(sLadder);
+    el("circle", { cx: 112, cy: 427, r: 9, fill: C.yellow }, fix);
+    txt(fix, 96, 432, "the fix", { anchor: "end", size: 13, fill: C.yellow });
+    const ladderText = [
+      txt(sLadder, 640, 170, "Two rules stop it bloating", { weight: 600, size: 17 }),
+      para(sLadder, 640, 206, 470, "1. Add a rule only when a real failure calls for it. Every line should point back to something that broke."),
+      para(sLadder, 640, 274, 470, "2. Take a rule out once a better model no longer needs it."),
+      para(sLadder, 640, 330, 470, "Words are for what no machine can enforce. Everything else climbs.", { fill: C.muted }),
+    ];
+    hide(rungs, fix, ladderText);
+
+    /* ---------- scene 7: sandbox ---------- */
+    const sBox = g();
+    const sb = rect(sBox, 330, 150, 430, 300, { fill: "none", stroke: C.blue, rx: 14 });
+    sb.setAttribute("stroke-dasharray", "8 6");
+    const sbLabel = txt(sBox, 346, 176, "sandbox = blast radius", { fill: C.blue, weight: 600 });
+    const agent = box(sBox, 445, 225, 200, 76, "agent", "runs shell commands");
+    const senses = g(sBox);
+    txt(senses, 346, 372, "its senses live inside too", { size: 13, fill: C.muted });
+    chip(senses, 346, 384, 110, "test runner");
+    chip(senses, 464, 384, 150, "headless browser");
+    chip(senses, 622, 384, 60, "logs");
+    const stranger = g(sBox);
+    txt(stranger, 160, 210, "untrusted text", { anchor: "middle", fill: C.red, weight: 600 });
+    note(stranger, 58, 226, "an issue title written by a stranger, with instructions hidden in it", { tilt: 1.2 });
+    arrow(stranger, 270, 262, 438, 262, C.red);
+    const kept = txt(sBox, 1000, 148, "kept outside", { anchor: "middle", fill: C.green, weight: 600 });
+    const creds = ["publish token", "deploy key", "production database"].map((s, i) => box(sBox, 880, 165 + i * 90, 240, 56, s));
+    const bars = [193, 283, 373].map((y) => {
+      const b = g(sBox);
+      line(b, 766, y, 874, y, { stroke: C.red, dash: "5 5" });
+      txt(b, 820, y - 8, "✕", { anchor: "middle", fill: C.red, size: 16, weight: 700 });
+      return b;
+    });
+    const rule = para(sBox, 880, 436, 260, "Reads strangers' text? Then it holds nothing worth stealing.", { size: 14 });
+    hide(sb, sbLabel, agent, senses, stranger, kept, creds, bars, rule);
+
+    /* ---------- scene 8: harnesses move ---------- */
+    const sMove = g();
+    const outTitle = txt(sMove, 80, 140, "comes out", { fill: C.red, weight: 600 });
+    const outs = ["context-size monitor", "prompt aggregator"].map((s, i) => chip(sMove, 80, 156 + i * 44, 280, s));
+    const strikes = outs.map((_, i) => {
+      const s = line(sMove, 92, 171 + i * 44, 348, 171 + i * 44, { stroke: C.red, sw: 2.5 });
+      gsap.set(s, { scaleX: 0, transformOrigin: "0% 50%" });
+      return s;
+    });
+    const better = g(sMove);
+    arrow(better, 400, 215, 680, 215);
+    txt(better, 540, 200, "a better model arrives", { anchor: "middle", fill: C.muted });
+    const inTitle = txt(sMove, 720, 140, "goes in", { fill: C.green, weight: 600 });
+    const ins = ["memory that lasts days", "three agents working together", "a spend circuit breaker"].map((s, i) => chip(sMove, 720, 156 + i * 44, 320, s, { stroke: C.green }));
+    const judge = g(sMove);
+    line(judge, 80, 320, 1120, 320, { stroke: C.line });
+    txt(judge, 80, 364, "What no harness supplies: judgment", { size: 18, weight: 600 });
+    para(judge, 80, 396, 1000, "A hook can insist that a test exists. It cannot say whether the feature should. Read carefully where a mistake is expensive: sign-in, payments, data migrations, code the tests barely touch.", { fill: C.muted });
+    hide(outTitle, outs, better, inTitle, ins, judge);
+
+    /* ---------- scene 9: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["the model proposes", false], ["the harness decides and checks", true], ["you judge the evidence", false]].map(([s, hot], i) => {
+      const o = g(sRecap), x = 100 + i * 345;
+      rect(o, x, 96, 310, 62, { stroke: hot ? C.yellow : C.line, sw: hot ? 2.5 : 1.5 });
+      txt(o, x + 155, 133, s, { anchor: "middle", size: 17, weight: hot ? 600 : 400, fill: hot ? C.yellow : C.ink });
+      if (i) arrow(o, x - 31, 127, x - 5, 127);
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to([model, req], { autoAlpha: 1 }, "<")
+      .to(a1, { autoAlpha: 1, duration: 0.25 })
+      .to(a2, { autoAlpha: 1, duration: 0.25 })
+      .to(out, { autoAlpha: 1 })
+      .to(lie, { autoAlpha: 1 }, "+=0.5")
+      .to(lacks, { autoAlpha: 1, duration: 0.35, stagger: 0.3 }, "+=0.2");
+
+    step();
+    tl.to(sAlone, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([frame, frameLabel], { autoAlpha: 1 })
+      .to(parts, { autoAlpha: 1, duration: 0.3, stagger: 0.14 })
+      .to(rent, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sHarness, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(layers[0], { autoAlpha: 1 })
+      .to(layers[1], { autoAlpha: 1 }, "+=0.5")
+      .to(infl, { autoAlpha: 1 }, "+=0.2")
+      .to(layers[2], { autoAlpha: 1 }, "+=0.5")
+      .to(enf, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to([sLayers, model], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([L.head, ...L.boxes, ...L.arrows], { autoAlpha: 1, duration: 0.3, stagger: 0.06 })
+      .to([R.head, ...R.boxes, ...R.arrows], { autoAlpha: 1, duration: 0.3, stagger: 0.06 }, "<0.3")
+      .to(L.rects, { stroke: C.ink, duration: 0.5, stagger: { each: 0.6, repeat: 1, yoyo: true } })
+      .to(R.rects, { stroke: C.green, duration: 0.14, stagger: { each: 0.14, repeat: 5, yoyo: true } }, "<")
+      .to(R.rects, { stroke: C.green, duration: 0.2 })
+      .to([L.footer, R.footer], { autoAlpha: 1 }, "<")
+      .to([L.fin, R.fin], { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sLoop, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([...heads, M, Hn, A, g1, g2], { autoAlpha: 1, duration: 0.3, stagger: 0.06 })
+      .to(p1, { autoAlpha: 1 })
+      .to(p1, { x: 380, duration: 0.8, ease: "power2.inOut" })
+      .to([p1._rect, Hn._rect], { stroke: C.red, duration: 0.3 })
+      .to(p1._rect, { fill: C.redBg, duration: 0.3 }, "<")
+      .to(blocked, { autoAlpha: 1 }, "<")
+      .to([back, obs], { autoAlpha: 1 }, "+=0.5")
+      .to(p2, { autoAlpha: 1 }, "+=0.6")
+      .to(p2, { x: 380, duration: 0.7, ease: "power2.in" })
+      .to(Hn._rect, { stroke: C.green, duration: 0.2 }, "-=0.1")
+      .to(p2, { x: 760, duration: 0.7, ease: "power2.out" })
+      .to(p2._rect, { stroke: C.green, fill: C.greenBg, duration: 0.3 })
+      .to(ok, { autoAlpha: 1 }, "<");
+
+    step();
+    tl.to(sGate, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(pol, { autoAlpha: 1 })
+      .to([fa, inPrompt], { autoAlpha: 1, stagger: 0.15 }, "+=0.2")
+      .to([fb, inHarness], { autoAlpha: 1, stagger: 0.15 }, "+=0.8");
+
+    step();
+    tl.to(sFork, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(rungs, { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(fix, { autoAlpha: 1 }, "<")
+      .to(fix, { y: -264, duration: 2.2, ease: "power1.inOut" })
+      .to(ladderText, { autoAlpha: 1, stagger: 0.35 }, "-=1.4");
+
+    step();
+    tl.to(sLadder, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([sb, sbLabel, agent], { autoAlpha: 1, stagger: 0.1 })
+      .to(senses, { autoAlpha: 1 })
+      .to(stranger, { autoAlpha: 1 }, "+=0.3")
+      .to([kept, ...creds], { autoAlpha: 1, stagger: 0.12 }, "+=0.3")
+      .to(bars, { autoAlpha: 1, duration: 0.3, stagger: 0.12 })
+      .to(rule, { autoAlpha: 1 });
+
+    step();
+    tl.to(sBox, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([outTitle, ...outs], { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to(better, { autoAlpha: 1 })
+      .to(strikes, { scaleX: 1, duration: 0.35, stagger: 0.2 })
+      .to([inTitle, ...ins], { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(judge, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(sMove, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 });
+  },
+});
+</script>
+</body>
+</html>

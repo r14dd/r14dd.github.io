@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Architectural thinking</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s4-02-architectural-thinking",
+  minutes: 6,
+  credit: "After Richards & Ford, Fundamentals of Software Architecture, 2nd ed., ch. 2. The helpdesk assistant example is invented.",
+  steps: [
+    { title: "Three questions land on your desk",
+      text: "Your team builds an internal helpdesk assistant. Someone wants the answer screen reworded, someone wants the document service split in two, and nobody knows whether to keep one search index or one per department. Which of these are architecture, and yours to weigh?" },
+    { title: "Strategic or tactical",
+      text: "Decisions sit on a spectrum from design to architecture. One test is how <em>strategic</em> a decision is. More planning, more people in the room and a longer life all push it toward architecture. A quick, short-lived call made with one colleague is design." },
+    { title: "Effort to change, and what you give up",
+      text: "Two more tests. How much work is it to change later? Martin Fowler calls architecture the stuff that is hard to change. And how heavy are the trade-offs? The more of each, the more architectural. The answer also suggests who should own the call." },
+    { title: "Breadth matters more than depth",
+      text: "Picture all technical knowledge as a pyramid. A developer grows the tip: <em>depth</em>. An architect lets some of it go and pushes the middle band down: <em>breadth</em>. Knowing five ways to solve a problem beats mastering only one of them." },
+    { title: "The frozen caveman",
+      text: "An antipattern seems like a good idea and then leads you into trouble. In this one, an architect burned by a rare failure drags it into every later design. Weigh real risk: how likely it is here, and what it would cost this particular system." },
+    { title: "Twenty minutes and a radar",
+      text: "Give breadth at least 20 minutes a day, ideally before you open email. Track it on a personal radar: <em>Hold</em> what to avoid, <em>Assess</em> what looks promising, <em>Trial</em> with experiments, <em>Adopt</em> what you now back. Drawing it matters more than the chart." },
+    { title: "The upside looks like the answer",
+      text: "Back to the index. One shared index looks like the obvious pick: a new department only loads its documents, and the assistant does not change. With an index per department, each newcomer means another index and another connection from the assistant." },
+    { title: "Now count what it costs",
+      text: "An architect has to see the costs as well as the benefits. The shared index is private only if every query filters by department: miss one and HR files show up for anyone. It also forces one set of fields on all, and a rebuild hits everyone." },
+    { title: "The business driver breaks the tie",
+      text: "No search engine or chatbot can pick for you, because it depends. Learn from stakeholders what the business needs to succeed, turn that into characteristics such as security or extensibility (lesson 4), and take the option whose costs you can live with." },
+    { title: "Keep coding, off the critical path",
+      text: "An architect who owns critical code and also sits in meetings makes the team wait. Hand it over and build a small feature one to three iterations ahead. If you cannot, write solid proofs of concept, fix bugs or tech debt, automate chores, review code." },
+    { title: "What to remember",
+      text: "Place a decision before you argue about it. Trade some depth for breadth. Name what every option costs, then let the business drivers choose. Stay in the code without becoming the thing the team waits for. Now try the four questions." },
+  ],
+  quiz: [
+    { q: "Which decision sits furthest toward architecture?",
+      options: ["Reordering the fields on a form", "Splitting one class into two for readability", "Moving all documents to a new index layout"], answer: 2,
+      why: "It is slow to undo and gives up a lot either way." },
+    { q: "Where should an architect's learning time mostly go?",
+      options: ["Knowing many options a little", "Mastering one framework in depth", "Staying expert in every area"], answer: 0,
+      why: "Breadth shows you options. Expert in everything is a trap." },
+    { q: "One option clearly wins on benefits. What next?",
+      options: ["Adopt it and move on", "List its costs and weigh them against the drivers", "Ask a chatbot which one is best"], answer: 1,
+      why: "Every option has costs. The drivers decide which ones matter." },
+    { q: "An architect wants to keep coding. What should they take on?",
+      options: ["The framework code everyone depends on", "The hardest part of the critical path", "A small feature a few iterations ahead"], answer: 2,
+      why: "You stay hands-on and the team never has to wait for you." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, tl, step }) {
+    /* ---------- scene 0: three tickets ---------- */
+    const sAsk = g();
+    const askHead = txt(sAsk, 600, 120, "internal helpdesk assistant", { anchor: "middle", fill: C.muted });
+    const tickets = [["reword the answer screen", "“make it friendlier”"],
+                     ["split the document service", "“it is getting big”"],
+                     ["one index, or several?", "“where do HR files go?”"]]
+      .map(([a, b], i) => box(sAsk, 80 + i * 370, 160, 300, 90, a, b, { size: 16, subSize: 13 }));
+    const you = box(sAsk, 480, 420, 240, 70, "you", "the architect", { stroke: C.yellow, size: 17, subSize: 13 });
+    const asks = [[500, 414, 250, 262], [600, 414, 600, 262], [700, 414, 950, 262]].map(([a, b, c, d]) => arrow(sAsk, a, b, c, d));
+    const marks = [330, 625, 870].map((x) => txt(sAsk, x, 345, "?", { anchor: "middle", fill: C.yellow, size: 34, weight: 700 }));
+    hide(askHead, tickets, you, asks, marks);
+
+    /* ---------- scene 1: strategic or tactical ---------- */
+    const sStrat = g();
+    const colHeads = [["reword the answer screen", 560], ["choose the index layout", 940]]
+      .map(([s, x]) => txt(sStrat, x, 120, s, { anchor: "middle", weight: 600, size: 17 }));
+    const rows = [["how much planning?", "a couple of minutes", "weeks"],
+                  ["how many people?", "you and a colleague", "many meetings, many stakeholders"],
+                  ["how long will it last?", "likely to change soon", "a very long time"]].map(([q, a, b], i) => {
+      const gg = g(sStrat), y = 145 + i * 82;
+      txt(gg, 80, y + 37, q, { size: 16, fill: C.muted });
+      [[390, a], [770, b]].forEach(([x, s]) => {
+        rect(gg, x, y, 340, 62);
+        txt(gg, x + 170, y + 36, s, { anchor: "middle" });
+      });
+      return gg;
+    });
+    const scale = g(sStrat);
+    line(scale, 390, 440, 1110, 440, { stroke: C.line, sw: 3 });
+    const tact = chip(sStrat, 440, 465, 240, "tactical: more design", { h: 34, size: 14 });
+    const strat = chip(sStrat, 800, 465, 280, "strategic: more architecture", { stroke: C.yellow, h: 34, size: 14 });
+    hide(colHeads, rows, scale, tact, strat);
+
+    /* ---------- scene 2: effort and trade-offs, then the spectrum ---------- */
+    const sSpec = g();
+    const cols = [[220, "reword the screen", 26, 22], [600, "split the service", 118, 106], [980, "index layout", 228, 214]].map(([x, s, e, t]) => {
+      const gg = g(sSpec);
+      txt(gg, x, 110, s, { anchor: "middle", weight: 600, size: 17 });
+      const bars = [["effort to change later", e, 150, C.blue], ["what you give up either way", t, 220, C.teal]].map(([lab, w, y, c]) => {
+        txt(gg, x - 120, y, lab, { size: 13, fill: C.muted });
+        rect(gg, x - 120, y + 12, 240, 18, { rx: 4 });
+        const bar = rect(gg, x - 120, y + 12, w, 18, { rx: 4, fill: c, stroke: c });
+        gsap.set(bar, { scaleX: 0, transformOrigin: "0% 50%" });
+        return bar;
+      });
+      return { g: gg, bars };
+    });
+    const axis = g(sSpec);
+    line(axis, 100, 380, 1100, 380, { stroke: C.muted, sw: 3 });
+    txt(axis, 100, 415, "design", { size: 17, weight: 600 });
+    txt(axis, 1100, 415, "architecture", { anchor: "end", size: 17, weight: 600, fill: C.yellow });
+    const pins = [220, 600, 980].map(() => el("circle", { cx: 600, cy: 380, r: 11, fill: C.yellow }, sSpec));
+    const drops = [220, 600, 980].map((x) => line(sSpec, x, 268, x, 362, { dash: "4 5", stroke: C.line }));
+    const between = txt(sSpec, 600, 420, "somewhere in between", { anchor: "middle", size: 13, fill: C.muted });
+    const owner = txt(sSpec, 600, 490, "where it lands also suggests who should own it", { anchor: "middle", size: 16 });
+    hide(cols.map((c) => c.g), axis, pins, drops, between, owner);
+
+    /* ---------- scene 3: the knowledge pyramid ---------- */
+    const sPyr = g();
+    const PX = 380, TOP = 90, BASE = 525;
+    const hw = (y) => 300 * (y - TOP) / (BASE - TOP);
+    const tip = (a) => `${PX},${TOP} ${PX + hw(a)},${a} ${PX - hw(a)},${a}`;
+    const mid = (a, b) => `${PX - hw(a)},${a} ${PX + hw(a)},${a} ${PX + hw(b)},${b} ${PX - hw(b)},${b}`;
+    const low = (b) => `${PX - hw(b)},${b} ${PX + hw(b)},${b} ${PX + hw(BASE)},${BASE} ${PX - hw(BASE)},${BASE}`;
+    const poly = (points, fill, stroke) => el("polygon", { points, fill, stroke, "stroke-width": 2 }, sPyr);
+    const pLow = poly(low(335), C.panel, C.line);
+    const pMid = poly(mid(225, 335), C.blueBg, C.teal);
+    const pTip = poly(tip(225), C.yellowBg, C.yellow);
+    const tTip = txt(sPyr, PX, 210, "know well", { anchor: "middle", weight: 600, size: 14, fill: C.yellow });
+    const tMid = txt(sPyr, PX, 285, "know it exists", { anchor: "middle", weight: 600, fill: C.teal });
+    const tLow = txt(sPyr, PX, 435, "never heard of it", { anchor: "middle", weight: 600, fill: C.muted });
+    const dev = g(sPyr);
+    txt(dev, 740, 140, "developer", { weight: 600, size: 18, fill: C.yellow });
+    para(dev, 740, 168, 400, "Grows the tip. It has to be maintained: ignore a skill for a year or two and it fades.", { fill: C.muted });
+    const arch = g(sPyr);
+    txt(arch, 740, 250, "architect", { weight: 600, size: 18, fill: C.teal });
+    para(arch, 740, 278, 400, "Gives up some of the tip. How far the middle reaches down is the breadth.", { fill: C.muted });
+    const traps = [["trap: stay expert in many areas", "master none and wear yourself out"],
+                   ["trap: stale expertise", "old knowledge that still feels current"]]
+      .map(([a, b], i) => box(sPyr, 740, 360 + i * 78, 380, 64, a, b, { stroke: C.red, subSize: 13 }));
+    hide(pLow, pMid, pTip, tTip, tMid, tLow, dev, arch, traps);
+
+    /* ---------- scene 4: the frozen caveman ---------- */
+    const sCave = g();
+    const burn = note(sCave, 50, 185, "Years ago: the model provider was down for a whole day", { w: 240, h: 80, tilt: -1.5 });
+    const designs = ["helpdesk assistant", "meeting-room bot", "weekly report job"]
+      .map((s, i) => box(sCave, 340 + i * 280, 110, 250, 56, s));
+    const cries = [0, 1, 2].map((i) => chip(sCave, 350 + i * 280, 190, 230, "“what if it goes down?”", { stroke: C.red }));
+    const extras = [0, 1, 2].map((i) => box(sCave, 350 + i * 280, 242, 230, 50, "+ second provider", "more to build and run"));
+    const recall = arrow(sCave, 296, 222, 344, 208, C.red);
+    const better = txt(sCave, 745, 350, "better: how likely is it, and what does one day down cost here?", { anchor: "middle", size: 16, weight: 600, fill: C.yellow });
+    const verdicts = [["urgent staff requests stall", "worth a real discussion", C.yellow],
+                      ["people book rooms by hand", "fine without it", C.green],
+                      ["the report runs a day late", "fine without it", C.green]]
+      .map(([a, b, c], i) => box(sCave, 340 + i * 280, 385, 250, 70, a, b, { stroke: c, subSize: 13 }));
+    const strikes = [1, 2].map((i) => {
+      const s = line(sCave, 362 + i * 280, 259, 568 + i * 280, 259, { stroke: C.green, sw: 3 });
+      gsap.set(s, { scaleX: 0, transformOrigin: "0% 50%" });
+      return s;
+    });
+    hide(burn, recall, designs, cries, extras, better, verdicts);
+
+    /* ---------- scene 5: twenty minutes and the radar ---------- */
+    const sRadar = g();
+    const dayHead = txt(sRadar, 230, 120, "your morning", { anchor: "middle", fill: C.muted });
+    const coffee = chip(sRadar, 100, 140, 260, "coffee or tea", { h: 40, size: 15 });
+    const learn = box(sRadar, 100, 215, 260, 90, "20 minutes of learning", "mind fresh, no distractions yet", { stroke: C.yellow, size: 16 });
+    const mail = chip(sRadar, 100, 340, 260, "email", { h: 40, size: 15 });
+    const work = chip(sRadar, 100, 415, 260, "the working day", { h: 40, size: 15 });
+    const flow = [[180, 213], [307, 338], [382, 413]].map(([a, b]) => arrow(sRadar, 230, a, 230, b));
+    const CX = 800, CY = 305;
+    const rings = [[225, "Hold: avoid"], [170, "Assess: look into"], [115, "Trial: experiment"], [60, "Adopt"]].map(([r, s]) => {
+      const gg = g(sRadar);
+      el("circle", { cx: CX, cy: CY, r, fill: "none", stroke: C.line, "stroke-width": 2 }, gg);
+      txt(gg, CX, CY - r + 24, s, { anchor: "middle", size: 13, fill: C.muted });
+      return gg;
+    });
+    function blip(x, y, s, color) {
+      const gg = g(sRadar);
+      el("circle", { cx: x, cy: y, r: 8, fill: color }, gg);
+      /* outlined in the page background so a ring line does not run through the words */
+      const t = txt(gg, x + 14, y + 5, s, { size: 13 });
+      gsap.set(t, { attr: { stroke: "#0f1318", "stroke-width": 6, "paint-order": "stroke" } });
+      return gg;
+    }
+    const hype = blip(708, 447, "launch-day hype", C.red);
+    const store = blip(930, 370, "a new vector store", C.yellow);
+    const logs = blip(778, 325, "traces", C.green);
+    hide(dayHead, coffee, learn, mail, work, flow, rings, hype, store, logs);
+
+    /* ---------- scene 6: the upside ---------- */
+    const sUp = g();
+    const upHeads = [["one shared index", 300], ["one index per department", 890]]
+      .map(([s, x]) => txt(sUp, x, 105, s, { anchor: "middle", weight: 600, size: 18 }));
+    const oneA = box(sUp, 200, 130, 200, 56, "assistant", null, { stroke: C.blue });
+    const oneI = box(sUp, 180, 270, 240, 64, "index", "all documents");
+    const oneL = arrow(sUp, 300, 190, 300, 266);
+    const depts = ["HR", "IT", "Finance"];
+    const oneD = depts.map((s, i) => chip(sUp, 85 + i * 112, 420, 92, s));
+    const oneDL = depts.map((_, i) => arrow(sUp, 131 + i * 112, 416, 222 + i * 52, 338));
+    const manyA = box(sUp, 790, 130, 200, 56, "assistant", null, { stroke: C.blue });
+    const manyI = depts.map((s, i) => box(sUp, 640 + i * 135, 270, 110, 64, "index", s));
+    const manyL = depts.map((_, i) => arrow(sUp, 830 + i * 40, 190, 695 + i * 135, 266));
+    const manyD = depts.map((s, i) => chip(sUp, 649 + i * 135, 420, 92, s));
+    const manyDL = depts.map((_, i) => arrow(sUp, 695 + i * 135, 416, 695 + i * 135, 338));
+    const newOne = g(sUp);
+    chip(newOne, 421, 420, 92, "Legal", { stroke: C.green });
+    arrow(newOne, 467, 416, 378, 338, C.green);
+    const oneOk = txt(sUp, 300, 500, "load the documents, done", { anchor: "middle", fill: C.green, size: 16 });
+    const newMany = g(sUp);
+    box(newMany, 1045, 270, 110, 64, "index", "Legal", { stroke: C.yellow });
+    arrow(newMany, 950, 190, 1100, 266, C.yellow);
+    chip(newMany, 1054, 420, 92, "Legal", { stroke: C.yellow });
+    arrow(newMany, 1100, 416, 1100, 338, C.yellow);
+    const manyNo = txt(sUp, 890, 500, "a new index, and the assistant changes", { anchor: "middle", fill: C.red, size: 16 });
+    hide(upHeads, oneA, oneI, oneL, oneD, oneDL, manyA, manyI, manyL, manyD, manyDL, newOne, oneOk, newMany, manyNo);
+
+    /* ---------- scene 7: both sides of the table ---------- */
+    const sCost = g();
+    const costHeads = [["shared index", 560], ["index per department", 940]]
+      .map(([s, x]) => txt(sCost, x, 105, s, { anchor: "middle", weight: 600, size: 17 }));
+    const table = [["add a department", "✓ just load documents", "✕ new index and wiring"],
+                   ["search across all", "✓ one query", "✕ query each, then merge"],
+                   ["who can read what", "✕ a filter on every query", "✓ a wall per index"],
+                   ["fields per document", "✕ one set for everyone", "✓ each picks its own"],
+                   ["rebuild one department", "✕ touches everyone", "✓ only that index"]].map(([q, a, b], i) => {
+      const y = 125 + i * 82, label = txt(sCost, 80, y + 39, q, { size: 16, fill: C.muted });
+      const cells = [[390, a], [770, b]].map(([x, s]) => {
+        const good = s[0] === "✓", gg = g(sCost);
+        rect(gg, x, y, 340, 66, { stroke: good ? C.green : C.red, fill: good ? C.greenBg : C.redBg });
+        txt(gg, x + 170, y + 39, s, { anchor: "middle", size: 16 });
+        return gg;
+      });
+      return [label, ...cells];
+    });
+    hide(costHeads, table);
+
+    /* ---------- scene 8: the driver decides ---------- */
+    const sDrive = g();
+    const driveHeads = [["what the business needs", 215], ["characteristic", 575], ["least bad choice", 960]]
+      .map(([s, x]) => txt(sDrive, x, 115, s, { anchor: "middle", fill: C.muted }));
+    const lanes = [["An audit rule: salary files are never readable outside HR", "security", "index per department", "pay for the extra wiring", 165],
+                   ["Ten departments live this quarter, all with public how-to pages", "extensibility", "one shared index", "live with one set of fields", 355]]
+      .map(([need, trait, pick, price, y]) => {
+        const n = note(sDrive, 75, y, need, { w: 280, h: 90, tilt: -1 });
+        const c = chip(sDrive, 480, y + 26, 190, trait, { stroke: C.yellow, h: 38, size: 15 });
+        const b = box(sDrive, 800, y + 8, 320, 74, pick, price, { stroke: C.green, size: 17, subSize: 13 });
+        const a = arrow(sDrive, 370, y + 45, 472, y + 45), a2 = arrow(sDrive, 678, y + 45, 792, y + 45);
+        hide(n, c, b, a, a2);
+        return [n, a, c, a2, b];
+      });
+    const depends = txt(sDrive, 600, 510, "same two options, two businesses, two answers", { anchor: "middle", size: 17, weight: 600 });
+    hide(driveHeads, depends);
+
+    /* ---------- scene 9: hands on the code ---------- */
+    const sCode = g();
+    const pathLabel = txt(sCode, 80, 100, "critical path", { fill: C.muted });
+    const path = ["ingest", "access checks", "search", "answer"].map((s, i) => box(sCode, 80 + i * 270, 115, 230, 56, s));
+    const links = [0, 1, 2].map((i) => arrow(sCode, 312 + i * 270, 143, 348 + i * 270, 143));
+    const waits = [0, 1, 2].map((i) => chip(sCode, 370, 188 + i * 36, 190, "teammate waiting", { stroke: C.red, h: 28 }));
+    const freed = chip(sCode, 370, 188, 190, "the team owns it", { stroke: C.green });
+    const track = g(sCode);
+    line(track, 80, 385, 1120, 385, { stroke: C.line, sw: 3 });
+    ["this iteration", "+1", "+2", "+3"].forEach((s, i) => {
+      el("circle", { cx: 210 + i * 260, cy: 385, r: 6, fill: C.muted }, track);
+      txt(track, 210 + i * 260, 412, s, { anchor: "middle", size: 13, fill: C.muted });
+    });
+    const feature = box(sCode, 615, 305, 230, 56, "feedback button", "a small business feature", { stroke: C.green });
+    const me = chip(sCode, 600, 100, 70, "you", { stroke: C.yellow, fill: C.yellowBg, h: 30, size: 14 });
+    const also = g(sCode);
+    txt(also, 80, 458, "also keeps you in the code", { size: 14, fill: C.muted });
+    const others = [["proofs of concept", 180], ["tech debt", 120], ["bug fixes", 120], ["automation", 130], ["code reviews", 140]];
+    let ox = 80;
+    others.forEach(([s, w]) => { chip(also, ox, 475, w, s, { h: 34, size: 14 }); ox += w + 18; });
+    hide(pathLabel, path, links, waits, freed, track, feature, me, also);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["place the decision", "design or architecture"], ["favour breadth", "over depth"],
+                   ["price every option", "drivers choose"], ["keep coding", "off the critical path"]].map(([a, b], i) => {
+      const o = g(sRecap), x = 60 + i * 285;
+      box(o, x, 90, 240, 80, a, b, { stroke: i === 2 ? C.yellow : C.line, size: 17, subSize: 14 });
+      if (i) arrow(o, x - 41, 130, x - 5, 130);
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to(askHead, { autoAlpha: 1 }, "<")
+      .to(tickets, { autoAlpha: 1, duration: 0.45, stagger: 0.7 })
+      .to(you, { autoAlpha: 1 }, "+=0.4")
+      .to(asks, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(marks, { autoAlpha: 1, duration: 0.3, stagger: 0.2 });
+
+    step();
+    tl.to(sAsk, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(colHeads, { autoAlpha: 1 })
+      .to(rows, { autoAlpha: 1, duration: 0.5, stagger: 0.9 })
+      .to(scale, { autoAlpha: 1 }, "+=0.3")
+      .to(tact, { autoAlpha: 1 })
+      .to(strat, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sStrat, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([...cols.map((c) => c.g), axis], { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to(cols.map((c) => c.bars[0]), { scaleX: 1, duration: 0.6, stagger: 0.25 })
+      .to(cols.map((c) => c.bars[1]), { scaleX: 1, duration: 0.6, stagger: 0.25 }, "+=0.3")
+      .to(pins, { autoAlpha: 1, duration: 0.2 }, "+=0.3")
+      .to(pins[0], { attr: { cx: 220 }, duration: 0.9, ease: "power2.inOut" })
+      .to(pins[2], { attr: { cx: 980 }, duration: 0.9, ease: "power2.inOut" }, "<")
+      .to([...drops, between], { autoAlpha: 1, duration: 0.3 })
+      .to(owner, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sSpec, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([pLow, pMid, pTip, tLow, tMid, tTip], { autoAlpha: 1, duration: 0.3, stagger: 0.08 })
+      .to(dev, { autoAlpha: 1 })
+      .to(pTip, { attr: { points: tip(250) }, duration: 0.8 })
+      .to(pMid, { attr: { points: mid(250, 335) }, duration: 0.8 }, "<")
+      .to(tTip, { attr: { y: 228 }, duration: 0.8 }, "<")
+      .to(tMid, { attr: { y: 298 }, duration: 0.8 }, "<")
+      .to(arch, { autoAlpha: 1 }, "+=0.5")
+      .to(pTip, { attr: { points: tip(195) }, duration: 1.2, ease: "power2.inOut" })
+      .to(pMid, { attr: { points: mid(195, 405) }, duration: 1.2, ease: "power2.inOut" }, "<")
+      .to(pLow, { attr: { points: low(405) }, duration: 1.2, ease: "power2.inOut" }, "<")
+      .to(tTip, { attr: { y: 178 }, duration: 1.2, ease: "power2.inOut" }, "<")
+      .to(tMid, { attr: { y: 305 }, duration: 1.2, ease: "power2.inOut" }, "<")
+      .to(tLow, { attr: { y: 470 }, duration: 1.2, ease: "power2.inOut" }, "<")
+      .to(traps, { autoAlpha: 1, duration: 0.4, stagger: 0.4 }, "+=0.3");
+
+    step();
+    tl.to(sPyr, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(burn, { autoAlpha: 1 })
+      .to(designs[0], { autoAlpha: 1, duration: 0.3 })
+      .to([recall, cries[0], extras[0]], { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(designs[1], { autoAlpha: 1, duration: 0.3 })
+      .to([cries[1], extras[1]], { autoAlpha: 1, duration: 0.25, stagger: 0.15 })
+      .to(designs[2], { autoAlpha: 1, duration: 0.3 })
+      .to([cries[2], extras[2]], { autoAlpha: 1, duration: 0.25, stagger: 0.15 })
+      .to(better, { autoAlpha: 1 }, "+=0.5")
+      .to(verdicts, { autoAlpha: 1, duration: 0.4, stagger: 0.35 })
+      .to(strikes, { scaleX: 1, duration: 0.4, stagger: 0.2 });
+
+    step();
+    tl.to(sCave, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([dayHead, coffee], { autoAlpha: 1 })
+      .to([flow[0], learn], { autoAlpha: 1, stagger: 0.15 })
+      .to([flow[1], mail, flow[2], work], { autoAlpha: 1, duration: 0.25, stagger: 0.15 }, "+=0.2")
+      .to(rings, { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "+=0.2")
+      .to([hype, store, logs], { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(store, { x: -52, y: -28, duration: 1.3, ease: "power2.inOut" }, "+=0.4");
+
+    step();
+    tl.to(sRadar, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([...upHeads, oneA, oneL, oneI, ...oneD, ...oneDL], { autoAlpha: 1, duration: 0.25, stagger: 0.04 })
+      .to([manyA, ...manyL, ...manyI, ...manyD, ...manyDL], { autoAlpha: 1, duration: 0.25, stagger: 0.04 })
+      .to(newOne, { autoAlpha: 1 }, "+=0.6")
+      .to(oneOk, { autoAlpha: 1 })
+      .to(newMany, { autoAlpha: 1 }, "+=0.6")
+      .to(manyNo, { autoAlpha: 1 });
+
+    step();
+    tl.to(sUp, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([...costHeads, ...table[0], ...table[1]], { autoAlpha: 1, duration: 0.3, stagger: 0.07 })
+      .to(table[2], { autoAlpha: 1, duration: 0.4, stagger: 0.15 }, "+=0.9")
+      .to(table[3], { autoAlpha: 1, duration: 0.4, stagger: 0.15 }, "+=0.5")
+      .to(table[4], { autoAlpha: 1, duration: 0.4, stagger: 0.15 }, "+=0.5");
+
+    step();
+    tl.to(sCost, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(driveHeads, { autoAlpha: 1 })
+      .to(lanes[0], { autoAlpha: 1, duration: 0.4, stagger: 0.3 })
+      .to(lanes[1], { autoAlpha: 1, duration: 0.4, stagger: 0.3 }, "+=0.5")
+      .to(depends, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sDrive, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([pathLabel, ...path, ...links], { autoAlpha: 1, duration: 0.25, stagger: 0.05 })
+      .to(me, { autoAlpha: 1, duration: 0.3 })
+      .to(path[1]._rect, { stroke: C.red, duration: 0.3 })
+      .to(waits, { autoAlpha: 1, duration: 0.3, stagger: 0.3 })
+      .to(track, { autoAlpha: 1 }, "+=0.5")
+      .to(feature, { autoAlpha: 1 })
+      .to(me, { x: 95, y: 168, duration: 1, ease: "power2.inOut" })
+      .to(waits, { autoAlpha: 0, duration: 0.3, stagger: 0.1 })
+      .to(path[1]._rect, { stroke: C.green, duration: 0.3 }, "<")
+      .to(freed, { autoAlpha: 1 })
+      .to(also, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sCode, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.3 });
+  },
+});
+</script>
+</body>
+</html>

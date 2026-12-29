@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CI, CD and monitoring for agents</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s3-09-ci-cd-monitoring",
+  minutes: 6,
+  credit: "After Shankar & Husain, Evals for AI Engineers, ch. 9. The IT helpdesk example is invented.",
+  steps: [
+    { title: "Nothing changed, and it broke",
+      text: "Your helpdesk assistant files tickets. On Thursday it starts writing the tool call as plain text, so nothing gets filed. Nobody touched the code: the provider moved the model behind the name you call. Rerunning fixed test cases every night is how you hear it before your users do." },
+    { title: "CI replays a golden set on every change",
+      text: "CI runs on each proposed change. It feeds every golden input to the agent and grades the output with code checks and LLM judges. The set is picked by hand to stress behaviour you want to keep, not sampled from traffic. One failed check blocks the merge." },
+    { title: "A green build proves less than it looks",
+      text: "Passing is a smoke test: nothing you test for has broken, which says little about thousands of real queries. It says even less if a golden example was copied into the agent's or the judge's prompt. Keep the set in its own file and compare it with the prompts on every commit." },
+    { title: "A new model is a code change",
+      text: "Pin the exact version and send every upgrade through CI. A newer model can do worse on the same prompt. It can also make old workarounds pointless: where checks still pass, cut the stiffest instructions, rerun, and keep the shorter prompt if quality holds." },
+    { title: "Watch live traffic for what CI cannot know",
+      text: "CD here means watching production. Log each request as a trace, one span per step. LLM judges grade a sample, usually 1 to 5%, after the reply is sent. Each failure mode gets a success rate corrected for the judge's mistakes, with a range for how sure you are. Alert when the range crosses your line." },
+    { title: "Guardrails run before the output moves on",
+      text: "A guardrail sits on the request path, so it must take milliseconds and rarely be wrong: patterns, schema checks, allow and block lists, parsers. A 2 to 3 second judge call is usually too slow. Check inputs, then the steps in between, then the final reply." },
+    { title: "Decide now what happens when it fires",
+      text: "Log every firing and give it a planned response: a safe message, a retry (a second try often comes out clean) or a simpler path. One that often blocks good output is worse than none: users see a broken feature. Test it on passing traces and keep false alarms under 1%." },
+    { title: "Your judge can drift without telling you",
+      text: "You checked the judge against human labels once. Two things can move afterwards: the provider updates the model it runs on, or your team's idea of correct shifts as it sees more real data. Either way the judge stops matching the team, and no error says so. That is judge drift." },
+    { title: "Re-check the judge on fresh labels",
+      text: "Every few weeks, hand-label recent production traces and recompute TPR and TNR: the share of real passes it passes, and of real fails it fails. If either drops below your bar, fix its prompt or examples and validate before redeploying. New judge model: validate again." },
+    { title: "One turn of the flywheel",
+      text: "A week after a release, monitoring shows tickets going to a queue that does not exist. You read the traces, name the failure, add 5 to 10 golden examples and a code check, fix the prompt, pass CI and redeploy. Each turn of this flywheel makes the suite catch more." },
+    { title: "What to remember",
+      text: "CI guards what you know. Monitoring finds what you did not expect. Guardrails act while the request is running, and the judge itself gets re-checked. Keep reading real traces: flat scores with falling use probably mean something is slipping past the evaluators." },
+  ],
+  quiz: [
+    { q: "CI is green after a prompt edit. What do you know?",
+      options: ["Real traffic will succeed at the CI pass rate", "The judge still matches human labels", "None of the cases you test for has broken"], answer: 2,
+      why: "A small curated set is a smoke test, not a measure of quality." },
+    { q: "Which check suits a guardrail that runs on every reply?",
+      options: ["A schema or pattern check in code", "An LLM judge with a detailed rubric", "A daily review of logged replies"], answer: 0,
+      why: "It sits on the request path, so it must be fast and rarely wrong." },
+    { q: "A judge's scores move, but you changed nothing. A likely cause?",
+      options: ["The golden set grew on its own", "The model behind its alias was updated", "The guardrails started blocking more replies"], answer: 1,
+      why: "Pin exact versions, and revalidate after any model change." },
+    { q: "Monitoring finds a new failure. What closes the loop?",
+      options: ["Patch the prompt and ship straight away", "Loosen the alert line until it clears", "Add golden examples, fix, pass CI, redeploy"], answer: 2,
+      why: "The new examples stop it from coming back unnoticed." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, tl, step }) {
+    const mid = (parent, x, y, s, o = {}) => txt(parent, x, y, s, Object.assign({ anchor: "middle" }, o));
+
+    /* ---------- scene 0: the silent model change ---------- */
+    const sBreak = g();
+    function day(y, name, version, out, outSub, result, color) {
+      const head = txt(sBreak, 50, y + 43, name, { weight: 600, size: 17 });
+      const agent = box(sBreak, 170, y, 250, 76, "helpdesk assistant", version, { stroke: C.blue, subSize: 13 });
+      const a1 = arrow(sBreak, 426, y + 38, 494, y + 38);
+      const call = box(sBreak, 500, y, 340, 76, out, outSub, { subSize: 13 });
+      const a2 = arrow(sBreak, 846, y + 38, 914, y + 38, color);
+      const res = box(sBreak, 920, y, 220, 76, result[0], result[1], { stroke: color, ink: color });
+      const all = [head, agent, a1, call, a2, res];
+      hide(all);
+      return { head, agent, a1, call, a2, res, all };
+    }
+    const mon = day(110, "Monday", "model name → version A", "create_ticket(queue, priority)", "a structured tool call", ["ticket filed", "IT will see it"], C.green);
+    const thu = day(310, "Thursday", "model name → version B", "“I will call create_ticket …”", "plain text, so nothing runs", ["no ticket", "the user waits"], C.red);
+    const same = g(sBreak);
+    line(same, 170, 248, 420, 248, { stroke: C.line, dash: "6 6" });
+    line(same, 780, 248, 1140, 248, { stroke: C.line, dash: "6 6" });
+    mid(same, 600, 253, "your code, prompt and tools: no commits", { fill: C.muted });
+    const real = g(sBreak);
+    mid(real, 600, 462, "It happens for real: GPT-4's accuracy at spotting prime numbers fell from 84% to 51%", { fill: C.muted });
+    mid(real, 600, 486, "between March and June 2023, after an update nobody announced.", { fill: C.muted });
+    hide(same, real);
+
+    /* ---------- scene 1: CI and the golden set ---------- */
+    const sCI = g();
+    const propose = mid(sCI, 115, 190, "proposed change", { fill: C.muted, size: 13 });
+    const changes = ["prompt edit", "model swap", "new tool"].map((s, i) => chip(sCI, 40, 204 + i * 52, 150, s));
+    const toSet = arrow(sCI, 198, 271, 250, 271);
+    const set = g(sCI);
+    rect(set, 258, 88, 370, 386, { stroke: C.yellow, rx: 12 });
+    txt(set, 276, 118, "golden set", { weight: 600, size: 17, fill: C.yellow });
+    txt(set, 276, 140, "hand-picked inputs with reference answers", { size: 13, fill: C.muted });
+    const kinds = [["core features", "“reset my sign-in code”"], ["past bugs (regression tests)", "“locked out” once went to the wrong queue"],
+                   ["edge cases from error analysis", "two requests in one message"], ["each path and tool", "search, ticket, email"]]
+      .map(([a, b], i) => box(sCI, 274, 156 + i * 68, 338, 56, a, b));
+    const size = mid(sCI, 443, 456, "start with 20 to 50; mature sets hold 100 to 200", { size: 13 });
+    const toChecks = arrow(sCI, 636, 271, 688, 271);
+    const checks = [["ticket fields fit the schema", "check in code"], ["recipient mailbox exists", "check in code"], ["tone fits the persona", "LLM judge, version pinned"]]
+      .map(([a, b], i) => box(sCI, 696, 152 + i * 94, 250, 62, a, b));
+    const marks = [["✓", C.green], ["✕", C.red], ["✓", C.green]].map(([s, c], i) => mid(sCI, 972, 191 + i * 94, s, { fill: c, size: 22, weight: 700 }));
+    const toGate = arrow(sCI, 996, 271, 1034, 271, C.red);
+    const gate = box(sCI, 1040, 232, 128, 78, "merge", "blocked", { stroke: C.red, size: 17, subSize: 14 });
+    gate._sub.setAttribute("fill", C.red);
+    hide(propose, changes, toSet, set, kinds, size, toChecks, checks, marks, toGate, gate);
+
+    /* ---------- scene 2: what green does not say ---------- */
+    const sGreen = g();
+    const goldHead = txt(sGreen, 50, 122, "golden set: a few dozen", { fill: C.green, weight: 600 });
+    const gold = g(sGreen);
+    for (let r = 0; r < 6; r++) for (let c = 0; c < 5; c++) el("circle", { cx: 62 + c * 20, cy: 160 + r * 20, r: 6, fill: C.green }, gold);
+    const prodHead = txt(sGreen, 230, 150, "production: thousands of queries", { fill: C.muted, size: 13 });
+    const prod = g(sGreen);
+    for (let r = 0; r < 11; r++) for (let c = 0; c < 17; c++) el("circle", { cx: 236 + c * 19, cy: 170 + r * 20, r: 5, fill: C.line }, prod);
+    const smoke = g(sGreen);
+    txt(smoke, 50, 432, "green: nothing you test for has broken", { fill: C.green, weight: 600 });
+    txt(smoke, 50, 456, "the grey dots were never checked", { fill: C.muted });
+    const divider = line(sGreen, 600, 100, 600, 520, { stroke: C.line });
+    const leak = g(sGreen);
+    txt(leak, 640, 122, "the leak", { fill: C.red, weight: 600 });
+    box(leak, 640, 150, 210, 64, "golden set file", "inputs and references", { stroke: C.yellow });
+    const prompts = [["agent prompt", 140], ["judge prompt", 262]].map(([s, y]) => {
+      const o = g(leak);
+      rect(o, 920, y, 240, 96);
+      mid(o, 1040, y + 28, s, { weight: 600, size: 14 });
+      mid(o, 1040, y + 46, "few-shot examples", { size: 12, fill: C.muted });
+      return o;
+    });
+    const copy1 = chip(sGreen, 655, 226, 180, "golden example #7", { stroke: C.yellow });
+    const copy2 = chip(sGreen, 655, 226, 180, "golden example #7", { stroke: C.yellow });
+    const seen = mid(sGreen, 745, 320, "the model has now seen the test", { fill: C.red, size: 13 });
+    const diff = box(sGreen, 640, 392, 520, 70, "compare golden inputs with all prompt text, every commit", "any overlap is flagged", { stroke: C.green, subSize: 13 });
+    hide(goldHead, gold, prodHead, prod, smoke, divider, leak, copy1, copy2, seen, diff);
+
+    /* ---------- scene 3: upgrading the model ---------- */
+    const sUp = g();
+    const vA = chip(sUp, 60, 90, 200, "model version A, pinned");
+    const vArrow = arrow(sUp, 268, 105, 332, 105);
+    const vB = chip(sUp, 340, 90, 200, "version B is released", { stroke: C.blue });
+    const card = g(sUp);
+    rect(card, 60, 150, 480, 236);
+    txt(card, 80, 180, "ticket summary prompt", { weight: 600 });
+    txt(card, 80, 216, "Summarise the ticket for the on-call engineer.");
+    const rigid = ["Write exactly three bullet points.", "Always open with the system name.", "Never use headings."].map((s, i) =>
+      txt(sUp, 80, 256 + i * 32, s, { fill: C.yellow }));
+    const cuts = [222, 223, 140].map((w, i) => {
+      const s = line(sUp, 78, 251 + i * 32, 82 + w, 251 + i * 32, { stroke: C.red, sw: 2.5 });
+      gsap.set(s, { scaleX: 0, transformOrigin: "0% 50%" });
+      return s;
+    });
+    const keep = txt(sUp, 80, 368, "cut, rerun CI, keep if as good or better", { size: 13, fill: C.green });
+    const first = box(sUp, 620, 150, 530, 56, "1. run the current prompts through CI", "see what breaks and what still passes", { stroke: C.yellow });
+    const pass = box(sUp, 620, 226, 255, 86, "passes", "try removing rigid lines", { stroke: C.green, size: 16, subSize: 13 });
+    const fail = box(sUp, 895, 226, 255, 86, "fails", "real regression, or format?", { stroke: C.red, size: 16, subSize: 13 });
+    const again = box(sUp, 620, 332, 530, 54, "either way: redo error analysis", "new models bring new failure modes too");
+    const story = g(sUp);
+    line(story, 60, 414, 1150, 414, { stroke: C.line });
+    txt(story, 60, 448, "Voiceflow, late 2023: a newer GPT-3.5 on the same prompt lost about 10 points of accuracy on a customer's data.");
+    txt(story, 60, 478, "Set a maximum version age, for example six months after a newer one is out.", { fill: C.muted });
+    txt(story, 60, 508, "Scores moved and you changed nothing? Rerun the golden set on the pinned version: the provider may have drifted.", { fill: C.muted });
+    hide(vA, vArrow, vB, card, rigid, keep, first, pass, fail, again, story);
+
+    /* ---------- scene 4: observability and sampled evaluation ---------- */
+    const sMon = g();
+    const session = g(sMon);
+    rect(session, 40, 84, 500, 446, { fill: "none", stroke: C.line, rx: 12 });
+    txt(session, 56, 108, "session: one conversation", { fill: C.muted, size: 13 });
+    const trace = g(sMon);
+    rect(trace, 56, 120, 468, 356, { fill: "none", stroke: C.blue, rx: 10 });
+    txt(trace, 72, 144, "trace: one request, logged in full", { fill: C.blue, size: 13, weight: 600 });
+    const spans = ["input, user and session ids", "LLM call: prompt, reply, reasoning", "retrieved documents",
+                   "tool call: name, arguments, result, errors", "final answer shown to the user", "feedback: thumbs, edits, follow-ups", "evaluator results"]
+      .map((s, i) => chip(sMon, 72 + (i % 2) * 14, 156 + i * 45, 420, s, { h: 36 }));
+    const next = g(sMon);
+    rect(next, 56, 486, 468, 32, { rx: 8 });
+    mid(next, 290, 507, "the next request: another trace", { fill: C.muted, size: 13 });
+    const sample = g(sMon);
+    arrow(sample, 546, 135, 634, 135, C.yellow);
+    mid(sample, 590, 122, "1 to 5%", { fill: C.yellow, size: 13, weight: 600 });
+    const evals = box(sMon, 640, 100, 520, 70, "5 to 7 evaluators, code and LLM judges", "one known failure mode each, run after the request completes", { subSize: 13 });
+    const chart = g(sMon);
+    txt(chart, 640, 212, "“right ticket queue”: corrected success rate, with its range", { size: 14 });
+    line(chart, 650, 400, 1150, 400, { stroke: C.yellow, dash: "7 6" });
+    txt(chart, 1150, 420, "your line", { anchor: "end", size: 13, fill: C.yellow });
+    const ranges = [270, 280, 274, 330, 388].map((y, i) => {
+      const o = g(sMon), x = 690 + i * 92, c = i === 4 ? C.red : C.green;
+      line(o, x, y - 32, x, y + 32, { stroke: c, sw: 3 });
+      line(o, x - 11, y - 32, x + 11, y - 32, { stroke: c, sw: 3 });
+      line(o, x - 11, y + 32, x + 11, y + 32, { stroke: c, sw: 3 });
+      el("circle", { cx: x, cy: y, r: 6, fill: c }, o);
+      mid(o, x, 462, "day " + (i + 1), { size: 13, fill: C.muted });
+      return o;
+    });
+    const alert = chip(sMon, 990, 478, 140, "alert", { stroke: C.red, fill: C.redBg });
+    const daily = txt(sMon, 640, 516, "and people read a sample of traces every day", { size: 13, fill: C.muted });
+    hide(session, trace, spans, next, sample, evals, chart, ranges, alert, daily);
+
+    /* ---------- scene 5: where guardrails sit ---------- */
+    const sGuard = g();
+    const path = [["user message", 30, 140], ["model", 260, 110], ["tools", 480, 110], ["draft reply", 700, 140], ["user", 1050, 110]]
+      .map(([s, x, w], i) => box(sGuard, x, 170, w, 64, s, null, { stroke: i === 1 || i === 3 ? C.blue : C.line }));
+    const flow = [[174, 188], [232, 256], [374, 399], [443, 476], [594, 696], [844, 913], [957, 1046]]
+      .map(([a, b]) => arrow(sGuard, a, 202, b, 202));
+    const gates = [[193, "on the way in", "prompt injection", "detection"],
+                   [404, "between steps", "tool arguments and", "context are valid"],
+                   [918, "on the output", "personal data, schema,", "toxicity"]].map(([x, head, a, b]) => {
+      const o = g(sGuard), cx = x + 17;
+      rect(o, x, 148, 34, 108, { stroke: C.yellow, fill: C.yellowBg });
+      mid(o, cx, 134, head, { size: 13, fill: C.yellow, weight: 600 });
+      mid(o, cx, 280, a, { size: 13 });
+      mid(o, cx, 298, b, { size: 13 });
+      return o;
+    });
+    const cheapHead = txt(sGuard, 60, 356, "cheap and deterministic:", { fill: C.muted });
+    const cheap = [["regex filters", 140], ["JSON schema check", 180], ["allow or block list", 180], ["length and format", 170], ["SQL or code parser", 180]]
+      .reduce((acc, [s, w]) => { acc.out.push(chip(sGuard, acc.x, 370, w, s, { stroke: C.green })); acc.x += w + 16; return acc; }, { x: 60, out: [] }).out;
+    const cost = g(sGuard);
+    txt(cost, 60, 452, "check in code", { size: 14 });
+    rect(cost, 200, 438, 10, 20, { fill: C.green, stroke: C.green, rx: 2 });
+    txt(cost, 222, 454, "milliseconds", { fill: C.green, size: 14 });
+    txt(cost, 60, 496, "LLM judge call", { size: 14 });
+    const slow = rect(sGuard, 200, 482, 10, 20, { fill: C.red, stroke: C.red, rx: 2 });
+    const slowNote = txt(sGuard, 752, 498, "2 to 3 seconds, on every reply", { fill: C.red, size: 14 });
+    hide(path, flow, gates, cheapHead, cheap, cost, slow, slowNote);
+
+    /* ---------- scene 6: when it fires ---------- */
+    const sFire = g();
+    const piiIn = box(sFire, 40, 96, 270, 62, "reply holds a card-like number", "drafted email to a vendor");
+    const piiA = arrow(sFire, 316, 127, 374, 127);
+    const piiG = box(sFire, 380, 96, 200, 62, "personal data check", "fires, and is logged", { stroke: C.yellow });
+    const piiB = arrow(sFire, 586, 127, 644, 127, C.red);
+    const piiOut = box(sFire, 650, 96, 300, 62, "block: send a safe message", "“please review the source data”", { stroke: C.red });
+    const sqlIn = box(sFire, 40, 196, 270, 62, "generated SQL for a report", "does not parse");
+    const sqlA = arrow(sFire, 316, 227, 374, 227);
+    const sqlG = box(sFire, 380, 196, 200, 62, "SQL parser", "fires, and is logged", { stroke: C.yellow });
+    const sqlB = arrow(sFire, 586, 227, 644, 227);
+    const sqlR = box(sFire, 650, 196, 200, 62, "retry once", "new LLM call");
+    const sqlC = arrow(sFire, 856, 227, 904, 227, C.red);
+    const sqlOut = box(sFire, 910, 196, 250, 62, "ask the user to rephrase", "if the retry fails too", { stroke: C.red });
+    const other = txt(sFire, 650, 290, "other choice: fall back to a simpler model or code path", { size: 13, fill: C.muted });
+    const falseHead = txt(sFire, 40, 342, "200 replies that were fine", { fill: C.muted, size: 13 });
+    const okGrid = g(sFire);
+    const cells = [];
+    for (let r = 0; r < 8; r++) for (let c = 0; c < 25; c++) cells.push(el("rect", { x: 40 + c * 19, y: 356 + r * 19, width: 13, height: 13, rx: 2, fill: C.green }, okGrid));
+    const oneBad = txt(sFire, 40, 530, "1 blocked in 200 is under the 1% limit", { size: 13, fill: C.red });
+    const order = g(sFire);
+    txt(order, 600, 362, "Set the must-pass bars first", { weight: 600, size: 17 });
+    box(order, 600, 380, 440, 56, "personal data in outgoing mail", "safety: never relaxed", { stroke: C.red });
+    box(order, 600, 450, 440, 56, "reply is too wordy", "quality preference: tune over time");
+    hide(piiIn, piiA, piiG, piiB, piiOut, sqlIn, sqlA, sqlG, sqlB, sqlR, sqlC, sqlOut, other, falseHead, okGrid, oneBad, order);
+
+    /* ---------- scene 7: judge drift ---------- */
+    const sDrift = g();
+    const dHead = txt(sDrift, 60, 116, "ten ticket replies, graded by both", { fill: C.muted });
+    const judgeLab = txt(sDrift, 60, 244, "judge says", { weight: 600, size: 17, fill: C.blue });
+    const teamLab = txt(sDrift, 60, 340, "team says", { weight: 600, size: 17 });
+    const start = [1, 1, 0, 1, 1, 0, 1, 1, 0, 1];
+    function verdict(x, y, v) {
+      const o = g(sDrift), c = v ? C.green : C.red;
+      rect(o, x, y, 56, 56, { fill: v ? C.greenBg : C.redBg, stroke: c });
+      mid(o, x + 28, y + 36, v ? "pass" : "fail", { fill: c, size: 14, weight: 600 });
+      return o;
+    }
+    const jRow = start.map((v, i) => verdict(240 + i * 88, 210, v));
+    const tRow = start.map((v, i) => verdict(240 + i * 88, 306, v));
+    const jNew = [2, 5].map((i) => verdict(240 + i * 88, 210, 1 - start[i]));
+    const tNew = [3, 7].map((i) => verdict(240 + i * 88, 306, 1 - start[i]));
+    const rings = [2, 3, 5, 7].map((i) => rect(sDrift, 233 + i * 88, 202, 70, 168, { fill: "none", stroke: C.yellow, sw: 2.5 }));
+    const cause1 = g(sDrift);
+    chip(cause1, 380, 140, 440, "cause 1: the provider updates the judge's model", { stroke: C.yellow });
+    mid(cause1, 600, 190, "an alias can change overnight", { size: 13, fill: C.muted });
+    const cause2 = g(sDrift);
+    chip(cause2, 450, 402, 440, "cause 2: the team's standard for correct moves", { stroke: C.yellow });
+    mid(cause2, 670, 454, "the judge still follows the old labels", { size: 13, fill: C.muted });
+    const agree = mid(sDrift, 600, 510, "when validated: they agree on 10 of 10", { fill: C.green, size: 17, weight: 600 });
+    const disagree = mid(sDrift, 600, 510, "later: they agree on 6 of 10, and nothing raised an error", { fill: C.red, size: 17, weight: 600 });
+    hide(dHead, judgeLab, teamLab, jRow, tRow, jNew, tNew, rings, cause1, cause2, agree, disagree);
+
+    /* ---------- scene 8: revalidating ---------- */
+    const sCheck = g();
+    const every = txt(sCheck, 30, 108, "every few weeks", { fill: C.yellow, weight: 600 });
+    const chain = [["sample traces", "recent production"], ["label by hand", "fresh human labels"], ["recompute", "TPR and TNR"],
+                   ["fix the judge", "prompt or examples"], ["validate", "then redeploy"]]
+      .map(([a, b], i) => box(sCheck, 30 + i * 235, 126, 200, 70, a, b, { subSize: 13 }));
+    const links = [0, 1, 2, 3].map((i) => arrow(sCheck, 234 + i * 235, 161, 261 + i * 235, 161));
+    function meter(y, label, sub, w) {
+      const o = g(sCheck);
+      txt(o, 60, y + 14, label, { weight: 600, size: 17 });
+      txt(o, 60, y + 36, sub, { size: 13, fill: C.muted });
+      rect(o, 420, y, 620, 34, { rx: 4 });
+      const bar = rect(o, 420, y, w, 34, { fill: C.greenBg, stroke: C.green, rx: 4 });
+      line(o, 900, y - 10, 900, y + 44, { stroke: C.yellow, sw: 2.5, dash: "5 4" });
+      return { o, bar };
+    }
+    const tpr = meter(256, "TPR", "real passes the judge calls pass", 560);
+    const tnr = meter(342, "TNR", "real fails the judge calls fail", 550);
+    const bar = txt(sCheck, 900, 236, "your threshold", { anchor: "middle", size: 13, fill: C.yellow });
+    const low = txt(sCheck, 1056, 364, "too low", { fill: C.red, weight: 600 });
+    const back = txt(sCheck, 1056, 364, "restored", { fill: C.green, weight: 600 });
+    const pins = g(sCheck);
+    chip(pins, 140, 440, 430, "pin exact judge versions, in CI and production", { stroke: C.green });
+    chip(pins, 630, 440, 430, "swap the judge's model: run full validation again", { stroke: C.green });
+    hide(every, chain, links, tpr.o, tnr.o, bar, low, back, pins);
+
+    /* ---------- scene 9: the flywheel ---------- */
+    const sWheel = g();
+    const wheel = [[50, 90, "1. deploy with logging", "staff can now ask for shared mailboxes", "every CI check passes"],
+                   [730, 90, "2. monitor", "a week later, “wrong queue” failures spike", "users with mail requests give up more often"],
+                   [730, 400, "3. error analysis, update evals", "tickets go to “IT-Mail”,", "a queue that does not exist"],
+                   [50, 400, "4. fix, run CI, redeploy", "real queue names go into the system prompt", "failure rate drops"]]
+      .map(([x, y, head, a, b]) => {
+        const o = g(sWheel);
+        o._rect = rect(o, x, y, 420, 120);
+        mid(o, x + 210, y + 34, head, { weight: 600, size: 17 });
+        mid(o, x + 210, y + 72, a, { size: 14 });
+        mid(o, x + 210, y + 96, b, { size: 14, fill: C.muted });
+        return o;
+      });
+    const spokes = [arrow(sWheel, 476, 150, 722, 150), arrow(sWheel, 940, 216, 940, 394), arrow(sWheel, 724, 460, 478, 460), arrow(sWheel, 260, 394, 260, 216)];
+    const gain = g(sWheel);
+    mid(gain, 600, 262, "what the suite gains", { fill: C.muted, size: 13 });
+    chip(gain, 390, 276, 420, "5 to 10 golden examples of this failure", { stroke: C.yellow });
+    chip(gain, 390, 316, 420, "a code check: is the queue on the real list?", { stroke: C.yellow });
+    const retire = mid(sWheel, 600, 372, "also retire examples that no longer match the system", { size: 13, fill: C.muted });
+    hide(wheel, spokes, gain, retire);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["CI", "known failures, before merge"], ["guardrails", "during the request"], ["monitoring", "new failures, on live traffic"], ["judge re-check", "fresh human labels"]]
+      .map(([a, b], i) => box(sRecap, 45 + i * 282, 84, 262, 62, a, b, { size: 17, subSize: 13 }));
+    const weak = txt(sRecap, 45, 183, "the loop weakens when:", { fill: C.red, size: 14 });
+    const traps = [["golden set stays frozen", 190], ["metrics clash, no priority", 200], ["product signals ignored", 190], ["nobody reads traces", 165]]
+      .reduce((acc, [s, w]) => { acc.out.push(chip(sRecap, acc.x, 163, w, s, { stroke: C.red })); acc.x += w + 12; return acc; }, { x: 225, out: [] }).out;
+    hide(recap, weak, traps);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to([mon.head, mon.agent], { autoAlpha: 1 }, "<")
+      .to([mon.a1, mon.call, mon.a2, mon.res], { autoAlpha: 1, duration: 0.3, stagger: 0.25 })
+      .to(same, { autoAlpha: 1 }, "+=0.3")
+      .to([thu.head, thu.agent], { autoAlpha: 1 })
+      .to(thu.agent._rect, { stroke: C.yellow, duration: 0.3 })
+      .to([thu.a1, thu.call, thu.a2, thu.res], { autoAlpha: 1, duration: 0.3, stagger: 0.35 })
+      .to(real, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sBreak, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(set, { autoAlpha: 1 })
+      .to(kinds, { autoAlpha: 1, duration: 0.35, stagger: 0.25 })
+      .to(size, { autoAlpha: 1, duration: 0.3 })
+      .to([propose, ...changes, toSet], { autoAlpha: 1, duration: 0.3, stagger: 0.08 })
+      .to([toChecks, ...checks], { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to(marks, { autoAlpha: 1, duration: 0.3, stagger: 0.3 })
+      .to([kinds[1]._rect, checks[1]._rect], { stroke: C.red, duration: 0.3 })
+      .to([toGate, gate], { autoAlpha: 1 });
+
+    step();
+    tl.to(sCI, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([goldHead, gold], { autoAlpha: 1 })
+      .to([prodHead, prod], { autoAlpha: 1 }, "+=0.3")
+      .to(smoke, { autoAlpha: 1 }, "+=0.2")
+      .to([divider, leak], { autoAlpha: 1 }, "+=0.4")
+      .to([copy1, copy2], { autoAlpha: 1, duration: 0.3 })
+      .to(copy1, { x: 295, y: -30, duration: 0.8, ease: "power2.inOut" })
+      .to(copy2, { x: 295, y: 92, duration: 0.8, ease: "power2.inOut" }, "<0.2")
+      .to([copy1._rect, copy2._rect, ...prompts.map((p) => p.firstChild)], { stroke: C.red, duration: 0.3 })
+      .to(seen, { autoAlpha: 1 }, "<")
+      .to(diff, { autoAlpha: 1 }, "+=0.5");
+
+    step();
+    tl.to(sGreen, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([vA, card, ...rigid], { autoAlpha: 1 })
+      .to([vArrow, vB], { autoAlpha: 1 })
+      .to(first, { autoAlpha: 1 }, "+=0.2")
+      .to([pass, fail], { autoAlpha: 1, stagger: 0.25 })
+      .to(cuts, { scaleX: 1, duration: 0.35, stagger: 0.25 })
+      .to(keep, { autoAlpha: 1 })
+      .to(again, { autoAlpha: 1 })
+      .to(story, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sUp, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([session, trace], { autoAlpha: 1 })
+      .to(spans, { autoAlpha: 1, duration: 0.25, stagger: 0.22 })
+      .to(next, { autoAlpha: 1, duration: 0.3 })
+      .to([sample, evals], { autoAlpha: 1, stagger: 0.3 })
+      .to(chart, { autoAlpha: 1 })
+      .to(ranges, { autoAlpha: 1, duration: 0.3, stagger: 0.3 })
+      .to(alert, { autoAlpha: 1, duration: 0.3 })
+      .to(daily, { autoAlpha: 1, duration: 0.3 });
+
+    step();
+    tl.to(sMon, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([...path, ...flow], { autoAlpha: 1, duration: 0.3, stagger: 0.05 })
+      .to(gates, { autoAlpha: 1, stagger: 0.6 }, "+=0.2")
+      .to([cheapHead, ...cheap], { autoAlpha: 1, duration: 0.3, stagger: 0.12 })
+      .to(cost, { autoAlpha: 1 })
+      .to(slow, { autoAlpha: 1, duration: 0.1 })
+      .to(slow, { attr: { width: 540 }, duration: 1.4, ease: "none" })
+      .to(slowNote, { autoAlpha: 1, duration: 0.3 });
+
+    step();
+    tl.to(sGuard, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([piiIn, piiA, piiG], { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to([piiB, piiOut], { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to([sqlIn, sqlA, sqlG], { autoAlpha: 1, duration: 0.3, stagger: 0.15 }, "+=0.3")
+      .to([sqlB, sqlR], { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to([sqlC, sqlOut, other], { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "+=0.2")
+      .to([falseHead, okGrid], { autoAlpha: 1 }, "+=0.3")
+      .to(cells[87], { fill: C.red, duration: 0.3 })
+      .to(oneBad, { autoAlpha: 1, duration: 0.3 })
+      .to(order, { autoAlpha: 1 });
+
+    step();
+    tl.to(sFire, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([dHead, judgeLab, teamLab], { autoAlpha: 1 })
+      .to(jRow, { autoAlpha: 1, duration: 0.2, stagger: 0.05 })
+      .to(tRow, { autoAlpha: 1, duration: 0.2, stagger: 0.05 }, "<0.2")
+      .to(agree, { autoAlpha: 1 })
+      .to(cause1, { autoAlpha: 1 }, "+=0.5")
+      .to([jRow[2], jRow[5]], { autoAlpha: 0, duration: 0.3 })
+      .to(jNew, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(cause2, { autoAlpha: 1 }, "+=0.5")
+      .to([tRow[3], tRow[7]], { autoAlpha: 0, duration: 0.3 })
+      .to(tNew, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(agree, { autoAlpha: 0, duration: 0.2 })
+      .to([...rings, disagree], { autoAlpha: 1, duration: 0.3, stagger: 0.1 });
+
+    step();
+    tl.to(sDrift, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([every, chain[0], links[0], chain[1], links[1], chain[2]], { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to([tpr.o, tnr.o, bar], { autoAlpha: 1 })
+      .to(tnr.bar, { attr: { width: 390 }, fill: C.redBg, stroke: C.red, duration: 0.8 }, "+=0.3")
+      .to(low, { autoAlpha: 1, duration: 0.3 })
+      .to([links[2], chain[3], links[3], chain[4]], { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "+=0.3")
+      .to(low, { autoAlpha: 0, duration: 0.2 })
+      .to(tnr.bar, { attr: { width: 540 }, fill: C.greenBg, stroke: C.green, duration: 0.7 })
+      .to(back, { autoAlpha: 1, duration: 0.3 })
+      .to(pins, { autoAlpha: 1 });
+
+    step();
+    tl.to(sCheck, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(wheel[0], { autoAlpha: 1 })
+      .to(spokes[0], { autoAlpha: 1, duration: 0.3 })
+      .to(wheel[1], { autoAlpha: 1 })
+      .to(wheel[1]._rect, { stroke: C.red, duration: 0.3 })
+      .to(spokes[1], { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(wheel[2], { autoAlpha: 1 })
+      .to(gain, { autoAlpha: 1 }, "+=0.3")
+      .to(spokes[2], { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(wheel[3], { autoAlpha: 1 })
+      .to(wheel[3]._rect, { stroke: C.green, duration: 0.3 })
+      .to([spokes[3], retire], { autoAlpha: 1, duration: 0.3 });
+
+    step();
+    tl.to(sWheel, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 })
+      .to([weak, ...traps], { autoAlpha: 1, duration: 0.3, stagger: 0.15 }, "+=0.2");
+  },
+});
+</script>
+</body>
+</html>

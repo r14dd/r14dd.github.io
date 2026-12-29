@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>From vibe coding to agentic engineering</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s1-01-vibe-to-agentic",
+  minutes: 6,
+  credit: "After Osmani, Agentic Engineering, ch. 1 and 2. The IT helpdesk example is invented.",
+  steps: [
+    { title: "Written in minutes, checked by hand",
+      text: "An <em>agent</em> is an AI that edits code, runs it and tries again on its own. Put one on your bank’s IT helpdesk tool and it finishes changes far faster than you can read them. Every “done” that nothing has verified lands on your desk." },
+    { title: "The hard part moved",
+      text: "The inner loop is write, run, fix, and agents now do it well. The outer loop is deciding what to build, checking it, integrating, shipping and running it. What has not sped up is a person becoming sure that a change is right." },
+    { title: "Vibe coding: accept it all, read none of it",
+      text: "Take every change, never open the <em>diff</em> (the lines that changed), paste errors straight back. That suits a prototype you will throw away or a script only you run. The trouble starts when the habit moves to an app that other people depend on." },
+    { title: "Did anything replace the reading?",
+      text: "Careful engineers skip lines too. Unread code is still engineering when two things stand in: a check that would catch it being wrong, independent of whichever agent wrote it, plus someone who approves it and can say why it was safe. That is <em>agentic engineering</em>." },
+    { title: "Four pillars: plan, direct, test, own",
+      text: "Agents do most of the building. You own what gets built, how it is verified and whether it ships. Testing carries the most weight: checks the agent can run for itself tell it when it is done, and the other three pillars lean on them." },
+    { title: "The author does not grade the work",
+      text: "A second copy of the same model catches crude failures but shares the first one’s blind spots. Real independence needs another source of truth: a person’s written spec, a reference version, or a test of what the user actually does." },
+    { title: "One ladder was asking two questions",
+      text: "A popular ladder rates agent use in eight rungs. Five describe a single agent and three are about running many. Split them: how far does one agent go before it needs you, and how many run at once, with who coordinating?" },
+    { title: "Five stages up the diagonal",
+      text: "At S1 you approve each step that matters. At S3 you set a goal and check the evidence later. At S5 a manager agent runs the others and you handle exceptions. Choose a stage for each task: a higher number is not a badge." },
+    { title: "Autonomy follows verification",
+      text: "Stakes say how much checking a task needs. The checking you actually have caps the stage. So risky code with strong checks can run higher than a tame task nothing can verify. When a check turns out to mislead, the stage drops until it is fixed." },
+    { title: "Three questions before you move up",
+      text: "Weak answers mean that what looks like autonomy is unverified work. Do not skip the second one: build the escape route first. An off switch (a feature flag) or a release to 1% of traffic means a one-way door now opens both ways." },
+    { title: "What to remember",
+      text: "Code got cheap; being sure it is right did not. Where you stop reading, put an independent check and a named owner. Give an agent only the autonomy you can check and undo. Next: what an agent is made of." },
+  ],
+  quiz: [
+    { q: "When does unread code count as vibe coding?",
+      options: ["Whenever an agent wrote it", "No check would catch it and nobody owns it", "Whenever a person skipped some lines"], answer: 1,
+      why: "Unread is fine when an independent check and an owner stand in." },
+    { q: "A second copy of the same model reviews the code. What is weak?",
+      options: ["It takes longer than a person", "It cannot find any bug at all", "It shares the author’s blind spots"], answer: 2,
+      why: "Independence needs a different source of truth." },
+    { q: "Which task can safely run with more autonomy?",
+      options: ["Risky code with strong tests and rollback", "Whatever the agent sounds sure about", "A tame task that nothing can verify"], answer: 0,
+      why: "The checking you have sets the ceiling, not the confidence." },
+    { q: "What are the two axes of the map?",
+      options: ["Model size and price per call", "Autonomy per agent and orchestration", "Lines written and lines read"], answer: 1,
+      why: "How far one agent goes, and how many run with who coordinating." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, hide, tl, step }) {
+    const mid = { anchor: "middle" };
+
+    /* ---------- scene 0: the review pile ---------- */
+    const sPile = g();
+    const writer = box(sPile, 50, 205, 200, 90, "agent", "writes and tests code", { stroke: C.blue, size: 18, subSize: 13 });
+    const you = box(sPile, 965, 205, 185, 90, "you", "read one at a time", { size: 18, subSize: 13 });
+    const cards = ["VPN reset", "ticket search", "email wording", "printer form", "asset list", "login banner",
+                   "FAQ page", "leave request", "audit export", "chat reply", "queue filter", "status page"].map((s, i) => {
+      const x = 320 + (i % 4) * 150, y = 160 + Math.floor(i / 4) * 66;
+      const c = box(sPile, x, y, 138, 54, s, "says “done”", { size: 13 });
+      c._from = { x: 80 - x, y: 223 - y };
+      gsap.set(c, c._from);
+      return c;
+    });
+    const reading = txt(sPile, 1057, 392, "reading this one", { anchor: "middle", size: 13, fill: C.muted });
+    const waiting = txt(sPile, 614, 400, "the rest wait, and nothing has checked them", { anchor: "middle", size: 17, fill: C.yellow, weight: 600 });
+    hide(writer, you, cards, reading, waiting);
+
+    /* ---------- scene 1: inner and outer loop ---------- */
+    const sLoops = g();
+    const CX = 600, CY = 305;
+    const at = (r, deg) => [CX + r * Math.cos((deg * Math.PI) / 180), CY + r * Math.sin((deg * Math.PI) / 180)];
+    const ringIn = el("circle", { cx: CX, cy: CY, r: 82, fill: "none", stroke: C.blue, "stroke-width": 2 }, sLoops);
+    const ringOut = el("circle", { cx: CX, cy: CY, r: 185, fill: "none", stroke: C.line, "stroke-width": 2 }, sLoops);
+    const runner = (r, color) => {
+      const o = g(sLoops);
+      el("circle", { cx: at(r, -90)[0], cy: at(r, -90)[1], r: 9, fill: color }, o);
+      gsap.set(o, { svgOrigin: `${CX} ${CY}` });
+      return o;
+    };
+    const fast = runner(82, C.blue), slow = runner(185, C.yellow);
+    const inner = ["write", "run", "fix"].map((s, i) => {
+      const [x, y] = at(82, -30 + i * 120);
+      return chip(sLoops, x - 35, y - 15, 70, s, { stroke: C.blue });
+    });
+    const outer = ["decide", "check", "integrate", "ship", "operate"].map((s, i) => {
+      const [x, y] = at(185, -54 + i * 72);
+      return chip(sLoops, x - 52, y - 15, 104, s);
+    });
+    const inNote = g(sLoops);
+    txt(inNote, 70, 290, "inner loop", { size: 19, weight: 600, fill: C.blue });
+    txt(inNote, 70, 316, "agents took it first", { fill: C.muted });
+    const outNote = g(sLoops);
+    txt(outNote, 890, 290, "outer loop", { size: 19, weight: 600, fill: C.yellow });
+    txt(outNote, 890, 316, "still moves at your pace", { fill: C.muted });
+    hide(ringIn, ringOut, fast, slow, inner, outer, inNote, outNote);
+
+    /* ---------- scene 2: vibe coding ---------- */
+    const sVibe = g();
+    const diff = g(sVibe);
+    rect(diff, 70, 140, 290, 210);
+    txt(diff, 90, 172, "the diff: lines that changed", { weight: 600 });
+    [[C.green, "+", 210], [C.green, "+", 160], [C.red, "−", 185], [C.green, "+", 225], [C.red, "−", 130], [C.green, "+", 175]].forEach(([c, mark, w], i) => {
+      txt(diff, 96, 206 + i * 25, mark, { anchor: "middle", fill: c, weight: 700 });
+      rect(diff, 114, 196 + i * 25, w, 10, { fill: c, stroke: c, rx: 3 });
+    });
+    const unread = txt(sVibe, 215, 382, "nobody opens it", { anchor: "middle", fill: C.red, weight: 600 });
+    const accept = chip(sVibe, 135, 402, 160, "accept all", { h: 38, size: 15, stroke: C.blue });
+    const toMine = arrow(sVibe, 372, 215, 688, 180), toTheirs = arrow(sVibe, 372, 275, 688, 375);
+    const mine = g(sVibe);
+    box(mine, 700, 125, 420, 110, "a script only you run", "a miss costs you a rerun", { stroke: C.green, size: 17, subSize: 13 });
+    txt(mine, 700, 260, "fine: vibe away", { fill: C.green, weight: 600 });
+    const theirs = g(sVibe);
+    box(theirs, 700, 320, 420, 110, "the helpdesk app the whole bank uses", "other people live with every miss", { stroke: C.red, size: 17, subSize: 13 });
+    txt(theirs, 700, 455, "same habit, now it hurts", { fill: C.red, weight: 600 });
+    const dot1 = el("circle", { cx: 372, cy: 215, r: 9, fill: C.yellow }, sVibe);
+    const dot2 = el("circle", { cx: 372, cy: 275, r: 9, fill: C.yellow }, sVibe);
+    hide(diff, unread, accept, toMine, toTheirs, mine, theirs, dot1, dot2);
+
+    /* ---------- scene 3: where the line falls ---------- */
+    const sLine = g();
+    const start = box(sLine, 50, 265, 180, 70, "unread change", "same agent, same prompt");
+    const lane = (y0, y, color) => {
+      const o = g(sLine);
+      line(o, 236, y0, 272, y, { stroke: color, sw: 2 });
+      arrow(o, 272, y, 912, y, color);
+      return o;
+    };
+    const laneA = lane(285, 190, C.red), laneB = lane(315, 410, C.green);
+    const gate = (x, y, title, sub) => box(sLine, x, y, 250, 70, title, sub, { size: 15, subSize: 13 });
+    const noCheck = gate(300, 155, "no check", "nothing would notice");
+    const noOwner = gate(600, 155, "no owner", "nobody answers for it");
+    [noCheck, noOwner].forEach((b) => b._rect.setAttribute("stroke-dasharray", "7 6"));
+    const check = gate(300, 375, "independent check", "would catch it being wrong");
+    const owner = gate(600, 375, "named owner", "can say why it was safe");
+    const vibe = box(sLine, 920, 155, 230, 70, "vibe coding", null, { stroke: C.red, size: 17 });
+    const agentic = box(sLine, 920, 375, 230, 70, "agentic engineering", null, { stroke: C.green, size: 17 });
+    hide(start, laneA, laneB, noCheck, noOwner, check, owner, vibe, agentic);
+
+    /* ---------- scene 4: four pillars ---------- */
+    const sPillars = g();
+    const roof = box(sPillars, 130, 90, 940, 48, "ticket: let staff reset their own VPN password", null, { size: 16 });
+    const pillars = [["plan", "write down the goal and how you will know", "a reset link works only once", 140, 195],
+                     ["direct", "set how much freedom and review a task gets", "it touches sign-in, so watch closely", 360, 195],
+                     ["test", "checks the agent runs, fast and repeatable", "open a used link again: it must be refused", 580, 285],
+                     ["own", "a named person approves and can explain it", "you, at the incident review", 890, 170]].map(([name, rule, ex, x, w]) => {
+      const gg = g(sPillars);
+      const hot = name === "test";
+      gg._rect = rect(gg, x, 150, w, 290, { stroke: hot ? C.yellow : C.line });
+      txt(gg, x + w / 2, 186, name, { anchor: "middle", size: 20, weight: 600, fill: hot ? C.yellow : C.ink });
+      para(gg, x + w / 2, 222, w - 30, rule, { anchor: "middle" });
+      line(gg, x + 18, 305, x + w - 18, 305, { stroke: C.line });
+      txt(gg, x + w / 2, 333, "on this ticket", { anchor: "middle", size: 12, fill: C.muted });
+      para(gg, x + w / 2, 361, w - 30, ex, { anchor: "middle", fill: C.muted });
+      return gg;
+    });
+    const lean = g(sPillars);
+    [237, 457, 975].forEach((x) => line(lean, x, 446, x, 478, { stroke: C.yellow, sw: 2 }));
+    line(lean, 237, 478, 975, 478, { stroke: C.yellow, sw: 2 });
+    arrow(lean, 722, 478, 722, 444, C.yellow);
+    txt(lean, 722, 512, "the other three lean on this one", { anchor: "middle", fill: C.yellow, weight: 600 });
+    hide(roof, pillars, lean);
+
+    /* ---------- scene 5: independent checks, as bugs caught and missed ---------- */
+    const sBlind = g();
+    const bugX = (i) => 530 + i * 75;
+    const legend = g(sBlind);
+    txt(legend, bugX(0) - 15, 110, "eight bugs hiding in one change (illustration)", { fill: C.muted, size: 13 });
+    el("circle", { cx: 920, cy: 105, r: 7, fill: C.green }, legend);
+    txt(legend, 933, 110, "caught", { size: 13, fill: C.muted });
+    el("circle", { cx: 1005, cy: 105, r: 6, fill: "none", stroke: C.red, "stroke-width": 2.5 }, legend);
+    txt(legend, 1018, 110, "missed", { size: 13, fill: C.muted });
+    const reviewers = [["the agent that wrote it", "grading itself", [2, 5]],
+                       ["a second copy of the same model", "same blind spots", [2, 5]],
+                       ["a different source of truth", "spec, reference or user-flow test", [0]]].map(([name, sub, missed], r) => {
+      const y = 180 + r * 110;
+      const label = g(sBlind);
+      txt(label, 60, y - 4, name, { size: 17, weight: 600 });
+      txt(label, 60, y + 20, sub, { size: 13, fill: C.muted });
+      const dots = Array.from({ length: 8 }, (_, i) => el("circle", missed.includes(i)
+        ? { cx: bugX(i), cy: y, r: 12, fill: "none", stroke: C.red, "stroke-width": 3 }
+        : { cx: bugX(i), cy: y, r: 13, fill: C.green }, sBlind));
+      return { label, dots };
+    });
+    const shared = [2, 5].map((i) => {
+      const o = g(sBlind);
+      line(o, bugX(i), 196, bugX(i), 274, { stroke: C.red, dash: "4 5" });
+      return o;
+    });
+    const rescued = [2, 5].map((i) => el("circle", { cx: bugX(i), cy: 400, r: 22, fill: "none", stroke: C.yellow, "stroke-width": 2.5 }, sBlind));
+    const rescueNote = txt(sBlind, 600, 480, "what both copies missed, the outside source catches", { anchor: "middle", fill: C.yellow, weight: 600, size: 17 });
+    hide(legend, reviewers.map((r) => [r.label, r.dots]), shared, rescued, rescueNote);
+
+    /* ---------- scene 6: the ladder splits into two axes. Scene 7 reuses the axes. ---------- */
+    const sMap = g();
+    const rungText = ["almost no AI", "agent in the editor, asks first", "same agent, prompts off", "you watch direction, not diffs",
+                      "terminal first", "3 to 5 agents in parallel", "10 or more agents", "your own orchestrator"];
+    const rungs = rungText.map((s, i) => {
+      const many = i > 4, y = 462 - i * 50;
+      return {
+        r: rect(sMap, 440, y, 320, 40, { stroke: many ? C.teal : C.blue, rx: 6 }),
+        t: txt(sMap, 600, y + 25, s, mid),
+      };
+    });
+    const oneTag = g(sMap), manyTag = g(sMap);
+    line(oneTag, 790, 262, 790, 502, { stroke: C.blue, sw: 2.5 });
+    txt(oneTag, 810, 378, "one agent", { fill: C.blue, weight: 600, size: 17 });
+    txt(oneTag, 810, 402, "trusted a little more each rung", { fill: C.muted, size: 13 });
+    line(manyTag, 790, 112, 790, 252, { stroke: C.teal, sw: 2.5 });
+    txt(manyTag, 810, 178, "many agents", { fill: C.teal, weight: 600, size: 17 });
+    txt(manyTag, 810, 202, "split work, settle clashes, check", { fill: C.muted, size: 13 });
+    const yName = g(sMap);
+    txt(yName, 232, 88, "autonomy per agent", { fill: C.blue, weight: 600, size: 16 });
+    txt(yName, 275, 114, "how far one goes before it needs you", { fill: C.muted, size: 13 });
+    const xName = g(sMap);
+    txt(xName, 560, 480, "orchestration", { anchor: "middle", fill: C.teal, weight: 600, size: 16 });
+    txt(xName, 560, 502, "how many run at once, and who coordinates them", { anchor: "middle", fill: C.muted, size: 13 });
+    const fromRungs = g(sMap);
+    txt(fromRungs, 225, 270, "rungs 1 to 5", { anchor: "end", fill: C.blue, size: 13 });
+    txt(fromRungs, 885, 445, "rungs 6 to 8", { fill: C.teal, size: 13 });
+    hide(rungs.map((o) => [o.r, o.t]), oneTag, manyTag, yName, xName, fromRungs);
+
+    /* ---------- scene 7: five stages on the axes ---------- */
+    const sStages = g();
+    const path = line(sStages, 330, 390, 810, 130, { stroke: C.line, dash: "6 6" });
+    const stages = [["S1 Assist", "you approve each step that matters"],
+                    ["S2 Pilot", "one scoped task, you stay close"],
+                    ["S3 Delegate", "goal and stop condition, walk away"],
+                    ["S4 Conduct a few", "several agents, separate slices"],
+                    ["S5 Conduct the fleet", "a manager agent runs them, you get exceptions"]].map(([name, sub], i) => {
+      const x = 330 + i * 120, y = 390 - i * 65;
+      const o = g(sStages);
+      el("circle", { cx: x, cy: y, r: 9, fill: i > 2 ? C.teal : C.blue }, o);
+      txt(o, x + 20, y + 1, name, { weight: 600, size: 16 });
+      txt(o, x + 20, y + 20, sub, { fill: C.muted, size: 13 });
+      return o;
+    });
+    const corners = [[290, 170, "off the diagonal: one agent, long leash", "a hard bug with a failing test"],
+                     [850, 365, "also off it: several, each watched", "services that hold customer data"]].map(([x, y, a, b]) => {
+      const o = g(sStages);
+      el("circle", { cx: x, cy: y, r: 9, fill: "none", stroke: C.yellow, "stroke-width": 2 }, o);
+      txt(o, x + 20, y + 1, a, { fill: C.yellow, size: 14 });
+      txt(o, x + 20, y + 20, b, { fill: C.muted, size: 13 });
+      return o;
+    });
+    hide(path, stages, corners);
+
+    /* ---------- scene 8: the checks set the ceiling ---------- */
+    const sCeil = g();
+    const lv = (s) => 430 - (s - 1) * 65; // y of stage S1..S5
+    const grid = g(sCeil);
+    [1, 2, 3, 4, 5].forEach((s) => {
+      txt(grid, 60, lv(s) + 5, "S" + s, { fill: C.muted });
+      line(grid, 100, lv(s), 730, lv(s), { stroke: C.line });
+    });
+    const heads = [["password-reset rewrite", "high stakes: it guards sign-in", 300], ["help-article writer", "lower stakes: wiki text", 600]].map(([a, b, x]) => {
+      const o = g(sCeil);
+      txt(o, x, 98, a, { anchor: "middle", weight: 600, size: 17 });
+      txt(o, x, 119, b, { anchor: "middle", fill: C.muted, size: 13 });
+      return o;
+    });
+    const tokA = chip(sCeil, 195, lv(1) - 16, 210, "ceiling today", { h: 32, stroke: C.blue, fill: C.blueBg });
+    const tokB = chip(sCeil, 495, lv(1) - 16, 210, "ceiling today", { h: 32, stroke: C.blue, fill: C.blueBg });
+    const proofs = [["strong tests", 135, 110], ["reviewer agent", 255, 125], ["clean rollback", 390, 120]]
+      .map(([s, x, w]) => chip(sCeil, x, 462, w, s, { stroke: C.green }));
+    const noTruth = chip(sCeil, 525, 462, 150, "no source of truth", { stroke: C.red });
+    const struck = line(sCeil, 147, 477, 233, 477, { stroke: C.red, sw: 2.5 });
+    const fooled = txt(sCeil, 300, 522, "the agent rewrote a test so the bug passes", { anchor: "middle", fill: C.red, size: 14 });
+    const model = [["delegation depth", "how much of the job you hand over"],
+                   ["verification depth", "the independent checking behind the result"],
+                   ["stakes", "what a mistake costs"]].map(([a, b], i) => {
+      const o = g(sCeil);
+      txt(o, 790, 180 + i * 72, a, { weight: 600, size: 17 });
+      txt(o, 790, 204 + i * 72, b, { fill: C.muted, size: 14 });
+      return o;
+    });
+    const modelName = txt(sCeil, 790, 130, "the delegation model", { fill: C.muted, size: 14 });
+    const rule = g(sCeil);
+    line(rule, 790, 376, 1150, 376, { stroke: C.line });
+    para(rule, 790, 408, 360, "Never delegate deeper than you can verify.", { fill: C.yellow, size: 17 });
+    hide(grid, heads, tokA, tokB, proofs, noTruth, struck, fooled, modelName, model, rule);
+
+    /* ---------- scene 9: three questions ---------- */
+    const sAsk = g();
+    const cols = [["ask", 230, C.muted], ["unverified work", 600, C.red], ["safe to hand over", 970, C.green]]
+      .map(([s, x, c]) => txt(sAsk, x, 108, s, { anchor: "middle", fill: c, weight: 600 }));
+    const asks = [["How soon would a mistake show?", "when staff start phoning", "an error alert within minutes"],
+                  ["Can we reverse it cleanly?", "repair accounts by hand", "switch a feature flag off"],
+                  ["What would show it is right?", "the agent’s summary says so", "a test the agent did not write"]].map(([q, bad, good], i) => {
+      const y = 130 + i * 100;
+      return {
+        q: box(sAsk, 60, y, 340, 70, q, null, { size: 16 }),
+        bad: box(sAsk, 440, y, 320, 70, bad, null, { size: 15, weight: 400, stroke: C.dimRed }),
+        good: box(sAsk, 800, y, 340, 70, good, null, { size: 15, weight: 400, stroke: C.green }),
+      };
+    });
+    const doors = g(sAsk);
+    box(doors, 190, 455, 300, 60, "one-way door", "no way back once it ships", { stroke: C.dimRed, subSize: 13 });
+    box(doors, 710, 455, 300, 60, "two-way door", "autonomy is cheap here", { stroke: C.green, subSize: 13 });
+    arrow(doors, 500, 485, 700, 485, C.yellow);
+    txt(doors, 600, 472, "flag or 1% release", { anchor: "middle", fill: C.yellow, size: 13 });
+    hide(cols, asks.map((a) => [a.q, a.bad, a.good]), doors);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["check it independently", "not by the agent that wrote it", C.green],
+                   ["name an owner", "who can say why it was safe", C.green],
+                   ["pick a stage per task", "no deeper than you can verify", C.yellow]].map(([a, b, c], i) => {
+      const o = g(sRecap), x = 100 + i * 345;
+      box(o, x, 90, 310, 80, a, b, { stroke: c, size: 17, subSize: 13 });
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to(writer, { autoAlpha: 1 }, "<")
+      .to(you, { autoAlpha: 1 }, "<")
+      .to(cards, { autoAlpha: 1, x: 0, y: 0, duration: 0.55, stagger: 0.22 })
+      .to(cards[3], { x: 988.5 - 770, y: 315 - 160, duration: 0.8, ease: "power2.inOut" }, "+=0.2")
+      .to(cards[3]._rect, { stroke: C.yellow, duration: 0.2 })
+      .to(reading, { autoAlpha: 1 }, "<")
+      .to(waiting, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sPile, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([ringIn, ...inner, fast, inNote], { autoAlpha: 1, duration: 0.3, stagger: 0.05 })
+      .to([ringOut, ...outer, slow, outNote], { autoAlpha: 1, duration: 0.3, stagger: 0.05 })
+      .to(fast, { rotation: 1800, duration: 3.6, ease: "none" })
+      .to(slow, { rotation: 72, duration: 3.6, ease: "none" }, "<")
+      .to(outer[1]._rect, { stroke: C.yellow, fill: C.yellowBg, duration: 0.4 });
+
+    step();
+    tl.to(sLoops, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(diff, { autoAlpha: 1 })
+      .to(accept, { autoAlpha: 1 })
+      .to(accept._rect, { fill: C.blueBg, duration: 0.2 }, "+=0.2")
+      .to(unread, { autoAlpha: 1 }, "<")
+      .to([toMine, mine, dot1], { autoAlpha: 1 }, "+=0.3")
+      .to(dot1, { attr: { cx: 688, cy: 180 }, duration: 0.8, ease: "power1.inOut" })
+      .to([toTheirs, theirs, dot2], { autoAlpha: 1 }, "+=0.4")
+      .to(dot2, { attr: { cx: 688, cy: 375 }, duration: 0.8, ease: "power1.inOut" });
+
+    step();
+    tl.to(sVibe, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(start, { autoAlpha: 1 })
+      .to(laneA, { autoAlpha: 1 })
+      .to([noCheck, noOwner], { autoAlpha: 1, stagger: 0.25 })
+      .to(vibe, { autoAlpha: 1 })
+      .to(laneB, { autoAlpha: 1 }, "+=0.6")
+      .to(check, { autoAlpha: 1 })
+      .to(check._rect, { stroke: C.green, fill: C.greenBg, duration: 0.3 }, "+=0.2")
+      .to(owner, { autoAlpha: 1 })
+      .to(owner._rect, { stroke: C.green, fill: C.greenBg, duration: 0.3 }, "+=0.2")
+      .to(agentic, { autoAlpha: 1 });
+
+    step();
+    tl.to(sLine, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(roof, { autoAlpha: 1 })
+      .to(pillars, { autoAlpha: 1, duration: 0.45, stagger: 0.7 })
+      .to(pillars[2]._rect, { fill: C.yellowBg, attr: { "stroke-width": 3 } }, "+=0.4")
+      .to(lean, { autoAlpha: 1 });
+
+    step();
+    tl.to(sPillars, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([legend, reviewers[0].label], { autoAlpha: 1 })
+      .to(reviewers[0].dots, { autoAlpha: 1, duration: 0.2, stagger: 0.08 })
+      .to(reviewers[1].label, { autoAlpha: 1 }, "+=0.2")
+      .to(reviewers[1].dots, { autoAlpha: 1, duration: 0.2, stagger: 0.08 })
+      .to(shared, { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(reviewers[2].label, { autoAlpha: 1 }, "+=0.4")
+      .to(reviewers[2].dots, { autoAlpha: 1, duration: 0.2, stagger: 0.08 })
+      .to([...rescued, rescueNote], { autoAlpha: 1, stagger: 0.15 });
+
+    step();
+    const seg = (i) => i < 5
+      ? { x: 243, y: 430 - (i + 1) * 66 + 2, width: 14, height: 62 }
+      : { x: 262 + (i - 5) * 203, y: 433, width: 199, height: 14 };
+    tl.to(sBlind, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(rungs.flatMap((o) => [o.r, o.t]), { autoAlpha: 1, duration: 0.4 })
+      .to(oneTag, { autoAlpha: 1 })
+      .to(manyTag, { autoAlpha: 1 }, "+=0.3")
+      .to([oneTag, manyTag, ...rungs.map((o) => o.t)], { autoAlpha: 0, duration: 0.3 }, "+=1.8");
+    rungs.forEach((o, i) => {
+      tl.to(o.r, { attr: seg(i), fill: i < 5 ? C.blue : C.teal, duration: 1.1, ease: "power2.inOut" }, i ? "<" : ">");
+    });
+    tl.to([yName, xName, fromRungs], { autoAlpha: 1, stagger: 0.25 });
+
+    step();
+    tl.to(fromRungs, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(path, { autoAlpha: 1 })
+      .to(stages, { autoAlpha: 1, duration: 0.45, stagger: 0.6 })
+      .to(corners, { autoAlpha: 1, stagger: 0.35 }, "+=0.4");
+
+    step();
+    tl.to([sMap, sStages], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([grid, ...heads, tokA, tokB], { autoAlpha: 1, duration: 0.3 })
+      .to([modelName, ...model], { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "<")
+      .to(proofs[0], { autoAlpha: 1, duration: 0.25 }).to(tokA, { y: -65, duration: 0.35 })
+      .to(proofs[1], { autoAlpha: 1, duration: 0.25 }).to(tokA, { y: -130, duration: 0.35 })
+      .to(proofs[2], { autoAlpha: 1, duration: 0.25 }).to(tokA, { y: -195, duration: 0.35 })
+      .to(noTruth, { autoAlpha: 1 })
+      .to(rule, { autoAlpha: 1 })
+      .to([struck, fooled], { autoAlpha: 1, duration: 0.3 }, "+=0.5")
+      .to(proofs[0]._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "<")
+      .to(tokA, { y: -65, duration: 0.7, ease: "power2.in" });
+
+    step();
+    tl.to(sCeil, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(cols[0], { autoAlpha: 1 })
+      .to(asks.map((a) => a.q), { autoAlpha: 1, duration: 0.3, stagger: 0.25 })
+      .to([cols[1], ...asks.map((a) => a.bad)], { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "+=0.3")
+      .to([cols[2], ...asks.map((a) => a.good)], { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "+=0.5")
+      .to(doors, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(sAsk, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.9 }, "+=0.2");
+  },
+});
+</script>
+</body>
+</html>

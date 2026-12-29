@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Layered architecture</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s5-01-layered",
+  minutes: 6,
+  credit: "After Richards & Ford, Fundamentals of Software Architecture, 2nd ed., ch. 10. The helpdesk ticket app is invented.",
+  steps: [
+    { title: "One new field, four places to edit",
+      text: "Your helpdesk app must show an office floor on each ticket. That touches the form, the routing rules, the queries and the table. Teams that just start coding, without choosing a style, have most likely built this one: <em>layered</em>, or n-tiered." },
+    { title: "Each layer has one job",
+      text: "Four layers is the usual set. Screen code never learns where data comes from, and the rules never learn how it is drawn. Small apps may have three layers and large ones five or more. Business and persistence are sometimes merged." },
+    { title: "Four layers, three ways to ship them",
+      text: "Layers are a logical split. How you deploy them is a separate choice, and the all-in-one form suits apps with an embedded or in-memory database. Traditionally the result is a monolith with one database, the persistence layer often mapping objects to tables." },
+    { title: "Every domain is sliced across the layers",
+      text: "This is technical partitioning: code is grouped by technical job. \"Tickets\" has a piece in every layer, so domain-driven design fits poorly. Specialists can stick to their craft, but the system as a whole is slower to change." },
+    { title: "Closed layers keep a change contained",
+      text: "A <em>closed</em> layer cannot be skipped. A screen-to-queries shortcut reads faster, but then a persistence change reaches two layers. Closed layers give <em>isolation</em>: while contracts hold, a change stays put, so you can even swap the UI framework." },
+    { title: "Add an open layer to enforce a rule",
+      text: "Screens are told not to use the shared code in the business layer, yet they can reach it. Move it to a new <em>services</em> layer below: the closed business layer now blocks them. Mark services <em>open</em> so business can skip it. Document which is which, and why." },
+    { title: "One failure takes down everything",
+      text: "The application is one deployment unit, so it has no fault tolerance. If a small part runs it out of memory, all of it crashes. Availability also suffers because a monolith is slow to come back: the bigger it is, the longer the restart." },
+    { title: "Three changed lines ship the whole app",
+      text: "A tiny fix redeploys everything, bundled with dozens of other changes, so releases are rare and risky. Few people run hours of regression tests for three lines. One help: you can mock or stub an entire layer while testing." },
+    { title: "Cheap and simple, until it grows",
+      text: "Low cost and simplicity are its strengths, and they fade as the code base grows. It is one <em>quantum</em>, so it scales only so far. Caching and threads can make it respond well. Testability stays above one star only because layers can be stubbed." },
+    { title: "When to reach for it",
+      text: "Use it for small apps, tight budgets, or when you must start before the right style is clear. Then keep code reuse low and inheritance shallow, so you can move later. Large systems usually need something more modular." },
+    { title: "What to remember",
+      text: "Layers group code by technical job. Closed layers stop change from spreading, and an open layer is a deliberate, documented exception. It is a sound, cheap start that gets harder to deploy, test and scale as it grows." },
+  ],
+  quiz: [
+    { q: "All layers are closed. Where can screen code send a request?",
+      options: ["Straight to the database, for reads", "Only to the business layer below it", "To any layer with a stable contract"], answer: 1,
+      why: "A closed layer cannot be skipped." },
+    { q: "You add a services layer under business. Why mark it open?",
+      options: ["So screens can call the shared code", "So it can be deployed on its own", "So business can still reach persistence directly"], answer: 2,
+      why: "Business may skip it. Closed business still keeps screens out." },
+    { q: "A report job runs a layered monolith out of memory. What goes down?",
+      options: ["The whole application", "Only the persistence layer", "Only the report screen"], answer: 0,
+      why: "It is one deployment unit, so nothing contains the failure." },
+    { q: "Which project suits the layered style best?",
+      options: ["A large system with spiky traffic", "A small internal tool due next month", "A product whose parts must scale apart"], answer: 1,
+      why: "It is cheap and familiar, but it scales and grows badly." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, tl, step }) {
+    const dashed = (node, dash = "7 5") => { node.setAttribute("stroke-dasharray", dash); return node; };
+    const path = (parent, d, color, dash) => {
+      const p = el("path", { d, fill: "none", stroke: color, "stroke-width": 2 }, parent);
+      return dash ? dashed(p, dash) : p;
+    };
+
+    /* ---------- scene 0: one change, four edits ---------- */
+    const sField = g();
+    const ask = g(sField);
+    txt(ask, 170, 232, "new request", { anchor: "middle", fill: C.muted });
+    note(ask, 68, 246, "put the office floor on every helpdesk ticket", { tilt: -1.2 });
+    const askArrow = arrow(sField, 290, 280, 404, 280);
+    const files = ["ticket form", "routing rules", "ticket queries", "tickets table"].map((s, i) => box(sField, 420, 108 + i * 92, 340, 68, s));
+    const edits = files.map((_, i) => chip(sField, 790, 127 + i * 92, 100, `edit ${i + 1}`, { stroke: C.yellow, ink: C.yellow }));
+    const total = g(sField);
+    txt(total, 930, 270, "one small feature,", { size: 17, weight: 600 });
+    txt(total, 930, 298, "four layers of code", { size: 17, weight: 600 });
+    hide(ask, askArrow, files, edits, total);
+
+    /* ---------- scene 1: the four layers ---------- */
+    const sStack = g();
+    const stack = [["Presentation", "screens and browser traffic"], ["Business", "rules: who gets the ticket, how urgent"],
+                   ["Persistence", "fetches and saves the data"], ["Database", "holds it"]].map(([a, b], i) => {
+      const gg = g(sStack), y = 100 + i * 108;
+      const r = rect(gg, 130, y, 620, 80);
+      txt(gg, 156, y + 46, a, { size: 18, weight: 600 });
+      txt(gg, 330, y + 45, b, { fill: C.muted });
+      gg._rect = r;
+      return gg;
+    });
+    const down = chip(sStack, 790, 125, 160, "open ticket 812", { stroke: C.yellow });
+    const up = chip(sStack, 980, 449, 160, "ticket 812 data", { stroke: C.green });
+    const downLab = txt(sStack, 870, 92, "request goes down", { anchor: "middle", fill: C.yellow, size: 13 });
+    const upLab = txt(sStack, 1060, 92, "data comes back up", { anchor: "middle", fill: C.green, size: 13 });
+    hide(stack, down, up, downLab, upLab);
+
+    /* ---------- scene 2: deployment variants ---------- */
+    const sShip = g();
+    const key = g(sShip);
+    dashed(rect(key, 468, 80, 34, 18, { fill: "none", stroke: C.yellow, rx: 3 }));
+    txt(key, 514, 94, "one deployment unit", { fill: C.yellow, size: 14 });
+    const cols = [["1. database apart", 80], ["2. screens apart too", 470], ["3. everything together", 860]].map(([s, x]) => {
+      const gg = g(sShip);
+      txt(gg, x + 130, 132, s, { anchor: "middle", weight: 600 });
+      ["Presentation", "Business", "Persistence", "Database"].forEach((name, i) => box(gg, x + 30, [166, 236, 292, 386][i], 200, 44, name));
+      return gg;
+    });
+    const units = [[80, 154, 194], [80, 374, 68], [470, 154, 68], [470, 226, 122], [470, 374, 68], [860, 154, 288]]
+      .map(([x, y, h]) => dashed(rect(sShip, x + 10, y, 240, h, { fill: "none", stroke: C.yellow, sw: 2 })));
+    const uses = txt(sShip, 990, 474, "small apps, mobile, many on-prem products", { anchor: "middle", size: 13, fill: C.muted });
+    const oneDb = txt(sShip, 600, 514, "in all of these the database is usually a single one", { anchor: "middle", fill: C.muted });
+    hide(key, cols, units, uses, oneDb);
+
+    /* ---------- scene 3: layers by domain ---------- */
+    const sGrid = g();
+    const rows = ["Presentation", "Business", "Persistence", "Database"];
+    const rowLabels = rows.map((s, i) => txt(sGrid, 270, 182 + i * 78, s, { anchor: "end", weight: 600 }));
+    const domains = ["tickets", "hardware assets", "staff"];
+    const heads = domains.map((s, i) => txt(sGrid, 390 + i * 220, 122, s, { anchor: "middle", fill: C.muted }));
+    const cells = rows.map((_, r) => domains.map((d, c) => {
+      const what = ["screens", "rules", "queries", "tables"][r];
+      return box(sGrid, 290 + c * 220, 145 + r * 78, 200, 64, `${["ticket", "asset", "staff"][c]} ${what}`, null, { weight: 400 });
+    }));
+    const slice = rect(sGrid, 282, 136, 216, 316, { fill: "none", stroke: C.yellow, sw: 3, rx: 12 });
+    const skills = ["front-end skills", "back-end skills", "data access skills", "database skills"]
+      .map((s, i) => chip(sGrid, 950, 162 + i * 78, 180, s));
+    const gain = txt(sGrid, 390, 500, "gain: clear roles, deep speciality", { anchor: "middle", fill: C.green, weight: 600 });
+    const cost = txt(sGrid, 830, 500, "cost: a domain change crosses every layer", { anchor: "middle", fill: C.red, weight: 600 });
+    hide(rowLabels, heads, cells, slice, skills, gain, cost);
+
+    /* ---------- scene 4: closed layers against a shortcut ---------- */
+    const sClosed = g();
+    function side(x, title, color) {
+      const head = txt(sClosed, x + 150, 108, title, { anchor: "middle", fill: color, weight: 600, size: 17 });
+      const layers = ["Presentation", "Business", "Persistence"].map((s, i) => box(sClosed, x, 134 + i * 118, 300, 64, s));
+      const arrows = [arrow(sClosed, x + 150, 201, x + 150, 249), arrow(sClosed, x + 150, 319, x + 150, 367)];
+      return { head, layers, arrows };
+    }
+    const Cl = side(130, "all layers closed", C.green);
+    const Sh = side(730, "screens may skip business", C.red);
+    const cut = g(sClosed);
+    path(cut, "M 1030 166 H 1080 V 402 H 1038", C.red);
+    el("polygon", { points: "1031,402 1040,397 1040,407", fill: C.red }, cut);
+    txt(cut, 1090, 289, "shortcut", { fill: C.red, size: 13 });
+    const moved = [280, 880].map((x) => txt(sClosed, x, 456, "changes what it hands back", { anchor: "middle", fill: C.yellow, size: 14 }));
+    const safe = txt(sClosed, 442, 171, "shielded", { anchor: "start", fill: C.green, size: 13, weight: 600 });
+    const hit = [[442, 289], [1090, 171], [718, 289]].map(([x, y], i) =>
+      txt(sClosed, x, y, "must change", { anchor: i === 2 ? "end" : "start", fill: C.red, size: 13, weight: 600 }));
+    const verdicts = [txt(sClosed, 280, 510, "the change stops one layer up", { anchor: "middle", fill: C.green, size: 17, weight: 600 }),
+                      txt(sClosed, 880, 510, "the change reaches both layers above", { anchor: "middle", fill: C.red, size: 17, weight: 600 })];
+    hide(Cl.head, Cl.layers, Cl.arrows, Sh.head, Sh.layers, Sh.arrows, cut, moved, safe, hit, verdicts);
+
+    /* ---------- scene 5: a new, open services layer ---------- */
+    const sServ = g();
+    const lay = (y, h, name, x = 320) => {
+      const gg = g(sServ);
+      gg._rect = rect(gg, 300, y, 560, h);
+      txt(gg, x, y + h / 2 + 5, name, { weight: 600, size: 16 });
+      return gg;
+    };
+    const pres = lay(96, 66, "Presentation");
+    const busi = lay(222, 80, "Business");
+    const serv = lay(338, 66, "Services (new)", 400);
+    const pers = lay(456, 66, "Persistence");
+    const tag = (y, s, color) => chip(sServ, 190, y, 86, s, { stroke: color, ink: color });
+    const tags = [tag(114, "closed", C.muted), tag(247, "closed", C.muted), tag(474, "closed", C.muted)];
+    const openTag = tag(356, "open", C.yellow);
+    const shared = ["audit log", "date helpers"].map((s, i) => chip(sServ, 560 + i * 145, 247, 130, s, { stroke: C.yellow }));
+    const leak = g(sServ);
+    dashed(line(leak, 697, 164, 697, 242, { stroke: C.red, sw: 2 }), "6 5");
+    el("polygon", { points: "697,245 692,236 702,236", fill: C.red }, leak);
+    txt(leak, 885, 200, "the rule says no,", { fill: C.red });
+    txt(leak, 885, 222, "the structure says yes", { fill: C.red });
+    const block = g(sServ);
+    txt(block, 697, 198, "✕", { anchor: "middle", fill: C.red, size: 22, weight: 700 });
+    line(block, 697, 164, 697, 176, { stroke: C.red, sw: 2 });
+    txt(block, 885, 198, "screens cannot get past", { fill: C.red });
+    txt(block, 885, 220, "the closed business layer", { fill: C.red });
+    const use = g(sServ);
+    arrow(use, 500, 304, 500, 336, C.green);
+    txt(use, 512, 325, "may use it", { fill: C.green, size: 13 });
+    const skip = g(sServ);
+    path(skip, "M 350 304 V 448", C.green, "6 5");
+    el("polygon", { points: "350,454 345,445 355,445", fill: C.green }, skip);
+    txt(skip, 362, 434, "or go straight past", { fill: C.green, size: 13 });
+    const why = g(sServ);
+    note(why, 920, 334, "write down which layers are open, which are closed, and why", { tilt: 1.2, h: 78 });
+    hide(pres, busi, serv, pers, tags, openTag, shared, leak, block, use, skip, why);
+
+    /* ---------- scene 6: one unit, one crash ---------- */
+    const sCrash = g();
+    const unit = dashed(rect(sCrash, 80, 130, 560, 300, { fill: "none", stroke: C.yellow, sw: 2, rx: 14 }));
+    const unitLab = txt(sCrash, 80, 112, "one deployment unit", { fill: C.yellow, weight: 600 });
+    const parts = ["ticket queue", "asset register", "staff directory", "monthly report"]
+      .map((s, i) => box(sCrash, 110 + (i % 2) * 260, 170 + Math.floor(i / 2) * 130, 240, 90, s));
+    const oom = txt(sCrash, 490, 416, "out of memory", { anchor: "middle", fill: C.red, weight: 600 });
+    const dead = txt(sCrash, 360, 468, "the whole application is down", { anchor: "middle", fill: C.red, size: 18, weight: 600 });
+    const rTitle = txt(sCrash, 700, 190, "time to start up again", { weight: 600, size: 17 });
+    const small = g(sCrash);
+    txt(small, 700, 242, "smaller app: about 2 minutes", { fill: C.muted });
+    const smallBar = rect(small, 700, 256, 52, 26, { fill: C.redBg, stroke: C.red, rx: 3 });
+    const large = g(sCrash);
+    txt(large, 700, 332, "most large apps: 15 minutes or more", { fill: C.muted });
+    const largeBar = rect(large, 700, 346, 390, 26, { fill: C.redBg, stroke: C.red, rx: 3 });
+    const more = arrow(large, 1092, 359, 1140, 359, C.red);
+    hide(unit, unitLab, parts, oom, dead, rTitle, small, large, more);
+    gsap.set([smallBar, largeBar], { scaleX: 0, transformOrigin: "0% 50%" });
+
+    /* ---------- scene 7: a tiny change, a big release ---------- */
+    const sRel = g();
+    const relLab = txt(sRel, 420, 100, "next release", { anchor: "middle", weight: 600 });
+    const relBox = rect(sRel, 290, 115, 260, 330, { fill: "none", stroke: C.line, rx: 12 });
+    const fix = chip(sRel, 40, 385, 200, "your fix: 3 lines", { stroke: C.yellow, ink: C.yellow, h: 36 });
+    const others = ["database change", "config change", "new report", "library upgrade", "dozens more changes"]
+      .map((s, i) => chip(sRel, 310, 337 - i * 46, 220, s, { h: 36 }));
+    const ship = g(sRel);
+    arrow(ship, 562, 280, 658, 280, C.red);
+    const whole = box(sRel, 670, 245, 200, 70, "redeploy it all", "the entire unit", { stroke: C.red });
+    const risk = txt(sRel, 770, 344, "rare, high-risk, ceremonial", { anchor: "middle", fill: C.red, size: 14 });
+    const tests = g(sRel);
+    txt(tests, 910, 160, "testing those 3 lines", { weight: 600 });
+    para(tests, 910, 192, 250, "The full regression suite takes hours, if it exists at all. It tends not to get run.", { fill: C.muted });
+    const stub = g(sRel);
+    box(stub, 910, 300, 220, 52, "Business", "under test");
+    arrow(stub, 1020, 356, 1020, 392, C.green);
+    dashed(box(stub, 910, 396, 220, 52, "fake Persistence", "stubbed layer", { stroke: C.green })._rect);
+    hide(relLab, relBox, fix, others, ship, whole, risk, tests, stub);
+
+    /* ---------- scene 8: ratings that decide the fit ---------- */
+    const sRate = g();
+    const strongHead = txt(sRate, 80, 120, "why people pick it", { fill: C.green, weight: 600, size: 17 });
+    const strong = [["low cost", "to build and to maintain"], ["simplicity", "familiar and easy to follow"]]
+      .map(([a, b], i) => box(sRate, 80, 145 + i * 96, 320, 74, a, b, { stroke: C.green, size: 17, subSize: 13 }));
+    const grow = g(sRate);
+    const growBar = rect(grow, 80, 400, 320, 24, { fill: C.line, stroke: C.line, rx: 4 });
+    txt(grow, 80, 452, "code base grows", { fill: C.yellow, weight: 600 });
+    const fades = txt(sRate, 80, 482, "and both strengths fade", { fill: C.yellow });
+    gsap.set(growBar, { scaleX: 0.2, transformOrigin: "0% 50%" });
+    const weakHead = txt(sRate, 520, 120, "what it gives up (stars out of five)", { fill: C.red, weight: 600, size: 17 });
+    const rate = [["elasticity", 1, C.red, "one unit: no part grows alone"], ["scalability", 1, C.red, "quantum of 1, so there is a ceiling"],
+                  ["testability", 2, C.orange, "layers can be mocked or stubbed"], ["responsiveness", 3, C.yellow, "tunable, but little parallelism"]]
+      .map(([name, n, color, reason], i) => {
+        const gg = g(sRate), y = 170 + i * 66;
+        txt(gg, 520, y, name, { size: 16, weight: 600 });
+        for (let k = 0; k < 5; k++) el("circle", { cx: 690 + k * 26, cy: y - 5, r: 9, fill: k < n ? color : "none", stroke: k < n ? color : C.line, "stroke-width": 1.5 }, gg);
+        txt(gg, 836, y, reason, { fill: C.muted, size: 14 });
+        return gg;
+      });
+    const deploy = g(sRate);
+    txt(deploy, 520, 434, "deployability", { size: 16, weight: 600 });
+    txt(deploy, 682, 434, "low", { size: 16, weight: 600, fill: C.red });
+    txt(deploy, 836, 434, "every change ships everything", { fill: C.muted, size: 14 });
+    const sink = txt(sRate, 520, 496, "Pass-through requests (the “sinkhole”) also cost responsiveness.", { fill: C.muted, size: 13 });
+    hide(strongHead, strong, grow, fades, weakHead, rate, deploy, sink);
+
+    /* ---------- scene 9: use it or not ---------- */
+    const sUse = g();
+    const yesHead = txt(sUse, 50, 115, "reach for it", { fill: C.green, weight: 600, size: 17 });
+    const yes = ["small, simple app or website", "very tight budget and deadline", "style still undecided, must start", "main worry: can we deliver at all?"]
+      .map((s, i) => chip(sUse, 50, 138 + i * 52, 320, s, { stroke: C.green, h: 38, size: 14 }));
+    const noHead = txt(sUse, 420, 115, "look elsewhere", { fill: C.red, weight: 600, size: 17 });
+    const no = g(sUse);
+    box(no, 420, 138, 300, 70, "large application or system", "pick a more modular style", { stroke: C.red });
+    const slips = ["maintainability", "agility", "testability", "deployability"].map((s, i) => {
+      const gg = g(sUse), y = 244 + i * 34;
+      txt(gg, 450, y, "↓", { fill: C.red, size: 17, weight: 700 });
+      txt(gg, 474, y, `${s} suffers as it grows`, { size: 14 });
+      return gg;
+    });
+    const elsewhere = txt(sUse, 960, 115, "layers elsewhere", { anchor: "middle", weight: 600, size: 17 });
+    const mini = [["operating system", 780, ["user", "system call interface", "kernel", "hardware"]],
+                  ["network stack", 970, ["application", "transport", "network", "data link", "physical"]]].map(([s, x, list]) => {
+      const gg = g(sUse);
+      txt(gg, x + 85, 148, s, { anchor: "middle", fill: C.muted, size: 13 });
+      list.forEach((name, i) => box(gg, x, 162 + i * 44, 170, 36, name, null, { weight: 400, size: 13 }));
+      return gg;
+    });
+    const later = g(sUse);
+    line(later, 50, 424, 1150, 424, { stroke: C.line });
+    txt(later, 50, 466, "Starting here on purpose, planning to move?", { weight: 600, size: 17 });
+    txt(later, 50, 498, "Little code reuse and shallow inheritance trees keep it modular enough to change style later.", { fill: C.muted });
+    hide(yesHead, yes, noHead, no, slips, elsewhere, mini, later);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["grouped by technical job", false], ["closed layers contain change", true], ["cheap to start, stiff to grow", false]].map(([s, hot], i) => {
+      const o = g(sRecap), x = 100 + i * 345;
+      rect(o, x, 96, 310, 62, { stroke: hot ? C.yellow : C.line, sw: hot ? 2.5 : 1.5 });
+      txt(o, x + 155, 133, s, { anchor: "middle", size: 17, weight: hot ? 600 : 400, fill: hot ? C.yellow : C.ink });
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to(ask, { autoAlpha: 1 }, "<")
+      .to(askArrow, { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(files, { autoAlpha: 1, duration: 0.3, stagger: 0.12 });
+    files.forEach((f, i) => {
+      tl.to(f._rect, { stroke: C.yellow, duration: 0.3 }, "+=0.3")
+        .to(edits[i], { autoAlpha: 1, duration: 0.3 }, "<");
+    });
+    tl.to(total, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sField, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(stack, { autoAlpha: 1, duration: 0.35, stagger: 0.3 })
+      .to([down, downLab], { autoAlpha: 1 }, "+=0.3")
+      .to(down, { y: 324, duration: 1.6, ease: "none" })
+      .to([up, upLab], { autoAlpha: 1 }, "+=0.2")
+      .to(up, { y: -324, duration: 1.6, ease: "none" });
+
+    step();
+    tl.to(sStack, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(cols, { autoAlpha: 1, stagger: 0.15 })
+      .to(key, { autoAlpha: 1 })
+      .to([units[0], units[1]], { autoAlpha: 1 }, "+=0.3")
+      .to([units[2], units[3], units[4]], { autoAlpha: 1 }, "+=0.7")
+      .to(units[5], { autoAlpha: 1 }, "+=0.7")
+      .to(uses, { autoAlpha: 1 }, "<")
+      .to(oneDb, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(sShip, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(rowLabels, { autoAlpha: 1, stagger: 0.08 })
+      .to([...heads, ...cells.flat()], { autoAlpha: 1, duration: 0.3, stagger: 0.04 })
+      .to(slice, { autoAlpha: 1 }, "+=0.4")
+      .to(cells.map((r) => r[0]._rect), { stroke: C.yellow, duration: 0.3, stagger: 0.2 }, "<")
+      .to(skills, { autoAlpha: 1, stagger: 0.12 }, "+=0.3")
+      .to(gain, { autoAlpha: 1 }, "+=0.2")
+      .to(cost, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(sGrid, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([Cl.head, ...Cl.layers, ...Cl.arrows], { autoAlpha: 1, duration: 0.3, stagger: 0.05 })
+      .to([Sh.head, ...Sh.layers, ...Sh.arrows], { autoAlpha: 1, duration: 0.3, stagger: 0.05 }, "<0.3")
+      .to(cut, { autoAlpha: 1 }, "+=0.5")
+      .to([Cl.layers[2]._rect, Sh.layers[2]._rect], { stroke: C.yellow, attr: { "stroke-width": 3 }, duration: 0.3 }, "+=0.6")
+      .to(moved, { autoAlpha: 1 }, "<")
+      .to([Cl.layers[1]._rect, Sh.layers[1]._rect], { stroke: C.red, fill: C.redBg, duration: 0.3 }, "+=0.5")
+      .to([hit[0], hit[2]], { autoAlpha: 1 }, "<")
+      .to(Cl.layers[0]._rect, { stroke: C.green, fill: C.greenBg, duration: 0.3 }, "+=0.5")
+      .to(safe, { autoAlpha: 1 }, "<")
+      .to(Sh.layers[0]._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "<")
+      .to(hit[1], { autoAlpha: 1 }, "<")
+      .to(verdicts, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sClosed, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([pres, busi, pers, ...tags, ...shared], { autoAlpha: 1, duration: 0.3, stagger: 0.05 })
+      .to(leak, { autoAlpha: 1 }, "+=0.4")
+      .to(leak, { autoAlpha: 0, duration: 0.3 }, "+=1.2")
+      .to(serv, { autoAlpha: 1 })
+      .to(shared, { y: 112, duration: 0.8, ease: "power2.inOut" })
+      .to(block, { autoAlpha: 1 }, "+=0.2")
+      .to(openTag, { autoAlpha: 1 }, "+=0.3")
+      .to(use, { autoAlpha: 1 })
+      .to(skip, { autoAlpha: 1 })
+      .to(why, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sServ, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([unit, unitLab, ...parts], { autoAlpha: 1, duration: 0.3, stagger: 0.08 })
+      .to(parts[3]._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "+=0.6")
+      .to(oom, { autoAlpha: 1 }, "<")
+      .to(parts.slice(0, 3).map((p) => p._rect), { stroke: C.red, fill: C.redBg, duration: 0.3, stagger: 0.15 }, "+=0.6")
+      .to(unit, { stroke: C.red, duration: 0.3 }, "<")
+      .to(dead, { autoAlpha: 1 })
+      .to([rTitle, small], { autoAlpha: 1 }, "+=0.3")
+      .to(smallBar, { scaleX: 1, duration: 0.3, ease: "none" })
+      .to(large, { autoAlpha: 1 })
+      .to(largeBar, { scaleX: 1, duration: 1.4, ease: "none" })
+      .to(more, { autoAlpha: 1, duration: 0.3 });
+
+    step();
+    tl.to(sCrash, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([relLab, relBox, fix], { autoAlpha: 1 })
+      .to(fix, { x: 280, duration: 0.7, ease: "power2.inOut" }, "+=0.2")
+      .to(others, { autoAlpha: 1, duration: 0.3, stagger: 0.25 })
+      .to([ship, whole], { autoAlpha: 1 }, "+=0.2")
+      .to(risk, { autoAlpha: 1 })
+      .to(tests, { autoAlpha: 1 }, "+=0.3")
+      .to(stub, { autoAlpha: 1 }, "+=0.5");
+
+    step();
+    tl.to(sRel, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([strongHead, ...strong], { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to([weakHead, ...rate, deploy], { autoAlpha: 1, duration: 0.3, stagger: 0.25 }, "+=0.2")
+      .to(sink, { autoAlpha: 1 })
+      .to(grow, { autoAlpha: 1 }, "+=0.3")
+      .to(growBar, { scaleX: 1, duration: 1.4, ease: "none" })
+      .to(strong.map((b) => b._rect), { stroke: C.line, duration: 1.4 }, "<")
+      .to(strong.map((b) => b._title), { fill: C.muted, duration: 1.4 }, "<")
+      .to(fades, { autoAlpha: 1 });
+
+    step();
+    tl.to(sRate, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([yesHead, ...yes], { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to([noHead, no], { autoAlpha: 1 }, "+=0.3")
+      .to(slips, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(later, { autoAlpha: 1 }, "+=0.3")
+      .to([elsewhere, ...mini], { autoAlpha: 1, stagger: 0.2 }, "+=0.3");
+
+    step();
+    tl.to(sUse, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 });
+  },
+});
+</script>
+</body>
+</html>

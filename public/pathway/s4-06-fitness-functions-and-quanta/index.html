@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fitness functions and the architecture quantum</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s4-06-fitness-functions-and-quanta",
+  minutes: 7,
+  credit: "After Richards & Ford, Fundamentals of Software Architecture, 2nd ed., ch. 6 and 7. The helpdesk assistant example is invented.",
+  steps: [
+    { title: "“Make it fast” is not yet a requirement",
+      text: "Your bank's staff helpdesk assistant must be fast. The developer, operations and the service desk each mean something else by that, so nobody can say whether it passes. Agree one concrete definition per characteristic, and split broad ones until each part can be measured." },
+    { title: "Operational: the average hides the slow ones",
+      text: "Operational measures watch the system run. Here 99 answers take 1 second and one takes 10, yet the average looks healthy. Track the maximum too. Strong teams also model normal behaviour and raise an alarm when live numbers leave the predicted range." },
+    { title: "Structural: count the paths through the code",
+      text: "Some measures read the code itself. Cyclomatic complexity counts the paths through a piece of code: no branch is 1, one <code>if</code> makes 2. It cannot tell a hard problem from a poor design, so a person still judges. Generated code often piles up the accidental kind." },
+    { title: "Process: split “agile” until you can count it",
+      text: "Agility is several characteristics in one, such as modularity, testability and deployability. The last two show up in how you build and ship, so they have numbers. Any number can be gamed: tests with no assertions raise coverage and prove nothing." },
+    { title: "Fitness functions: checks that run themselves",
+      text: "A fitness function is any mechanism that objectively checks a characteristic: the quality gate idea from agents, applied to architecture. It can be a test that fails the build on a dependency cycle, or a production experiment that slows a service to see if the rest copes." },
+    { title: "Which part needs which characteristic?",
+      text: "It is tempting to write one list of characteristics for the whole system. Often that is too blunt. Answering questions must survive the Monday rush; granting access must be secure and auditable. One design for all of it is hard, because the goals pull against each other." },
+    { title: "The quantum: a part that runs on its own",
+      text: "An architecture quantum is the scope of one set of characteristics. It deploys independently, so it includes everything it cannot work without, database too. Code metrics never see that database. And it is cohesive: everything in it serves one purpose." },
+    { title: "Shared wiring makes one quantum",
+      text: "Coupled means a change to one side can break the other. Static coupling is the wiring: what each service depends on. Give both services one database and they are one quantum, however separate the code looks. Couple loosely between quanta, tightly only inside." },
+    { title: "A synchronous call ties two quanta together",
+      text: "Say the Monday rush fires a burst of access requests, and access takes them one at a time. Called synchronously, callers wait and start failing. A queue holds the burst, though a flood that never stops fills it too. A synchronous call can even redraw quantum boundaries." },
+    { title: "Let the scope pick the starting style",
+      text: "If one set of characteristics is enough, a monolith with one database will usually do. If you need several sets, go distributed: draw the quantum boundaries, decide where data lives, then how quanta call each other. The helpdesk has two sets." },
+    { title: "What to remember",
+      text: "Define a characteristic until it can be measured, let a fitness function hold the line, and ask which part actually needs it. The part that runs on its own with those needs is a quantum. Now the four questions." },
+  ],
+  quiz: [
+    { q: "The average response time looks fine, but users complain. What do you add?",
+      options: ["A lower target for the average", "A code coverage report", "A maximum response time measure"], answer: 2,
+      why: "An average can hide a few requests that take far longer." },
+    { q: "Which of these is a fitness function?",
+      options: ["A build test that fails on a dependency cycle", "A wiki page asking for clean modules", "A kickoff talk about the architecture"], answer: 0,
+      why: "It checks the property objectively, with nobody having to remember." },
+    { q: "Two services have separate code but share one database. How many quanta?",
+      options: ["Two, one per service", "One, both depend on the same coupling point", "Three, counting the database"], answer: 1,
+      why: "A shared dependency puts both services in one quantum." },
+    { q: "When is a monolith a reasonable starting choice?",
+      options: ["When test coverage is already high", "When parts need very different characteristics", "When one set of characteristics suits the whole system"], answer: 2,
+      why: "Needs that do not differ by part give no reason to split it." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, hide, prepDraw, tl, step }) {
+    const mid = { anchor: "middle" };
+    const dashed = (parent, x, y, w, h, color) => {
+      const r = rect(parent, x, y, w, h, { fill: "none", stroke: color, rx: 14, sw: 2 });
+      r.setAttribute("stroke-dasharray", "8 6");
+      return r;
+    };
+
+    /* ---------- scene 0: one word, three meanings ---------- */
+    const sFast = g();
+    const ask = chip(sFast, 420, 90, 360, "“the assistant must be fast”", { stroke: C.yellow, h: 44, size: 17 });
+    const who = [["developer", "“quick on average”", 80], ["operations", "“survives the Monday rush”", 460], ["service desk", "“first words appear at once”", 840]]
+      .map(([a, b, x]) => {
+        const gg = g(sFast);
+        arrow(gg, 600, 140, x + 140, 204);
+        box(gg, x, 210, 280, 76, a, b, { size: 16, subSize: 14 });
+        return gg;
+      });
+    const noPass = txt(sFast, 600, 330, "three meanings, no shared pass mark", { anchor: "middle", fill: C.red, size: 17, weight: 600 });
+    const agreed = g(sFast);
+    rect(agreed, 300, 362, 600, 120, { stroke: C.green, fill: C.greenBg });
+    txt(agreed, 600, 394, "one agreed definition", { anchor: "middle", fill: C.green, weight: 600 });
+    txt(agreed, 600, 428, "answer time: average under 2 s, none over 5 s", { anchor: "middle", size: 19 });
+    txt(agreed, 600, 460, "developers, operations and the desk all use these words", { anchor: "middle", fill: C.muted, size: 14 });
+    hide(ask, who, noPass, agreed);
+
+    /* ---------- scene 1: 100 answers on a time axis ---------- */
+    const sAvg = g();
+    const axis = g(sAvg);
+    txt(axis, 600, 106, "answer time of 100 helpdesk requests", { anchor: "middle", fill: C.muted });
+    line(axis, 150, 420, 1140, 420, { stroke: C.line, sw: 2 });
+    for (let s = 0; s <= 11; s++) {
+      line(axis, 150 + s * 90, 420, 150 + s * 90, 428, { stroke: C.line });
+      txt(axis, 150 + s * 90, 448, s + " s", { anchor: "middle", fill: C.muted, size: 13 });
+    }
+    const dots = [];
+    for (let i = 0; i < 99; i++) dots.push(el("circle", { cx: 200 + (i % 9) * 10, cy: 408 - Math.floor(i / 9) * 10, r: 3.6, fill: C.blue }, sAvg));
+    const many = txt(sAvg, 300, 360, "99 answers, 1 s each", { size: 14, fill: C.blue });
+    const slow = g(sAvg);
+    el("circle", { cx: 1050, cy: 408, r: 6, fill: C.red }, slow);
+    txt(slow, 1050, 385, "1 answer, 10 s", { anchor: "middle", size: 14, fill: C.red });
+    const avg = g(sAvg);
+    line(avg, 249, 180, 249, 420, { stroke: C.yellow, sw: 2, dash: "6 5" });
+    txt(avg, 263, 194, "average 1.1 s: looks healthy", { fill: C.yellow, weight: 600, size: 16 });
+    const max = g(sAvg);
+    line(max, 1050, 180, 1050, 368, { stroke: C.red, sw: 2, dash: "6 5" });
+    txt(max, 1036, 194, "maximum 10 s: someone waited", { anchor: "end", fill: C.red, weight: 600, size: 16 });
+    const range = txt(sAvg, 600, 510, "further still: learn the normal range from history, alarm outside it", { anchor: "middle", fill: C.muted, size: 14 });
+    hide(axis, dots, many, slow, avg, max, range);
+
+    /* ---------- scene 2: paths through a function ---------- */
+    const sCc = g();
+    const flow = g(sCc);
+    const diamond = (cy, s) => {
+      el("polygon", { points: `350,${cy - 38} 470,${cy} 350,${cy + 38} 230,${cy}`, fill: C.panel, stroke: C.line, "stroke-width": 1.5 }, flow);
+      txt(flow, 350, cy + 5, s, { anchor: "middle", size: 13 });
+    };
+    box(flow, 250, 82, 200, 46, "route_ticket");
+    arrow(flow, 350, 128, 350, 150);
+    diamond(190, "password reset?");
+    arrow(flow, 470, 190, 556, 190);
+    txt(flow, 512, 180, "yes", { anchor: "middle", size: 13, fill: C.muted });
+    box(flow, 560, 166, 180, 48, "send reset link");
+    arrow(flow, 350, 228, 350, 270);
+    txt(flow, 362, 254, "no", { size: 13, fill: C.muted });
+    diamond(310, "needs access?");
+    arrow(flow, 470, 310, 556, 310);
+    txt(flow, 512, 300, "yes", { anchor: "middle", size: 13, fill: C.muted });
+    box(flow, 560, 286, 180, 48, "open approval");
+    arrow(flow, 350, 348, 350, 414);
+    txt(flow, 362, 386, "no", { size: 13, fill: C.muted });
+    box(flow, 250, 418, 200, 48, "queue for a person");
+    /* each polyline adds only the new stretch of its path, so all three routes stay lit */
+    const paths = ["350,128 350,152 470,190 556,190", "350,152 230,190 350,228 350,272 470,310 556,310",
+                   "350,272 230,310 350,348 350,416"]
+      .map((points) => prepDraw(el("polyline", { points, fill: "none", stroke: C.yellow, "stroke-width": 4, "stroke-linejoin": "round" }, sCc)));
+    const counts = ["paths so far: 1", "paths so far: 2", "complexity: 3 paths"].map((s) => chip(sCc, 810, 100, 320, s, { stroke: C.yellow, h: 44, size: 18 }));
+    const why = g(sCc);
+    txt(why, 970, 220, "why is the count high?", { anchor: "middle", weight: 600, size: 17 });
+    box(why, 810, 244, 320, 70, "essential", "the problem really is that tangled", { subSize: 14, stroke: C.green });
+    box(why, 810, 330, 320, 70, "accidental", "poor design: split it up", { subSize: 14, stroke: C.red });
+    txt(why, 970, 436, "the number alone cannot say which", { anchor: "middle", fill: C.muted, size: 14 });
+    hide(flow, paths, counts, why);
+
+    /* ---------- scene 3: agility split into countable things ---------- */
+    const sProc = g();
+    const agile = box(sProc, 490, 80, 220, 54, "agility", "too broad to measure", { size: 17, stroke: C.yellow });
+    const kids = [["modularity", 90], ["testability", 480], ["deployability", 870]].map(([s, x]) => {
+      const gg = g(sProc);
+      arrow(gg, 600, 136, x + 120, 190);
+      box(gg, x, 194, 240, 46, s, null, { size: 16 });
+      return gg;
+    });
+    const nums = [
+      chip(sProc, 60, 260, 300, "a matter of code structure", { ink: C.muted }),
+      chip(sProc, 450, 260, 300, "share of code the tests run", { stroke: C.blue }),
+      chip(sProc, 840, 260, 300, "share of deploys that succeed", { stroke: C.blue }),
+      chip(sProc, 840, 298, 300, "how long a deploy takes", { stroke: C.blue }),
+      chip(sProc, 840, 336, 300, "bugs that deploys bring in", { stroke: C.blue }),
+    ];
+    const game = g(sProc);
+    rect(game, 190, 410, 330, 96);
+    txt(game, 212, 443, "def test_password_reset():", { size: 15 });
+    txt(game, 244, 468, "reset_password(user)", { size: 15 });
+    txt(game, 244, 492, "# no assert", { size: 14, fill: C.red });
+    const cov = chip(sProc, 580, 440, 200, "coverage goes up", { stroke: C.green, h: 36, size: 15 });
+    const proves = txt(sProc, 830, 463, "and nothing was verified", { fill: C.red, size: 17, weight: 600 });
+    hide(agile, kids, nums, game, cov, proves);
+
+    /* ---------- scene 4: fitness functions in the build and in production ---------- */
+    const sFit = g();
+    const inBuild = g(sFit);
+    txt(inBuild, 300, 98, "in the build", { anchor: "middle", weight: 600, size: 18 });
+    box(inBuild, 220, 126, 160, 54, "chat");
+    box(inBuild, 70, 290, 160, 54, "access");
+    box(inBuild, 370, 290, 160, 54, "audit");
+    const deps = [arrow(sFit, 345, 184, 440, 284), arrow(sFit, 364, 318, 238, 318), arrow(sFit, 160, 284, 255, 184)];
+    const redDeps = [arrow(sFit, 345, 184, 440, 284, C.red), arrow(sFit, 364, 318, 238, 318, C.red), arrow(sFit, 160, 284, 255, 184, C.red)];
+    const failed = chip(sFit, 150, 382, 300, "✕ cycle test fails the build", { stroke: C.red, fill: C.redBg, h: 40, size: 15 });
+    const review = txt(sFit, 300, 454, "a code review would catch it too late", { anchor: "middle", fill: C.muted, size: 14 });
+    const inProd = g(sFit);
+    line(inProd, 600, 90, 600, 470, { stroke: C.line });
+    txt(inProd, 900, 98, "in production", { anchor: "middle", weight: 600, size: 18 });
+    box(inProd, 650, 250, 180, 70, "assistant");
+    const search = box(inProd, 960, 250, 180, 70, "article search");
+    arrow(inProd, 836, 285, 954, 285);
+    const delay = g(sFit);
+    chip(delay, 950, 158, 200, "experiment: add delay", { stroke: C.orange, fill: C.yellowBg });
+    arrow(delay, 1050, 192, 1050, 244, C.orange);
+    const still = chip(sFit, 710, 382, 380, "does the assistant still answer well?", { stroke: C.yellow, h: 40, size: 15 });
+    const others = txt(sFit, 900, 454, "other checks hunt open ports and forgotten services", { anchor: "middle", fill: C.muted, size: 14 });
+    const tip = txt(sFit, 600, 518, "Tell developers what a check protects before you impose it.", { anchor: "middle", size: 16 });
+    hide(inBuild, deps, redDeps, failed, review, inProd, delay, still, others, tip);
+
+    /* ---------- scene 5: one list, then two scopes ---------- */
+    const sScope = g();
+    const whole = g(sScope);
+    rect(whole, 250, 100, 700, 370, { fill: "none", stroke: C.line, rx: 14 });
+    txt(whole, 600, 138, "helpdesk assistant: one list for everything", { anchor: "middle", weight: 600, size: 17 });
+    const pull = txt(sScope, 600, 420, "six goals, one design, pulling against each other", { anchor: "middle", fill: C.red });
+    const halves = [["answering questions", "the Monday morning rush", 90, C.blue], ["granting access", "who got what, and why", 650, C.teal]].map(([a, b, x, c]) => {
+      const gg = g(sScope);
+      rect(gg, x, 100, 460, 370, { fill: "none", stroke: c, rx: 14 });
+      txt(gg, x + 230, 140, a, { anchor: "middle", weight: 600, size: 18, fill: c });
+      txt(gg, x + 230, 166, b, { anchor: "middle", fill: C.muted });
+      return gg;
+    });
+    /* [label, start x, start y, end x, end y] */
+    const needs = [["elasticity", 280, 220, 200, 220], ["security", 500, 220, 760, 220], ["availability", 720, 220, 200, 280],
+                   ["auditability", 280, 300, 760, 280], ["responsiveness", 500, 300, 200, 340], ["data integrity", 720, 300, 760, 340]]
+      .map(([s, x, y, ex, ey]) => ({ c: chip(sScope, x, y, 200, s, { h: 40, size: 15, stroke: C.yellow }), dx: ex + 40 - x, dy: ey - y }));
+    const own = txt(sScope, 600, 510, "two groups of needs, each with its own scope", { anchor: "middle", size: 16 });
+    hide(whole, pull, halves, needs.map((n) => n.c), own);
+
+    /* ---------- the definition, on stage for scenes 6 to 8 ---------- */
+    const sDef = g();
+    const defHead = g(sDef);
+    txt(defHead, 40, 104, "architecture quantum", { weight: 600, size: 20, fill: C.yellow });
+    txt(defHead, 40, 130, "the scope of one set of characteristics", { fill: C.muted, size: 14 });
+    const rows = [["1. deploys independently", "carries all it needs to run"],
+                  ["2. high functional cohesion", "all of it serves one purpose"],
+                  ["3. low static coupling outside", "little shared wiring with other quanta"],
+                  ["4. how it calls other quanta", "synchronous calls tie them together"]]
+      .map(([a, b], i) => box(sDef, 40, 150 + i * 84, 320, 68, a, b, { size: 15, subSize: 13 }));
+    hide(defHead, rows);
+
+    /* ---------- scene 6: what is inside one quantum ---------- */
+    const sOne = g();
+    const svc = box(sOne, 610, 185, 220, 64, "answering service", null, { stroke: C.blue, size: 16 });
+    const own1 = g(sOne);
+    arrow(own1, 660, 253, 620, 316);
+    box(own1, 520, 320, 190, 64, "its database", "chat history");
+    const own2 = g(sOne);
+    arrow(own2, 780, 253, 820, 316);
+    box(own2, 730, 320, 190, 64, "its search index", "help articles");
+    const qb = g(sOne);
+    dashed(qb, 490, 150, 460, 300, C.yellow);
+    txt(qb, 720, 135, "one quantum", { anchor: "middle", fill: C.yellow, weight: 600 });
+    const purpose = txt(sOne, 720, 424, "one purpose: answer staff questions", { anchor: "middle", fill: C.green, weight: 600 });
+    const grab = g(sOne);
+    box(grab, 980, 260, 170, 70, "misc helpers", "a bit of everything", { stroke: C.red });
+    txt(grab, 1065, 360, "✕ low cohesion", { anchor: "middle", fill: C.red });
+    hide(svc, own1, own2, qb, purpose, grab);
+
+    /* ---------- scene 7: two quanta merge into one ---------- */
+    const sWire = g();
+    const two = g(sWire);
+    [[420, "quantum 1"], [820, "quantum 2"]].forEach(([x, s]) => {
+      dashed(two, x, 130, 340, 330, C.yellow);
+      txt(two, x + 170, 115, s, { anchor: "middle", fill: C.yellow, weight: 600 });
+    });
+    const sa = box(sWire, 480, 170, 220, 64, "answering service", null, { stroke: C.blue, size: 15 });
+    const sb = box(sWire, 880, 170, 220, 64, "access service", null, { stroke: C.teal, size: 15 });
+    const oldWires = [arrow(sWire, 590, 240, 590, 354), arrow(sWire, 990, 240, 990, 354)];
+    const dbA = box(sWire, 505, 360, 170, 56, "answers database");
+    const dbB = box(sWire, 905, 360, 170, 56, "access database");
+    const shared = box(sWire, 695, 360, 190, 56, "one shared database", null, { stroke: C.red, fill: C.redBg });
+    const newWires = [arrow(sWire, 610, 240, 748, 354, C.red), arrow(sWire, 970, 240, 832, 354, C.red)];
+    const merged = g(sWire);
+    dashed(merged, 420, 130, 740, 330, C.red);
+    txt(merged, 790, 115, "one quantum", { anchor: "middle", fill: C.red, weight: 600 });
+    const rename = txt(sWire, 790, 444, "rename a column and both may break", { anchor: "middle", fill: C.red, size: 14 });
+    const semantic = g(sWire);
+    txt(semantic, 790, 500, "Coupling that comes from the problem itself stays.", { anchor: "middle", fill: C.muted });
+    txt(semantic, 790, 524, "Coupling that comes from your wiring is your choice.", { anchor: "middle" });
+    hide(two, sa, sb, oldWires, dbA, dbB, shared, newWires, merged, rename, semantic);
+
+    /* ---------- scene 8: synchronous against queued ---------- */
+    const sCall = g();
+    const lane = (y, title, color) => {
+      const gg = g(sCall);
+      txt(gg, 440, y, title, { weight: 600, size: 17, fill: color });
+      box(gg, 440, y + 18, 180, 70, "answering", "a burst of requests", { stroke: C.blue });
+      box(gg, 980, y + 18, 180, 70, "access", "one at a time", { stroke: C.teal });
+      return gg;
+    };
+    const syncLane = lane(100, "synchronous call", C.red);
+    const reqs = Array.from({ length: 7 }, (_, i) => el("circle", { cx: 642, cy: 153, r: 8, fill: C.yellow }, sCall));
+    const fails = txt(sCall, 800, 224, "callers wait, time out and fail", { anchor: "middle", fill: C.red, weight: 600 });
+    const queueLane = lane(310, "through a queue", C.green);
+    rect(queueLane, 690, 343, 220, 40, { fill: "none", stroke: C.muted, rx: 20 });
+    txt(queueLane, 800, 408, "queue", { anchor: "middle", fill: C.muted, size: 13 });
+    const msgs = Array.from({ length: 7 }, (_, i) => el("circle", { cx: 642, cy: 363, r: 8, fill: C.yellow }, sCall));
+    const holds = txt(sCall, 800, 450, "requests wait their turn", { anchor: "middle", fill: C.green, weight: 600 });
+    hide(syncLane, reqs, fails, queueLane, msgs, holds);
+
+    /* ---------- scene 9: scope to style ---------- */
+    const sTree = g();
+    const root = box(sTree, 400, 84, 400, 56, "Is one set of characteristics enough?", null, { stroke: C.yellow, size: 16 });
+    function branch(x, head, dx, nodes) {
+      const fork = g(sTree);
+      arrow(fork, 600 + dx * 0.3, 142, x + 125, 190);
+      txt(fork, 600 + dx, 156, head, { anchor: "middle", fill: C.muted });
+      return [fork, ...nodes.map(([a, b], i) => {
+        const gg = g(sTree), y = 194 + i * 86;
+        if (i) arrow(gg, x + 125, y - 30, x + 125, y - 4);
+        box(gg, x, y, 250, 56, a, b, { size: 15, subSize: 13 });
+        return gg;
+      })];
+    }
+    const mono = branch(170, "yes", -190, [["monolith", null], ["one database", "deployed with the code"], ["pick a monolithic style", null]]);
+    const dist = branch(780, "no", 190, [["distributed", null], ["draw quantum boundaries", null], ["where the data lives", "one database, or split"], ["how quanta call", "synchronous or asynchronous"]]);
+    const redo = g(sTree);
+    el("path", { d: "M1032,480 C1125,480 1125,308 1040,308", fill: "none", stroke: C.orange, "stroke-width": 2, "stroke-dasharray": "6 5" }, redo);
+    el("polygon", { points: "1032,308 1042,303 1042,313", fill: C.orange }, redo);
+    txt(redo, 1060, 524, "a synchronous call can redraw it", { anchor: "middle", fill: C.orange, size: 13 });
+    const here = chip(sTree, 530, 222, 140, "helpdesk", { stroke: C.yellow, fill: C.yellowBg });
+    hide(root, mono, dist, redo, here);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["measure it", false], ["check it automatically", false], ["scope it to a quantum", true]].map(([s, hot], i) => {
+      const o = g(sRecap), x = 100 + i * 345;
+      rect(o, x, 96, 310, 62, { stroke: hot ? C.yellow : C.line, sw: hot ? 2.5 : 1.5 });
+      txt(o, x + 155, 133, s, { anchor: "middle", size: 17, weight: hot ? 600 : 400, fill: hot ? C.yellow : C.ink });
+      if (i) arrow(o, x - 31, 127, x - 5, 127);
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to(ask, { autoAlpha: 1 }, "<")
+      .to(who, { autoAlpha: 1, duration: 0.4, stagger: 0.6 })
+      .to(noPass, { autoAlpha: 1 }, "+=0.4")
+      .to(agreed, { autoAlpha: 1 }, "+=0.9");
+
+    step();
+    tl.to(sFast, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(axis, { autoAlpha: 1 })
+      .to(dots, { autoAlpha: 1, duration: 0.1, stagger: 0.012 })
+      .to(many, { autoAlpha: 1 }, "<0.8")
+      .to(slow, { autoAlpha: 1 }, "+=0.2")
+      .to(avg, { autoAlpha: 1 }, "+=0.5")
+      .to(max, { autoAlpha: 1 }, "+=0.8")
+      .to(range, { autoAlpha: 1 }, "+=0.5");
+
+    step();
+    tl.to(sAvg, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(flow, { autoAlpha: 1 });
+    paths.forEach((p, i) => {
+      if (i) tl.to(counts[i - 1], { autoAlpha: 0, duration: 0.2 }, "+=0.3");
+      tl.to(p, { autoAlpha: 1, duration: 0.01 })
+        .to(p, { strokeDashoffset: 0, duration: 0.7, ease: "none" })
+        .to(counts[i], { autoAlpha: 1, duration: 0.2 });
+    });
+    tl.to(why, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(sCc, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(agile, { autoAlpha: 1 })
+      .to(kids, { autoAlpha: 1, duration: 0.4, stagger: 0.3 }, "+=0.3")
+      .to(nums, { autoAlpha: 1, duration: 0.3, stagger: 0.25 }, "+=0.3")
+      .to(game, { autoAlpha: 1 }, "+=0.6")
+      .to(cov, { autoAlpha: 1 }, "+=0.2")
+      .to(proves, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(sProc, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(inBuild, { autoAlpha: 1 })
+      .to(deps, { autoAlpha: 1, duration: 0.3, stagger: 0.45 })
+      .to(redDeps, { autoAlpha: 1, duration: 0.3 }, "+=0.2")
+      .to(deps, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(failed, { autoAlpha: 1 })
+      .to(review, { autoAlpha: 1 }, "<0.3")
+      .to(inProd, { autoAlpha: 1 }, "+=0.4")
+      .to(delay, { autoAlpha: 1 }, "+=0.2")
+      .to(search._rect, { stroke: C.orange, duration: 0.3 })
+      .to(still, { autoAlpha: 1 })
+      .to([others, tip], { autoAlpha: 1, stagger: 0.3 });
+
+    step();
+    tl.to(sFit, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(whole, { autoAlpha: 1 })
+      .to(needs.map((n) => n.c), { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(pull, { autoAlpha: 1 })
+      .to([whole, pull], { autoAlpha: 0, duration: 0.4 }, "+=1.2")
+      .to(halves, { autoAlpha: 1 });
+    needs.forEach((n, i) => tl.to(n.c, { x: n.dx, y: n.dy, duration: 0.9, ease: "power2.inOut" }, i ? "<" : ">"));
+    tl.to(own, { autoAlpha: 1 });
+
+    step();
+    tl.to(sScope, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(defHead, { autoAlpha: 1 })
+      .to(rows, { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(svc, { autoAlpha: 1 }, "+=0.3")
+      .to(rows[0]._rect, { stroke: C.yellow, duration: 0.3 })
+      .to([own1, own2], { autoAlpha: 1, stagger: 0.4 }, "<")
+      .to(qb, { autoAlpha: 1 }, "+=0.3")
+      .to(rows[1]._rect, { stroke: C.yellow, duration: 0.3 }, "+=0.7")
+      .to(purpose, { autoAlpha: 1 }, "<")
+      .to(grab, { autoAlpha: 1 }, "+=0.5");
+
+    step();
+    tl.to(sOne, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([rows[0]._rect, rows[1]._rect], { stroke: C.line, duration: 0.3 }, "<")
+      .to(rows[2]._rect, { stroke: C.yellow, duration: 0.3 })
+      .to([two, sa, sb, ...oldWires, dbA, dbB], { autoAlpha: 1, duration: 0.3, stagger: 0.07 })
+      .to(dbA, { x: 200, duration: 0.9, ease: "power2.inOut" }, "+=1")
+      .to(dbB, { x: -200, duration: 0.9, ease: "power2.inOut" }, "<")
+      .to(oldWires, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(shared, { autoAlpha: 1, duration: 0.3 })
+      .to([dbA, dbB], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(newWires, { autoAlpha: 1, duration: 0.3 })
+      .to(two, { autoAlpha: 0, duration: 0.4 }, "+=0.2")
+      .to(merged, { autoAlpha: 1, duration: 0.4 }, "<")
+      .to(rename, { autoAlpha: 1 }, "+=0.2")
+      .to(semantic, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sWire, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(rows[2]._rect, { stroke: C.line, duration: 0.3 }, "<")
+      .to(rows[3]._rect, { stroke: C.yellow, duration: 0.3 })
+      .to(syncLane, { autoAlpha: 1 })
+      .to(reqs, { autoAlpha: 1, duration: 0.1 })
+      /* the first request is taken; the rest pile up at the door */
+      .to(reqs, { x: (i) => (i ? 318 - (i - 1) * 24 : 318), duration: 0.8, stagger: 0.08, ease: "power1.inOut" })
+      .to(reqs[0], { fill: C.green, duration: 0.2 })
+      .to(reqs.slice(1), { fill: C.red, duration: 0.3 }, "+=0.3")
+      .to(fails, { autoAlpha: 1 }, "<")
+      .to(queueLane, { autoAlpha: 1 }, "+=0.5")
+      .to(msgs, { autoAlpha: 1, duration: 0.1 })
+      .to(msgs, { x: (i) => 240 - i * 28, duration: 0.6, stagger: 0.06, ease: "power1.inOut" })
+      .to(holds, { autoAlpha: 1 })
+      .to(msgs.slice(0, 3), { x: 318, fill: C.green, autoAlpha: 0, duration: 0.5, stagger: 0.35, ease: "power1.in" }, "<");
+
+    step();
+    tl.to([sCall, sDef], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(root, { autoAlpha: 1 })
+      .to(mono, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(dist, { autoAlpha: 1, duration: 0.3, stagger: 0.25 }, "+=0.3")
+      .to(redo, { autoAlpha: 1 })
+      .to(here, { autoAlpha: 1 }, "+=0.2")
+      .to(here, { x: 98, duration: 0.8, ease: "power2.inOut" }, "+=0.3")
+      .to([dist[1].querySelector("rect"), dist[2].querySelector("rect")], { stroke: C.yellow, duration: 0.3 });
+
+    step();
+    tl.to(sTree, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 });
+  },
+});
+</script>
+</body>
+</html>

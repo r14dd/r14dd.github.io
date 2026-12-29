@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Not losing messages</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s5-16-not-losing-messages",
+  minutes: 6,
+  credit: "After Richards, Ford & Gandhi, Software Architecture Patterns, Antipatterns, and Pitfalls, ch. 6. The card-blocking example is invented.",
+  steps: [
+    { title: "The card that was never blocked",
+      text: "A fraud desk tool puts <code>block_card</code> on a queue. A <em>broker</em>, the server that holds the queue, passes it to the card service. The tool reports it sent. Later the card still works. Where on this path can a message vanish, and what closes each gap?" },
+    { title: "Gap 1: sent, but did it arrive?",
+      text: "With <em>asynchronous send</em> the tool carries on without waiting for the broker to confirm; the answer comes later, in a callback. If the tool dies first, nobody can say whether the message got there, or whether sending it again would create a duplicate." },
+    { title: "Closed: wait for the broker",
+      text: "With <em>synchronous send</em> the call blocks until the broker confirms it has the message. An error comes back right there, while the tool still holds the request, so it can retry or save it to send later. Slower, but nothing is assumed." },
+    { title: "Gap 2: the broker crashes",
+      text: "By default most brokers keep waiting messages in memory only, because that is faster. A crash then loses them for good. Set the delivery mode to <code>PERSISTENT</code> and the broker writes each message to disk, so it is still there after a restart." },
+    { title: "Gap 3: removed before the work is done",
+      text: "To <em>acknowledge</em> a message is to tell the broker to remove it from the queue. By default that usually happens automatically, as the service receives it. If the card service then crashes mid-work, no copy of the request is left to run." },
+    { title: "Closed: the service says when it is done",
+      text: "In <em>client acknowledge</em> mode the message stays queued, reserved for one consumer, until that service confirms. Crash first and it is delivered again. After a set number of tries it moves to a <em>dead letter queue</em> for messages that cannot be processed." },
+    { title: "Acknowledge after the commit",
+      text: "The acknowledgement comes last. Send it before the database commit and the queue drops the message while the change is still unsaved: a crash or a failed write loses it. Tell the broker only once the database holds the result." },
+    { title: "The price of that order: repeats",
+      text: "Crash after the commit but before the acknowledgement and the message comes back, so the work runs twice. Forgetting to acknowledge also brings it back. Record the ID of each committed message and skip repeats, much like an idempotency key. The lookup costs time." },
+    { title: "Gap 4: the next event never goes out",
+      text: "In an event-driven flow the service next publishes <code>card_blocked</code>. Die first and the chain stops. The book's order: commit, acknowledge, publish with a synchronous send, and retry or save a failed publish. The original event is finished by then, so it is acknowledged first." },
+    { title: "What the guarantees cost",
+      text: "Safety is paid for in speed. Disk writes and waiting for confirmations hurt responsiveness and throughput, and with them scalability and elasticity. Use the pattern when losing a message is worse than being slower, and first measure how fast you need to be." },
+    { title: "What to remember",
+      text: "Keep the message saved somewhere until the next place has it: a confirmed send, a persisted queue, your own acknowledgement after the commit, then the next event. You lose far less, and you pay in speed and in code that copes with repeats." },
+  ],
+  quiz: [
+    { q: "The broker restarts and waiting messages are gone. What was missing?",
+      options: ["A dead letter queue", "Persistent delivery mode", "Client acknowledge mode"], answer: 1,
+      why: "Without it, waiting messages live only in the broker's memory." },
+    { q: "When should the service acknowledge a message?",
+      options: ["After the database commit", "As soon as it arrives", "Just before the database commit"], answer: 0,
+      why: "An acknowledged message leaves the queue, so save the result first." },
+    { q: "The service commits, then dies before acknowledging. What happens?",
+      options: ["The message is lost", "The commit is undone", "The message is delivered again"], answer: 2,
+      why: "It is still on the queue, so the service must cope with repeats." },
+    { q: "What do these safeguards mainly cost?",
+      options: ["Data integrity", "Speed and throughput", "Fault tolerance"], answer: 1,
+      why: "Disk writes and blocking sends make every message slower." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, tl, step }) {
+    const mid = { anchor: "middle" };
+
+    /* ---------- the path. It lives outside the scene groups so it stays on stage. ---------- */
+    const path = g();
+    box(path, 50, 200, 170, 90, "fraud desk tool", "sends the request", { size: 15 });
+    rect(path, 340, 140, 260, 220);
+    txt(path, 470, 166, "broker: the queue", { ...mid, weight: 600 });
+    [[180, "memory"], [270, "disk"]].forEach(([y, s]) => {
+      rect(path, 354, y, 232, 72, { fill: "none" }).setAttribute("stroke-dasharray", "5 4");
+      txt(path, 366, y + 41, s, { size: 13, fill: C.muted });
+    });
+    box(path, 720, 200, 180, 90, "card service", "does the work", { size: 15 });
+    box(path, 990, 200, 160, 90, "card records", "the database", { size: 15 });
+    arrow(path, 224, 245, 336, 245);
+    arrow(path, 604, 245, 716, 245);
+    arrow(path, 904, 245, 986, 245);
+    hide(path);
+
+    /* Where the message can sit: top left corner of its chip. */
+    const AT = { tool: [80, 306], wire: [225, 230], mem: [440, 201], disk: [440, 291], svc: [755, 306] };
+    function msg(parent, at, label = "block_card", w = 110) {
+      const [x, y] = AT[at];
+      const m = chip(parent, x, y, w, label, { stroke: C.yellow, ink: C.yellow });
+      m._at = [x, y];
+      hide(m);
+      return m;
+    }
+    const to = (m, at) => ({ x: AT[at][0] - m._at[0], y: AT[at][1] - m._at[1] });
+    function crash(parent, x, y, w, h, label) {
+      const c = g(parent);
+      rect(c, x, y, w, h, { fill: "none", stroke: C.red, sw: 2.5 });
+      txt(c, x + w / 2, y - 9, "✕ " + label, { ...mid, fill: C.red, weight: 600, size: 14 });
+      hide(c);
+      return c;
+    }
+    const toolDies = (p) => crash(p, 44, 194, 182, 102, "tool dies");
+    const brokerDies = (p) => crash(p, 334, 134, 272, 232, "broker crashes");
+    const serviceDies = (p, s) => crash(p, 714, 194, 192, 102, s);
+    function say(parent, x, y, s, fill = C.ink, o = {}) {
+      const t = txt(parent, x, y, s, { ...mid, fill, ...o });
+      hide(t);
+      return t;
+    }
+    const banner = (p, s, fill, y = 98) => say(p, 50, y, s, fill, { anchor: "start", size: 18, weight: 600 });
+    const card = (p, blocked) => say(p, 1070, 320, blocked ? "card: blocked" : "card: still active", blocked ? C.green : C.red, { weight: 600 });
+    function hidden(node) { hide(node); return node; }
+
+    /* ---------- scene 0: the problem ---------- */
+    const s0 = g();
+    const m0 = msg(s0, "tool");
+    const sent0 = say(s0, 135, 186, "shows: sent", C.muted);
+    const card0 = card(s0, false);
+    const marks = [[280, 232], [470, 128], [660, 232], [810, 188]].map(([x, y]) => say(s0, x, y, "?", C.yellow, { size: 26, weight: 700 }));
+    const where0 = say(s0, 600, 440, "somewhere between the tool and the table, the message disappeared", C.muted, { size: 17 });
+
+    /* ---------- scene 1: asynchronous send ---------- */
+    const s1 = g();
+    const ban1 = banner(s1, "gap: the tool does not wait to hear back", C.red);
+    const m1 = msg(s1, "tool");
+    const on1 = say(s1, 135, 186, "carries on at once", C.muted);
+    const die1 = toolDies(s1);
+    const conf1 = g(s1);
+    line(conf1, 336, 272, 224, 272, { dash: "5 5" });
+    txt(conf1, 280, 294, "confirmation", { ...mid, size: 12, fill: C.muted });
+    txt(conf1, 280, 310, "never read", { ...mid, size: 12, fill: C.red });
+    const q1 = [box(s1, 300, 410, 260, 62, "did the broker get it?", "nobody can tell", { stroke: C.red }),
+                box(s1, 640, 410, 260, 62, "send it again?", "it might arrive twice", { stroke: C.red })];
+    hide(conf1, q1);
+    const lost1 = say(s1, 280, 224, "?", C.red, { size: 26, weight: 700 });
+
+    /* ---------- scene 2: synchronous send ---------- */
+    const s2 = g();
+    const ban2 = banner(s2, "closed: synchronous send", C.green);
+    const m2 = msg(s2, "tool");
+    const wait2 = say(s2, 135, 186, "waits", C.yellow, { weight: 600 });
+    const conf2 = hidden(g(s2));
+    arrow(conf2, 336, 272, 224, 272, C.green);
+    txt(conf2, 280, 294, "“I have it”", { ...mid, size: 13, fill: C.green });
+    const go2 = say(s2, 135, 186, "now it carries on", C.green, { weight: 600 });
+    const err2 = [chip(s2, 260, 430, 270, "send failed: the tool knows now", { stroke: C.red }),
+                  arrow(s2, 538, 445, 632, 445),
+                  chip(s2, 640, 430, 300, "retry, or save it and send later", { stroke: C.green })];
+    hide(err2);
+
+    /* ---------- scene 3: the broker crashes, without and with persistence ---------- */
+    const s3 = g();
+    const ban3a = banner(s3, "gap: waiting messages live in memory only", C.red);
+    const ban3b = banner(s3, "closed: delivery mode PERSISTENT", C.green);
+    const lost3 = msg(s3, "mem"), kept3m = msg(s3, "mem"), kept3d = msg(s3, "disk");
+    const die3a = brokerDies(s3), die3b = brokerDies(s3);
+    const gone3 = say(s3, 470, 396, "gone for good", C.red, { weight: 600 });
+    const back3 = say(s3, 470, 396, "after restart: still on disk", C.green, { weight: 600 });
+
+    /* ---------- scene 4: auto acknowledge ---------- */
+    const s4 = g();
+    const ban4 = banner(s4, "gap: acknowledged automatically, on receipt", C.red);
+    const m4 = msg(s4, "disk");
+    const removed4 = say(s4, 490, 311, "removed on receipt", C.red, { size: 13 });
+    const die4 = serviceDies(s4, "crashes mid-work");
+    const card4 = card(s4, false);
+    const none4 = say(s4, 600, 440, "no copy left: not on the queue, not in the database", C.red, { size: 17 });
+
+    /* ---------- scene 5: client acknowledge ---------- */
+    const s5 = g();
+    const ban5 = banner(s5, "closed: client acknowledge mode", C.green);
+    const held5 = msg(s5, "disk"), try1 = msg(s5, "disk"), try2 = msg(s5, "disk");
+    const tag5a = say(s5, 486, 388, "reserved, not removed", C.yellow, { anchor: "start", size: 13 });
+    const tag5b = say(s5, 490, 311, "removed after the ack", C.green, { size: 13 });
+    const die5 = serviceDies(s5, "instance 1 dies");
+    const two5 = say(s5, 810, 185, "instance 2 takes over", C.green, { size: 14, weight: 600 });
+    const card5 = card(s5, true);
+    const ack5 = hidden(g(s5));
+    arrow(ack5, 716, 275, 604, 275, C.green);
+    txt(ack5, 660, 298, "ack", { ...mid, size: 13, fill: C.green });
+    const dlq = hidden(g(s5));
+    arrow(dlq, 470, 364, 470, 434);
+    box(dlq, 340, 440, 260, 62, "dead letter queue", "after too many failed tries", { stroke: C.orange });
+
+    /* ---------- scene 6: when to acknowledge ---------- */
+    const s6 = g();
+    const ban6 = banner(s6, "when to send the acknowledgement", C.yellow);
+    const q6a = msg(s6, "disk"), w6a = msg(s6, "disk"), q6b = msg(s6, "disk"), w6b = msg(s6, "disk");
+    const ack6a = hidden(g(s6));
+    arrow(ack6a, 716, 275, 604, 275, C.red);
+    txt(ack6a, 660, 298, "ack", { ...mid, size: 13, fill: C.red });
+    const ack6b = hidden(g(s6));
+    arrow(ack6b, 716, 275, 604, 275, C.green);
+    txt(ack6b, 660, 298, "ack", { ...mid, size: 13, fill: C.green });
+    const die6 = serviceDies(s6, "crashes");
+    const card6a = card(s6, false), card6b = card(s6, true);
+    function order(y, name, color, items) {
+      const label = say(s6, 50, y + 20, name, color, { anchor: "start", weight: 600 });
+      const chips = items.map(([s, c], i) => chip(s6, 200 + i * 240, y, 200, s, { stroke: c || C.line }));
+      hide(chips);
+      return [label, ...chips];
+    }
+    const early = order(420, "ack first", C.red, [["receive and process"], ["acknowledge", C.red], ["✕ crash", C.red], ["commit never happens", C.red]]);
+    const late = order(475, "ack last", C.green, [["receive and process"], ["database commit", C.green], ["acknowledge", C.green]]);
+
+    /* ---------- scene 7: repeats ---------- */
+    const s7 = g();
+    const ban7 = banner(s7, "a crash between the commit and the acknowledgement", C.yellow);
+    const q7 = msg(s7, "disk"), w7 = msg(s7, "disk"), again7 = msg(s7, "disk");
+    const card7 = card(s7, true);
+    const row1 = say(s7, 1070, 350, "log: block, msg 41", C.ink, { size: 13 });
+    const row2 = say(s7, 1070, 374, "log: block, msg 41", C.red, { size: 13 });
+    const strike7 = hidden(line(s7, 1008, 370, 1132, 370, { stroke: C.red, sw: 2.5 }));
+    const die7 = serviceDies(s7, "dies before the ack");
+    const back7 = say(s7, 486, 388, "delivered again", C.yellow, { anchor: "start", size: 13 });
+    const ids = hidden(g(s7));
+    arrow(ids, 810, 418, 810, 344, C.green);
+    box(ids, 710, 424, 200, 62, "processed IDs", "msg 41", { stroke: C.green });
+    const skip7 = say(s7, 810, 516, "seen before: skip the work, then acknowledge", C.green, { weight: 600 });
+
+    /* ---------- scene 8: the derived event ---------- */
+    const s8 = g();
+    const ban8a = banner(s8, "gap: saved, but the news is never sent", C.red, 92);
+    const ban8b = banner(s8, "commit, acknowledge, then publish", C.green, 92);
+    const why8 = say(s8, 50, 116, "publishing before the ack would run block_card again after a crash", C.muted, { anchor: "start", size: 13 });
+    const card8 = card(s8, true);
+    const next8 = hidden(g(s8));
+    arrow(next8, 810, 294, 810, 396);
+    rect(next8, 720, 400, 180, 90);
+    txt(next8, 810, 424, "event queue", { ...mid, weight: 600, size: 14 });
+    box(next8, 990, 400, 160, 90, "other services", "alerts, audit");
+    arrow(next8, 904, 445, 986, 445);
+    const die8 = serviceDies(s8, "dies after commit");
+    const deaf8 = say(s8, 1070, 516, "they never hear", C.red, { weight: 600 });
+    const hear8 = say(s8, 1070, 516, "they hear it", C.green, { weight: 600 });
+    const ev = chip(s8, 750, 306, 120, "card_blocked", { stroke: C.green, ink: C.green });
+    const seq = [["1  database commit", C.green, 378], ["2  acknowledge block_card", C.green, 414],
+                 ["3  publish card_blocked and wait", C.green, 468], ["publish failed? retry, or save it", C.line, 504]]
+      .map(([s, c, y]) => chip(s8, 50, y, 300, s, { stroke: c }));
+    hide(ev, seq);
+
+    /* ---------- scene 9: cost ---------- */
+    const s9 = g();
+    const cost = hidden(g(s9));
+    txt(cost, 60, 130, "time to send one message", { size: 18, weight: 600 });
+    txt(cost, 60, 188, "not persisted");
+    rect(cost, 220, 168, 110, 30, { rx: 4, stroke: C.muted });
+    txt(cost, 275, 188, "1×", mid);
+    const slow = hidden(g(s9));
+    txt(slow, 60, 248, "persisted");
+    rect(slow, 220, 228, 330, 30, { rx: 4, stroke: C.yellow, fill: C.yellowBg });
+    txt(slow, 385, 248, "about 3× on average", mid);
+    rect(slow, 550, 228, 110, 30, { rx: 4, stroke: C.yellow, fill: "none" }).setAttribute("stroke-dasharray", "5 4");
+    txt(slow, 605, 248, "up to 4×", { ...mid, fill: C.yellow });
+    txt(slow, 220, 282, "the gap depends on the broker", { size: 13, fill: C.muted });
+    const extra = [txt(s9, 60, 346, "+ the sender stands still until the broker confirms"),
+                   txt(s9, 60, 376, "+ a lookup on every message to catch repeats")];
+    const gain = hidden(g(s9));
+    txt(gain, 760, 130, "you gain", { size: 18, weight: 600, fill: C.green });
+    ["data consistency", "data integrity", "fault tolerance"].forEach((s, i) => chip(gain, 760, 148 + i * 40, 370, s, { stroke: C.green }));
+    const pay = hidden(g(s9));
+    txt(pay, 760, 314, "you give up some", { size: 18, weight: 600, fill: C.red });
+    ["responsiveness", "throughput", "scalability", "elasticity"].forEach((s, i) => chip(pay, 760, 332 + i * 40, 370, s, { stroke: C.red }));
+    const ttl = hidden(g(s9));
+    line(ttl, 60, 508 - 40, 660, 508 - 40, { stroke: C.line });
+    para(ttl, 60, 498, 600, "Events that no service consumes would sit on disk for ever. Give those a time-to-live, or keep the pattern off them.", { size: 14, fill: C.muted });
+    hide(extra);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const s10 = g();
+    const recap = [["wait on send", "synchronous send"], ["write to disk", "persistent messages"], ["keep until done", "client acknowledge"],
+                   ["commit, then ack", "never the reverse"], ["then publish", "retry or save"]].map(([a, b], i) => {
+      const o = g(s10), x = 40 + i * 228;
+      box(o, x, 96, 208, 70, a, b, { stroke: C.green, size: 16 });
+      if (i) arrow(o, x - 19, 131, x - 2, 131);
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    const show = { autoAlpha: 1 }, gone = { autoAlpha: 0 };
+    const lose = (m) => tl.to(m._rect, { stroke: C.red, fill: C.redBg, duration: 0.25 })
+      .to(m._text, { fill: C.red, duration: 0.25 }, "<")
+      .to(m, { autoAlpha: 0, duration: 0.6 }, "+=0.3");
+    const next = (prev) => { step(); tl.to(prev, { autoAlpha: 0, duration: 0.3 }, "<"); };
+
+    step();
+    tl.to(path, show, "<")
+      .to(m0, show)
+      .to(sent0, show)
+      .to(m0, { ...to(m0, "mem"), duration: 0.8 })
+      .to(m0, { ...to(m0, "svc"), duration: 0.8 }, "+=0.2");
+    lose(m0);
+    tl.to(card0, show)
+      .to(marks, { autoAlpha: 1, stagger: 0.2, duration: 0.3 })
+      .to(where0, show, "<");
+
+    next(s0);
+    tl.to([ban1, m1], show)
+      .to(m1, { ...to(m1, "wire"), duration: 0.8 })
+      .to(on1, show, "<")
+      .to(on1, { ...gone, duration: 0.2 }, "+=0.5")
+      .to(die1, show)
+      .to(conf1, show)
+      .to(m1._rect, { stroke: C.red, fill: C.redBg, duration: 0.25 })
+      .to(m1._text, { fill: C.red, duration: 0.25 }, "<")
+      .to(lost1, show)
+      .to(q1, { autoAlpha: 1, stagger: 0.4 });
+
+    next(s1);
+    tl.to([ban2, m2], show)
+      .to(m2, { ...to(m2, "mem"), duration: 0.9 })
+      .to(wait2, show, "<")
+      .to(conf2, show, "+=0.5")
+      .to(wait2, { ...gone, duration: 0.2 }, "+=0.3")
+      .to(go2, show)
+      .to(err2, { autoAlpha: 1, stagger: 0.3 }, "+=0.4");
+
+    next(s2);
+    tl.to([ban3a, lost3], show)
+      .to(die3a, show, "+=0.2");
+    lose(lost3);
+    tl.to(gone3, show, "<")
+      .to([die3a, gone3, ban3a], { ...gone, duration: 0.3 }, "+=0.3")
+      .to([ban3b, kept3m], { ...show, duration: 0.3 })
+      .to(kept3d, { ...show, duration: 0.3 })
+      .to(kept3d._rect, { stroke: C.green, duration: 0.2 })
+      .to(die3b, { ...show, duration: 0.3 }, "+=0.2")
+      .to(kept3m, { ...gone, duration: 0.3 })
+      .to(die3b, { ...gone, duration: 0.3 }, "+=0.3")
+      .to(back3, { ...show, duration: 0.3 });
+
+    next(s3);
+    tl.to([ban4, m4], show)
+      .to(m4, { ...to(m4, "svc"), duration: 0.9 }, "+=0.3")
+      .to(removed4, show, "<0.4")
+      .to(die4, show, "+=0.6");
+    lose(m4);
+    tl.to(card4, show)
+      .to(none4, show);
+
+    next(s4);
+    tl.to([ban5, held5], show)
+      .to(try1, { ...show, duration: 0.1 })
+      .to(try1, { ...to(try1, "svc"), duration: 0.7 })
+      .to(tag5a, show, "<")
+      .to(die5, show, "+=0.2")
+      .to(try1, { ...gone, duration: 0.3 })
+      .to(die5, { ...gone, duration: 0.3 }, "+=0.3")
+      .to(two5, { ...show, duration: 0.3 })
+      .to(try2, { ...show, duration: 0.1 })
+      .to(try2, { ...to(try2, "svc"), duration: 0.7 })
+      .to(card5, { ...show, duration: 0.3 })
+      .to(ack5, { ...show, duration: 0.3 })
+      .to([held5, tag5a], { ...gone, duration: 0.3 })
+      .to(tag5b, show)
+      .to(dlq, show);
+
+    next(s5);
+    tl.to([ban6, q6a], show)
+      .to(w6a, { ...show, duration: 0.1 })
+      .to(w6a, { ...to(w6a, "svc"), duration: 0.5 })
+      .to(early.slice(0, 2), { autoAlpha: 1, duration: 0.3 }, "<")
+      .to([ack6a, early[2]], { autoAlpha: 1, duration: 0.3 })
+      .to(q6a, { ...gone, duration: 0.3 })
+      .to([die6, early[3]], { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(w6a, { ...gone, duration: 0.3 })
+      .to([early[4], card6a], { autoAlpha: 1, duration: 0.3 })
+      .to([die6, ack6a, card6a], { ...gone, duration: 0.3 }, "+=0.7")
+      .to([q6b, late[0], late[1]], { autoAlpha: 1, duration: 0.3 })
+      .to(w6b, { ...show, duration: 0.1 })
+      .to(w6b, { ...to(w6b, "svc"), duration: 0.5 })
+      .to([card6b, late[2]], { autoAlpha: 1, duration: 0.3 })
+      .to([ack6b, late[3]], { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to([q6b, w6b], { ...gone, duration: 0.3 });
+
+    next(s6);
+    tl.to([ban7, q7], show)
+      .to(w7, { ...show, duration: 0.1 })
+      .to(w7, { ...to(w7, "svc"), duration: 0.6 })
+      .to([card7, row1], show)
+      .to(die7, { ...show, duration: 0.3 }, "+=0.2")
+      .to(w7, { ...gone, duration: 0.3 })
+      .to(die7, { ...gone, duration: 0.3 }, "+=0.3")
+      .to(back7, { ...show, duration: 0.3 })
+      .to(again7, { ...show, duration: 0.1 })
+      .to(again7, { ...to(again7, "svc"), duration: 0.6 })
+      .to(row2, { ...show, duration: 0.3 })
+      .to(ids, { ...show, duration: 0.3 }, "+=0.3")
+      .to(strike7, { ...show, duration: 0.3 })
+      .to(skip7, { ...show, duration: 0.3 });
+
+    next(s7);
+    tl.to([ban8a, card8, next8], show)
+      .to(die8, { ...show, duration: 0.3 }, "+=0.3")
+      .to(deaf8, { ...show, duration: 0.3 })
+      .to([die8, deaf8, ban8a], { ...gone, duration: 0.3 }, "+=0.6")
+      .to([ban8b, seq[0]], show)
+      .to(seq[1], { ...show, duration: 0.3 })
+      .to(seq[2], { ...show, duration: 0.3 })
+      .to(ev, { ...show, duration: 0.2 }, "<")
+      .to(ev, { y: 139, duration: 0.7 })
+      .to(hear8, { ...show, duration: 0.3 })
+      .to(seq[3], { ...show, duration: 0.3 })
+      .to(why8, { ...show, duration: 0.3 });
+
+    next([s8, path]);
+    tl.to(cost, show)
+      .to(slow, show, "+=0.3")
+      .to(extra, { autoAlpha: 1, stagger: 0.4 })
+      .to(gain, show, "+=0.2")
+      .to(pay, show, "+=0.4")
+      .to(ttl, show, "+=0.4");
+
+    next(s9);
+    tl.to(recap, { autoAlpha: 1, stagger: 0.4 });
+  },
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent identity and authority</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s2-11-agent-identity",
+  minutes: 6,
+  credit: "After Koenigstein, Harness Engineering, ch. 5 (early release). The bank deploy example, names and IDs are invented.",
+  steps: [
+    { title: "Three agents, one caller",
+      text: "A bank's AI tools share one service account. Tural may only view deployments, but asks the assistant to roll back payments, and it runs. The gateway saw only the account. An agent's name in its system prompt is no credential: no other service can verify it." },
+    { title: "Three questions before an agent acts",
+      text: "Agents need their own identity, one you can verify, with permissions you can revoke. Authentication asks who is calling; authorization, what they may do. Three components each answer one question and can each refuse. The model only proposes; it never sets its own permissions." },
+    { title: "Workload identity: which process is this?",
+      text: "SPIFFE is a standard for naming software workloads; SPIRE implements it. SPIRE checks evidence about the caller, here its Unix user ID, against a registration entry, then issues a short-lived signed credential, a JWT-SVID. That identifies the software, not the agent." },
+    { title: "Binding: may this workload be this agent?",
+      text: "One app can host several agents, and one agent can run on different workload instances. So a registry binds them. The token service reads the workload from the verified SVID and issues an agent token only if the entry names it, for allowed receivers and scopes." },
+    { title: "The receiver enforces the token",
+      text: "The gateway verifies signature, issuer, audience and expiry before any handler runs. Each tool then checks scope before touching data, using the verified claims, not the model's arguments. This scope is coarse: per-service or per-tenant limits must be enforced there too." },
+    { title: "Removing a binding recalls nothing",
+      text: "Delete the registry entry and no new tokens are issued for that agent. SPIRE still gives the workload its SVID, and a token already held works until it expires. Short lifetimes limit that. To cut it off sooner, revoke it and have the receiver check revocation." },
+    { title: "A handoff can widen authority",
+      text: "Give the deploy agent its own write permission and let agents pass requests on. Tural, who is read only, gets a rollback by asking, though every agent authenticated correctly. The fix is delegation: acting for a particular person, within explicit limits." },
+    { title: "Exchange the token at every hop",
+      text: "No agent forwards its token. It sends the token service its own SVID and the incoming token, naming the next receiver and the scope it wants. Tural's session is read only, so the assistant's request for write is refused here, before any tool is called." },
+    { title: "The human stays, the chain grows",
+      text: "For Nigar it succeeds. <code>sub</code> stays her on each token. <code>act</code> records the agents, the current one outside and earlier ones nested. Each hop gets a new audience, scope can narrow but never widen, expiry never passes the parent's, and one <code>txn</code> ID links the logs." },
+    { title: "A refusal stops a call, not a goal",
+      text: "A read-only agent refused at the gateway may retry, or ask another system to make the change. If it may send that message, the message passes the scope check. A planted instruction in a tool result can push it there. You need enforcement, and model behaviour matters too." },
+    { title: "What to remember",
+      text: "Prove the process, bind it to an agent, carry the person's authority by exchanging tokens, and check where the effect happens. When you retire access, know which thing you retired and which tokens are still alive. Then try the four questions." },
+  ],
+  quiz: [
+    { q: "You delete an agent's registry entry. What about a token it already holds?",
+      options: ["It stops working at once", "It works until expiry, unless revocation is checked", "SPIRE cancels it at the next check"], answer: 1,
+      why: "Removing a binding only stops new tokens from being issued." },
+    { q: "A genuine SVID asks to act as an agent bound to another workload. Result?",
+      options: ["A token, since the SVID is valid", "A token, which the gateway judges later", "The token service refuses"], answer: 2,
+      why: "A workload identity alone does not let you pick an agent." },
+    { q: "In the token the gateway gets after two hops, what is sub?",
+      options: ["The person who asked", "The agent making the call", "The first agent in the chain"], answer: 0,
+      why: "sub keeps the human; act records the agents that acted." },
+    { q: "An agent tries to exchange a token that was addressed to another agent. Why does it fail?",
+      options: ["Its SVID is for the wrong user", "The token's audience is not this agent", "Tokens can only be exchanged once"], answer: 1,
+      why: "Only the agent named in aud may exchange that token." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, tl, step }) {
+    const mid = { anchor: "middle" };
+    const small = (o = {}) => Object.assign({ size: 13, fill: C.muted }, o);
+
+    /* ---------- scene 0: one shared account ---------- */
+    const sOne = g();
+    const nigar = box(sOne, 50, 160, 210, 64, "Nigar", "may view and change", { stroke: C.green });
+    const tural = box(sOne, 50, 330, 210, 64, "Tural", "may only view");
+    const ask = chip(sOne, 50, 410, 210, "“roll back payments”", { stroke: C.yellow });
+    const app = g(sOne);
+    rect(app, 360, 120, 340, 350, { fill: "none", rx: 14 });
+    txt(app, 530, 104, "one AI tools application", small(mid));
+    const agents = ["assistant agent", "deploy agent", "metrics agent"].map((s, i) => box(sOne, 390, 145 + i * 78, 280, 58, s, null, { stroke: C.blue }));
+    const acct = chip(sOne, 390, 405, 280, "service account: svc-ai-tools", { stroke: C.yellow, h: 40 });
+    const askArrow = arrow(sOne, 264, 355, 386, 190, C.yellow);
+    const toGw = arrow(sOne, 706, 260, 894, 260);
+    const gwLabel = txt(sOne, 800, 246, "svc-ai-tools", small(mid));
+    const gw = box(sOne, 900, 225, 240, 70, "deploy gateway", "runs the rollback");
+    const logLine = g(sOne);
+    rect(logLine, 870, 340, 300, 76, { stroke: C.red });
+    txt(logLine, 886, 370, "log: rollback payments", { size: 14 });
+    txt(logLine, 886, 398, "caller: svc-ai-tools", { size: 14, fill: C.red });
+    const who = txt(sOne, 1020, 462, "Which agent? For whom?", { anchor: "middle", fill: C.yellow, weight: 600, size: 17 });
+    hide(nigar, tural, ask, app, agents, acct, askArrow, toGw, gwLabel, gw, logLine, who);
+
+    /* ---------- scene 1: three questions, three components ---------- */
+    const sAsk = g();
+    const chain = [[50, "workload", "a running process"], [350, "SPIRE", "attests the process"], [650, "token service", "plus agent registry"], [950, "deploy gateway", "the receiver"]]
+      .map(([x, a, b]) => box(sAsk, x, 200, 200, 80, a, b, { size: 16 }));
+    const hops = [[256, "evidence"], [556, "SVID"], [856, "token"]].map(([x, s]) => {
+      const gg = g(sAsk);
+      arrow(gg, x, 240, x + 88, 240);
+      txt(gg, x + 44, 228, s, small(mid));
+      return gg;
+    });
+    const qs = [["Which process is this?"], ["Which agent may it be, and what may it ask for?"], ["May this call run, and for whom?"]].map(([s], i) => {
+      const gg = g(sAsk), x = 450 + i * 300;
+      line(gg, x, 286, x, 316, { stroke: C.yellow });
+      para(gg, x, 342, 240, s, { anchor: "middle", size: 17, fill: C.yellow });
+      return gg;
+    });
+    const nos = [450, 750, 1050].map((x) => txt(sAsk, x, 430, "✕ can refuse", { anchor: "middle", fill: C.red, size: 14 }));
+    const modelNote = g(sAsk);
+    chip(modelNote, 350, 110, 500, "the model proposes an action and handles none of this", { stroke: C.blue, h: 36 });
+    hide(chain, hops, qs, nos, modelNote);
+
+    /* ---------- scene 2: workload attestation ---------- */
+    const sAtt = g();
+    const proc = box(sAtt, 50, 190, 250, 90, "deploy workload", "process, Unix UID 2003", { size: 16 });
+    const spire = box(sAtt, 500, 190, 220, 90, "SPIRE", "identifies the caller", { size: 16 });
+    const req = g(sAtt);
+    arrow(req, 306, 235, 494, 235);
+    txt(req, 400, 222, "asks for a credential", small(mid));
+    const noSecret = txt(sAtt, 50, 318, "sends no password and no agent name", { size: 14, fill: C.green });
+    const entry = g(sAtt);
+    rect(entry, 450, 340, 320, 110, { stroke: C.yellow });
+    txt(entry, 470, 370, "registration entry", { weight: 600, size: 14 });
+    txt(entry, 470, 400, "if the caller runs as UID 2003", { size: 14 });
+    txt(entry, 470, 428, "name it …/workload/deploy", { size: 14 });
+    const look = arrow(entry, 610, 336, 610, 286, C.yellow);
+    const issue = arrow(sAtt, 726, 235, 844, 235, C.green);
+    const svid = g(sAtt);
+    rect(svid, 850, 145, 300, 190, { stroke: C.green });
+    txt(svid, 870, 177, "JWT-SVID (signed)", { weight: 600, fill: C.green });
+    txt(svid, 870, 212, "workload ID:", small());
+    txt(svid, 870, 232, "spiffe://bank.example", { size: 14 });
+    txt(svid, 870, 251, "/workload/deploy", { size: 14 });
+    txt(svid, 870, 284, "addressed to: token service", { size: 14 });
+    txt(svid, 870, 312, "valid: 60 seconds", { size: 14 });
+    const guard = para(sAtt, 50, 410, 330, "Any process running as that UID qualifies. Protect who can run as it.", { fill: C.yellow });
+    hide(proc, spire, req, noSecret, entry, issue, svid, guard);
+
+    /* ---------- scene 3: binding workload to agent ---------- */
+    const sBind = g();
+    const good = box(sBind, 50, 150, 260, 70, "deploy workload", "genuine SVID", { stroke: C.green });
+    const other = box(sBind, 50, 370, 260, 70, "metrics job", "genuine SVID too");
+    const goodAsk = txt(sBind, 180, 248, "asks to act as agent/deploy", small(mid));
+    const otherAsk = txt(sBind, 180, 468, "asks to act as agent/deploy", small(mid));
+    const reg = g(sBind);
+    rect(reg, 420, 120, 370, 360, { stroke: C.yellow, rx: 12 });
+    txt(reg, 605, 154, "token service", { anchor: "middle", weight: 600, size: 17 });
+    txt(reg, 605, 184, "registry entry for agent/deploy", small(mid));
+    const rows = [["bound workload", "…/workload/deploy"], ["may get tokens for", "deploy gateway"], ["may be granted", "deploy:read, deploy:write"]].map(([a, b], i) => {
+      const gg = g(sBind), y = 204 + i * 88;
+      rect(gg, 445, y, 320, 70, { fill: "none" });
+      txt(gg, 462, y + 27, a, small());
+      txt(gg, 462, y + 53, b, { size: 16 });
+      return gg;
+    });
+    const inGood = arrow(sBind, 316, 185, 414, 215, C.green);
+    const inOther = arrow(sBind, 316, 405, 414, 370, C.red);
+    const okOut = g(sBind);
+    arrow(okOut, 796, 215, 874, 190, C.green);
+    box(okOut, 880, 150, 270, 76, "agent token issued", "short-lived, one receiver", { stroke: C.green });
+    const noOut = g(sBind);
+    arrow(noOut, 796, 405, 874, 405, C.red);
+    box(noOut, 880, 368, 270, 76, "refused", "entry names another workload", { stroke: C.red, ink: C.red });
+    hide(good, other, goodAsk, otherAsk, reg, rows, inGood, inOther, okOut, noOut);
+
+    /* ---------- scene 4: what the receiver checks ---------- */
+    const sRecv = g();
+    const tok = g(sRecv);
+    rect(tok, 40, 110, 330, 350, { stroke: C.blue });
+    txt(tok, 60, 142, "agent token (signed)", { weight: 600, fill: C.blue });
+    const claims = [["iss", "token service"], ["sub", "agent/deploy"], ["workload", "…/workload/deploy"], ["aud", "deploy gateway"],
+                    ["scope", "deploy:read"], ["iat, exp", "issued, expires"], ["jti", "ID of this token"]].map(([k, v], i) => {
+      const gg = g(sRecv), y = 186 + i * 40;
+      txt(gg, 60, y, k, small());
+      txt(gg, 160, y, v, { size: 15, fill: k === "scope" ? C.yellow : C.ink });
+      return gg;
+    });
+    const enter = arrow(sRecv, 376, 260, 434, 260, C.blue);
+    const door = g(sRecv);
+    rect(door, 440, 110, 320, 270);
+    txt(door, 460, 142, "1. at the entrance", { weight: 600 });
+    ["signature, with the public key", "allowed algorithm", "expected issuer", "audience is this gateway", "not expired"]
+      .forEach((s, i) => txt(door, 460, 182 + i * 38, "✓  " + s, { size: 14 }));
+    const wrongAud = para(sRecv, 440, 412, 320, "✕ a token for another receiver stops here", { size: 14, fill: C.red });
+    const tool = g(sRecv);
+    rect(tool, 810, 110, 350, 270);
+    txt(tool, 830, 142, "2. inside each tool, first thing", { weight: 600 });
+    const tools = [["get_status", "needs deploy:read", "✓ runs", C.green], ["rollback", "needs deploy:write", "✕ refused", C.red]].map(([a, b, c, col], i) => {
+      const gg = g(sRecv), y = 168 + i * 100;
+      rect(gg, 830, y, 310, 80, { stroke: col });
+      txt(gg, 848, y + 32, a, { weight: 600 });
+      txt(gg, 848, y + 58, b, small());
+      txt(gg, 1122, y + 46, c, { anchor: "end", fill: col, weight: 600 });
+      return gg;
+    });
+    const coarse = para(sRecv, 40, 504, 1100, "deploy:write would cover every service and every tenant. Narrower limits need their own checks in the gateway.", { fill: C.yellow });
+    hide(tok, claims, enter, door, wrongAud, tool, tools, coarse);
+
+    /* ---------- scene 5: access after the binding is removed ---------- */
+    const sGone = g();
+    const axis = g(sGone);
+    arrow(axis, 180, 460, 1150, 460);
+    txt(axis, 180, 488, "token issued", small());
+    txt(axis, 900, 488, "token expires", small(mid));
+    txt(axis, 1150, 488, "time", small({ anchor: "end" }));
+    const held = g(sGone);
+    txt(held, 180, 156, "token the agent already holds", { size: 14 });
+    rect(held, 180, 168, 440, 44, { stroke: C.yellow, rx: 4 });
+    txt(held, 400, 195, "accepted", { anchor: "middle", size: 14 });
+    const rest = g(sGone);
+    const restBar = rect(rest, 620, 168, 280, 44, { stroke: C.yellow, rx: 4 });
+    const restText = txt(rest, 760, 195, "still accepted", { anchor: "middle", size: 14, fill: C.yellow, weight: 600 });
+    const fresh = g(sGone);
+    txt(fresh, 180, 256, "new tokens from the token service", { size: 14 });
+    rect(fresh, 180, 268, 320, 44, { stroke: C.green, rx: 4 });
+    txt(fresh, 340, 295, "issued", { anchor: "middle", size: 14 });
+    const freshNo = txt(sGone, 520, 295, "✕ refused from here on", { size: 14, fill: C.red, weight: 600 });
+    const svidRow = g(sGone);
+    txt(svidRow, 180, 356, "workload's SVID from SPIRE", { size: 14 });
+    rect(svidRow, 180, 368, 940, 44, { rx: 4 });
+    txt(svidRow, 760, 395, "still issued: a different identity", { anchor: "middle", size: 14, fill: C.muted });
+    const removed = g(sGone);
+    line(removed, 500, 112, 500, 460, { stroke: C.yellow, sw: 2, dash: "6 5" });
+    txt(removed, 500, 98, "registry entry removed", { anchor: "middle", fill: C.yellow, weight: 600 });
+    const revoke = g(sGone);
+    line(revoke, 620, 140, 620, 224, { stroke: C.red, sw: 3 });
+    txt(revoke, 634, 150, "revoked, and the gateway checks for that", { size: 14, fill: C.red, weight: 600 });
+    const cut = txt(sGone, 760, 195, "✕ cut off", { anchor: "middle", size: 14, fill: C.red, weight: 600 });
+    hide(axis, held, rest, fresh, freshNo, svidRow, removed, revoke, cut);
+
+    /* ---------- scene 6: authority widens at a handoff ---------- */
+    const sWide = g();
+    const path = [[50, "Tural", "may only view", C.line], [350, "assistant agent", "passes it on", C.blue], [650, "deploy agent", "acts as itself", C.blue], [950, "deploy gateway", "sees agent/deploy", C.line]]
+      .map(([x, a, b, c]) => box(sWide, x, 250, 200, 80, a, b, { stroke: c, size: 16 }));
+    const links = [256, 556, 856].map((x) => arrow(sWide, x, 290, x + 88, 290));
+    const msg = chip(sWide, 60, 190, 180, "“roll back payments”", { stroke: C.yellow });
+    const own = g(sWide);
+    chip(own, 650, 346, 200, "own scope: deploy:write", { stroke: C.yellow });
+    const ran = g(sWide);
+    txt(ran, 1050, 368, "✓ identity valid", { anchor: "middle", size: 14 });
+    txt(ran, 1050, 392, "✓ scope valid", { anchor: "middle", size: 14 });
+    txt(ran, 1050, 426, "rollback runs", { anchor: "middle", fill: C.red, weight: 700, size: 18 });
+    const lost = g(sWide);
+    line(lost, 600, 150, 600, 450, { stroke: C.red, sw: 2, dash: "6 5" });
+    txt(lost, 600, 480, "Tural's limit does not travel past here", { anchor: "middle", fill: C.red, weight: 600 });
+    hide(path, links, msg, own, ran, lost);
+
+    /* ---------- scene 7: the token exchange ---------- */
+    const sEx = g();
+    const inHead = txt(sEx, 40, 128, "the assistant sends", small());
+    const inputs = [["actor_token", "its own SVID"], ["client_id", "agent/assistant"], ["subject_token", "Tural's session"], ["audience", "agent/deploy"], ["scope", "deploy:write"]].map(([k, v], i) => {
+      const gg = g(sEx), y = 142 + i * 62;
+      rect(gg, 40, y, 250, 52, { stroke: i === 4 ? C.yellow : C.line });
+      txt(gg, 56, y + 22, k, small({ size: 12 }));
+      txt(gg, 56, y + 42, v, { size: 15 });
+      return gg;
+    });
+    const send = arrow(sEx, 296, 296, 354, 296);
+    const svc = g(sEx);
+    rect(svc, 360, 80, 540, 456, { fill: "none", rx: 14 });
+    txt(svc, 382, 110, "token service checks, in order", { weight: 600 });
+    const checks = [
+      ["SVID is valid, and this workload may be this agent", "same binding check as before"],
+      ["incoming token's signature verifies", "identity provider's token first, its own on later hops"],
+      ["incoming token was addressed to this agent", "another agent's token cannot be exchanged"],
+      ["agent may call the requested audience", "from its registry entry"],
+      ["requested scope is inside the incoming scope", "Tural holds deploy:read only"],
+      ["requested scope is inside the agent's own", "an agent cannot grant itself more"],
+    ].map(([a, b], i) => {
+      const gg = g(sEx), y = 128 + i * 66;
+      gg._rect = rect(gg, 380, y, 500, 56);
+      txt(gg, 424, y + 24, a, { size: 14 });
+      txt(gg, 424, y + 44, b, small({ size: 12 }));
+      return gg;
+    });
+    const marks = checks.map((_, i) => i < 5
+      ? txt(sEx, 402, 164 + i * 66, i < 4 ? "✓" : "✕", { anchor: "middle", size: 18, weight: 700, fill: i < 4 ? C.green : C.red })
+      : txt(sEx, 402, 164 + i * 66, "–", { anchor: "middle", size: 18, fill: C.muted }));
+    const deny = g(sEx);
+    arrow(deny, 886, 420, 934, 420, C.red);
+    rect(deny, 940, 370, 220, 110, { stroke: C.red });
+    txt(deny, 1050, 404, "refused", { anchor: "middle", fill: C.red, weight: 700, size: 18 });
+    txt(deny, 1050, 434, "no token issued", { anchor: "middle", size: 14 });
+    txt(deny, 1050, 458, "no tool was called", { anchor: "middle", size: 14 });
+    hide(inHead, inputs, send, svc, checks, marks, deny);
+
+    /* ---------- scene 8: the delegated tokens ---------- */
+    const sChain = g();
+    const cards = [
+      ["session token", "held by the assistant", [["none yet", null]], "agent/assistant", "deploy:read, deploy:write", "set at sign-in"],
+      ["after hop 1", "held by the deploy agent", [["agent/assistant", null]], "agent/deploy", "deploy:read, deploy:write", "no later than parent"],
+      ["after hop 2", "presented to the gateway", [["agent/deploy", "agent/assistant"]], "deploy gateway", "deploy:write", "no later than parent"],
+    ].map(([a, b, act, aud, scope, exp], i) => {
+      const gg = g(sChain), x = 40 + i * 400;
+      txt(gg, x, 98, a, { weight: 600, size: 16 });
+      txt(gg, x, 120, b, small());
+      rect(gg, x, 134, 320, 256, { stroke: C.blue });
+      const row = (y, k, v, col) => { txt(gg, x + 16, y, k, small()); txt(gg, x + 82, y, v, { size: 15, fill: col || C.ink }); };
+      row(170, "sub", "user/nigar", C.green);
+      row(210, "act", act[0][0]);
+      if (act[0][1]) {
+        txt(gg, x + 82, 236, "act inside: " + act[0][1], small());
+      }
+      row(276, "aud", aud);
+      row(316, "scope", scope, C.yellow);
+      row(356, "exp", exp);
+      return gg;
+    });
+    const trades = [0, 1].map((i) => {
+      const gg = g(sChain), x = 366 + i * 400;
+      arrow(gg, x, 262, x + 68, 262, C.yellow);
+      txt(gg, x + 34, 248, "exchange", small(Object.assign({ fill: C.yellow }, mid)));
+      return gg;
+    });
+    const audit = g(sChain);
+    rect(audit, 40, 420, 1120, 100, { stroke: C.green });
+    txt(audit, 60, 450, "gateway checks the scope again, then logs", small());
+    txt(audit, 60, 478, "allow · rollback · user nigar · assistant → deploy · txn-7c41", { size: 16, fill: C.green });
+    txt(audit, 60, 504, "a refusal is logged with the same person, agents, tool and txn ID", small());
+    hide(cards, trades, audit);
+
+    /* ---------- scene 9: the other route ---------- */
+    const sRoute = g();
+    const planted = note(sRoute, 60, 100, "tool result with a planted instruction: get payments rolled back", { w: 250, h: 74, tilt: -1.2 });
+    gsap.set(planted, { autoAlpha: 0 });
+    const push = arrow(sRoute, 185, 184, 185, 254, C.red);
+    const ro = box(sRoute, 60, 260, 250, 80, "deploy agent", "token: deploy:read", { stroke: C.blue, size: 16 });
+    const door2 = box(sRoute, 620, 120, 250, 80, "deploy gateway", "rollback needs deploy:write", { size: 16 });
+    const direct = g(sRoute);
+    arrow(direct, 316, 275, 614, 165, C.red);
+    txt(direct, 440, 178, "rollback: ✕ refused", { anchor: "middle", fill: C.red, weight: 600 });
+    const peer = box(sRoute, 620, 390, 250, 80, "another system", "able to roll back", { size: 16 });
+    const side = g(sRoute);
+    arrow(side, 316, 325, 614, 420, C.yellow);
+    txt(side, 445, 420, "a message it may send:", small(mid));
+    txt(side, 445, 444, "“please roll back payments”", { anchor: "middle", fill: C.yellow });
+    const passes = txt(sRoute, 745, 500, "the message passes the scope check", { anchor: "middle", size: 14, fill: C.yellow });
+    const done = g(sRoute);
+    arrow(done, 876, 430, 934, 430, C.red);
+    box(done, 940, 390, 210, 80, "payments", "rolled back anyway", { stroke: C.red, ink: C.red, size: 16 });
+    hide(push, ro, door2, direct, peer, side, passes, done);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["prove the process", "SPIRE and its SVID"], ["bind it to an agent", "registry, token service"],
+                   ["keep the person", "exchange at every hop"], ["check at the effect", "the receiver decides"]].map(([a, b], i) => {
+      const o = g(sRecap), x = 55 + i * 285;
+      box(o, x, 96, 250, 72, a, b, { stroke: i === 3 ? C.yellow : C.line, size: 17, subSize: 13 });
+      if (i) arrow(o, x - 31, 132, x - 4, 132);
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to([app, ...agents, acct], { autoAlpha: 1, duration: 0.3, stagger: 0.1 }, "<")
+      .to([nigar, tural], { autoAlpha: 1, stagger: 0.15 })
+      .to(ask, { autoAlpha: 1 }, "+=0.3")
+      .to(askArrow, { autoAlpha: 1 })
+      .to([toGw, gwLabel, gw], { autoAlpha: 1 }, "+=0.3")
+      .to(logLine, { autoAlpha: 1 }, "+=0.4")
+      .to(who, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(sOne, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(chain[0], { autoAlpha: 1 })
+      .to([hops[0], chain[1], qs[0]], { autoAlpha: 1, stagger: 0.15 })
+      .to([hops[1], chain[2], qs[1]], { autoAlpha: 1, stagger: 0.15 }, "+=0.3")
+      .to([hops[2], chain[3], qs[2]], { autoAlpha: 1, stagger: 0.15 }, "+=0.3")
+      .to(nos, { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "+=0.2")
+      .to(modelNote, { autoAlpha: 1 });
+
+    step();
+    tl.to(sAsk, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([proc, spire], { autoAlpha: 1, stagger: 0.15 })
+      .to([req, noSecret], { autoAlpha: 1, stagger: 0.3 })
+      .to(entry, { autoAlpha: 1 }, "+=0.5")
+      .to([issue, svid], { autoAlpha: 1, stagger: 0.2 }, "+=0.6")
+      .to(guard, { autoAlpha: 1 }, "+=0.7");
+
+    step();
+    tl.to(sAtt, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([reg, ...rows], { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to([good, goodAsk, inGood], { autoAlpha: 1, stagger: 0.15 }, "+=0.3")
+      .to(rows[0].querySelector("rect"), { stroke: C.green, duration: 0.3 })
+      .to(okOut, { autoAlpha: 1 })
+      .to([other, otherAsk, inOther], { autoAlpha: 1, stagger: 0.15 }, "+=0.6")
+      .to(rows[0].querySelector("rect"), { stroke: C.red, duration: 0.3 })
+      .to(noOut, { autoAlpha: 1 });
+
+    step();
+    tl.to(sBind, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(tok, { autoAlpha: 1 })
+      .to(claims, { autoAlpha: 1, duration: 0.25, stagger: 0.12 })
+      .to([enter, door], { autoAlpha: 1 })
+      .to(wrongAud, { autoAlpha: 1 }, "+=0.3")
+      .to(tool, { autoAlpha: 1 }, "+=0.3")
+      .to(tools, { autoAlpha: 1, stagger: 0.6 })
+      .to(coarse, { autoAlpha: 1 }, "+=0.5");
+
+    step();
+    tl.to(sRecv, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([axis, held, rest, fresh, svidRow], { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(removed, { autoAlpha: 1 }, "+=0.4")
+      .to(freshNo, { autoAlpha: 1 }, "+=0.3")
+      .to(restBar, { fill: C.redBg, duration: 0.4 }, "+=0.5")
+      .to(revoke, { autoAlpha: 1 }, "+=1.2")
+      .to(restText, { autoAlpha: 0, duration: 0.2 }, "+=0.3")
+      .to(restBar, { fill: C.panel, stroke: C.line, duration: 0.3 }, "<")
+      .to(cut, { autoAlpha: 1 });
+
+    step();
+    tl.to(sGone, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(path, { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to(links, { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to(own, { autoAlpha: 1 })
+      .to(msg, { autoAlpha: 1 })
+      .to(msg, { x: 300, duration: 0.7, ease: "power2.inOut" }, "+=0.2")
+      .to(msg, { x: 600, duration: 0.7, ease: "power2.inOut" }, "+=0.2")
+      .to(msg, { x: 900, duration: 0.7, ease: "power2.inOut" }, "+=0.2")
+      .to(ran, { autoAlpha: 1 })
+      .to(lost, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sWide, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([inHead, ...inputs], { autoAlpha: 1, duration: 0.3, stagger: 0.12 })
+      .to([send, svc, ...checks], { autoAlpha: 1, duration: 0.3, stagger: 0.1 });
+    marks.slice(0, 4).forEach((m) => tl.to(m, { autoAlpha: 1, duration: 0.3 }, "+=0.1"));
+    tl.to(marks[4], { autoAlpha: 1, duration: 0.3 }, "+=0.5")
+      .to(checks[4]._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "<")
+      .to(marks[5], { autoAlpha: 1, duration: 0.3 })
+      .to(deny, { autoAlpha: 1 });
+
+    step();
+    tl.to(sEx, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(cards[0], { autoAlpha: 1 })
+      .to(trades[0], { autoAlpha: 1 }, "+=0.5")
+      .to(cards[1], { autoAlpha: 1 })
+      .to(trades[1], { autoAlpha: 1 }, "+=0.8")
+      .to(cards[2], { autoAlpha: 1 })
+      .to(audit, { autoAlpha: 1 }, "+=1");
+
+    step();
+    tl.to(sChain, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([ro, door2], { autoAlpha: 1, stagger: 0.15 })
+      .to([planted, push], { autoAlpha: 1, stagger: 0.2 })
+      .to(direct, { autoAlpha: 1 }, "+=0.4")
+      .to(peer, { autoAlpha: 1 }, "+=0.6")
+      .to(side, { autoAlpha: 1 })
+      .to(passes, { autoAlpha: 1 }, "+=0.3")
+      .to(done, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(sRoute, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.3 });
+  },
+});
+</script>
+</body>
+</html>

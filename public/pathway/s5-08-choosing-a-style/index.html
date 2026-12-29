@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Choosing a style</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s5-08-choosing-a-style",
+  minutes: 6,
+  credit: "After Richards & Ford, Fundamentals of Software Architecture, 2nd ed., ch. 19. The bank's code-review agent is invented.",
+  steps: [
+    { title: "Seven styles, one thing to build",
+      text: "Your bank wants an agent that reviews pull requests. You know seven styles. Which one do you build it in? The honest answer is \"it depends\". This lesson is about what it depends on, and how to get from there to one choice." },
+    { title: "Fashion in architecture moves for reasons",
+      text: "Favoured styles shift as the world around them shifts. A new style often fixes what hurt in an older one. Know the current trends, so that you decide on purpose which to follow and when to make an exception." },
+    { title: "Get the facts before naming a style",
+      text: "You design two things: the domain, and the characteristics that make the system succeed. Generic styles can hold almost any domain. Where they really differ is in how well they support those characteristics." },
+    { title: "The shape has to fit the problem",
+      text: "A style has a shape: how its parts depend on each other. Some problems match one, as customization matches plug-ins. Some fight one, as tightly linked work fights a very decoupled design. Our reviewer has a case of each." },
+    { title: "Question 1: monolith or distributed?",
+      text: "Does one set of characteristics cover the whole system? One set suits a monolith. Here the dashboard is light and steady, while the runner gets bursts and handles untrusted code. Two sets, so two quanta: go distributed." },
+    { title: "Rejected: microservices",
+      text: "It could give each part its own characteristics, and we still strike it. It relies on mature Agile engineering practice, which this team lacks. And cutting linked review steps apart invites heavy orchestration and slowness." },
+    { title: "One style left standing",
+      text: "Purely event-driven designs usually divide the system by how work is coordinated. We need to divide it by characteristics. That leaves service-based: a few separately deployed, coarse services that stay coupled on purpose." },
+    { title: "Question 2: where does the data live?",
+      text: "In a distributed design you choose which services save data, and how it flows to finish a job. Here two services share one database. The runner saves nothing and gets no database login. Expect to revise this as you go." },
+    { title: "Question 3: wait for a reply, or queue?",
+      text: "Default to <em>synchronous</em>: the caller waits, which is easier to build and debug. Go <em>asynchronous</em> only where you must. A review takes minutes and model calls are capped, so a release-day burst would time out. Queue it." },
+    { title: "Write the decision down, then guard it",
+      text: "You finish with a topology (the style plus any hybrid), decision records for the parts that took most work, and fitness functions that protect what matters. Look for the least bad set of trade-offs; other designs could work." },
+    { title: "What to remember",
+      text: "Learn the facts, let the characteristics settle monolith or distributed, place the data, stay synchronous unless something forces a queue, and record why. Now try the four questions." },
+  ],
+  quiz: [
+    { q: "Parts of your system need different characteristics. What does that suggest?",
+      options: ["A modular monolith", "A distributed architecture", "Whichever style is in fashion"], answer: 1,
+      why: "One set suits a monolith. Different sets imply distribution." },
+    { q: "How should services talk, unless something forces otherwise?",
+      options: ["Asynchronously, to be ready for scale", "Through a queue on every link", "Synchronously"], answer: 2,
+      why: "It is easier to build and debug. Async brings its own headaches." },
+    { q: "A team with little engineering maturity wants microservices. The concern?",
+      options: ["The style depends on mature practices", "The style cannot scale", "The style only suits auction sites"], answer: 0,
+      why: "Styles that rely on those practices are hard without them." },
+    { q: "Where do generic architecture styles mostly differ?",
+      options: ["In which business domains they can hold", "In how well they support characteristics", "In which programming languages they allow"], answer: 1,
+      why: "They are general-purpose. Their strengths are in characteristics." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, hide, tl, step }) {
+    /* ---------- the board of styles: stays on stage while criteria strike options out ---------- */
+    const board = g();
+    const groups = [txt(board, 900, 98, "monolithic", { size: 13, fill: C.muted }), txt(board, 900, 302, "distributed", { size: 13, fill: C.muted })];
+    const styles = {};
+    [["layered", 108], ["modular monolith", 150], ["pipeline", 192], ["microkernel", 234],
+     ["service-based", 312], ["event-driven", 354], ["microservices", 396]].forEach(([name, y]) => {
+      const o = g(board);
+      o._rect = rect(o, 900, y, 260, 34, { rx: 17 });
+      o._name = txt(o, 916, y + 22, name, { size: 14 });
+      o._tag = txt(o, 1146, y + 22, "", { size: 12, anchor: "end", fill: C.red });
+      o._strike = line(o, 914, y + 17, 918 + o._name.getComputedTextLength(), y + 17, { stroke: C.red, sw: 2 });
+      gsap.set(o._strike, { scaleX: 0, transformOrigin: "0% 50%" });
+      styles[name] = o;
+    });
+    const all = Object.values(styles);
+    const tag = (name, s) => { styles[name]._tag.textContent = s; hide(styles[name]._tag); };
+    tag("layered", "one set only");
+    tag("modular monolith", "one set only");
+    tag("pipeline", "one set only");
+    tag("microkernel", "one set only");
+    tag("event-driven", "wrong split");
+    tag("microservices", "team, coupling");
+    const chosen = txt(styles["service-based"], 1146, 334, "chosen", { size: 12, anchor: "end", fill: C.green, weight: 600 });
+    const inside = txt(styles["microkernel"], 1146, 286, "returns inside the runner", { size: 12, anchor: "end", fill: C.yellow });
+    hide(board, groups, all, chosen, inside);
+
+    function strike(names) {
+      const list = names.map((n) => styles[n]);
+      tl.to(list.map((o) => o._strike), { scaleX: 1, duration: 0.35, stagger: 0.18 })
+        .to(list.map((o) => o._rect), { stroke: C.dimRed, duration: 0.3, stagger: 0.18 }, "<")
+        .to(list.map((o) => o._name), { fill: C.muted, duration: 0.3, stagger: 0.18 }, "<")
+        .to(list.map((o) => o._tag), { autoAlpha: 1, duration: 0.3, stagger: 0.18 }, "<");
+    }
+    /* a criterion that travels to the board before it strikes anything */
+    const token = (parent, s) => chip(parent, 420, 462, 280, s, { stroke: C.yellow, ink: C.yellow, h: 36, size: 14 });
+
+    /* ---------- scene 0: the thing to build ---------- */
+    const sBrief = g();
+    const briefHead = txt(sBrief, 60, 100, "the brief: a code-review agent for the bank", { size: 18, weight: 600 });
+    const needs = ["pull requests arrive from every team", "a model reads each diff, which takes minutes",
+      "each team adds its own review rules", "a dashboard shows what was found", "five engineers, releases done by hand"].map((s, i) => {
+      const o = g(sBrief), y = 122 + i * 62;
+      rect(o, 60, y, 560, 48);
+      txt(o, 82, y + 29, s);
+      return o;
+    });
+    const which = txt(sBrief, 760, 272, "which one?", { size: 22, weight: 600, fill: C.yellow, anchor: "middle" });
+    hide(briefHead, needs, which);
+
+    /* ---------- scene 1: why fashion shifts ---------- */
+    const sFash = g();
+    const causes = [["past pain", "new styles fix old weak spots"], ["ecosystem churn", "Kubernetes was once unknown"],
+      ["new capabilities", "containers changed the approach"], ["acceleration", "change speeds up, as with gen AI"],
+      ["domain changes", "businesses evolve or merge"], ["technology changes", "gains to the bottom line"],
+      ["external factors", "a licence gets too expensive"]].map(([a, b], i) => {
+      const o = g(sFash), y = 92 + i * 56;
+      rect(o, 40, y, 390, 44);
+      txt(o, 56, y + 27, a, { size: 14, weight: 600 });
+      txt(o, 416, y + 27, b, { size: 13, fill: C.muted, anchor: "end" });
+      return o;
+    });
+    const feeds = causes.map((_, i) => arrow(sFash, 436, 114 + i * 56, 534, 250 + (i - 3) * 9));
+    const fashion = box(sFash, 540, 214, 280, 72, "what is in fashion", "it will keep moving", { size: 17 });
+    const follow = chip(sFash, 540, 330, 130, "follow it", { stroke: C.green });
+    const except = chip(sFash, 690, 330, 130, "make an exception", { stroke: C.yellow });
+    const onPurpose = txt(sFash, 680, 390, "your call, made on purpose", { anchor: "middle", size: 14, fill: C.muted });
+    hide(causes, feeds, fashion, follow, except, onPurpose);
+
+    /* ---------- scene 2: the criteria going in ---------- */
+    const sFacts = g();
+    const factsHead = txt(sFacts, 40, 98, "six things to know first, filled in for the reviewer", { size: 16, weight: 600 });
+    const facts = [["the domain", "diffs go in, findings come out"],
+      ["characteristics that shape structure", "scale for reviews, isolation, team rules"],
+      ["data architecture", "must work with the old audit database"],
+      ["cloud or on-premises", "on the bank's own servers"],
+      ["organizational factors", "budget caps model calls per minute"],
+      ["process, teams, operations", "five engineers, releases by hand"]].map(([a, b], i) =>
+      box(sFacts, 40 + (i % 2) * 420, 122 + Math.floor(i / 2) * 104, 400, 80, a, b, { size: 15, subSize: 13 }));
+    hide(factsHead, facts);
+
+    /* ---------- scene 3: shapes ---------- */
+    const sShape = g();
+    const layShape = g(sShape);
+    ["presentation", "business rules", "persistence"].forEach((s, i) => {
+      rect(layShape, 60, 100 + i * 34, 220, 28, { rx: 4 });
+      txt(layShape, 170, 119 + i * 34, s, { anchor: "middle", size: 12 });
+    });
+    txt(layShape, 170, 226, "layered: split by layer", { anchor: "middle", size: 13, fill: C.muted });
+    const domShape = g(sShape);
+    ["orders", "billing", "users"].forEach((s, i) => {
+      rect(domShape, 340 + i * 76, 100, 68, 96, { rx: 4 });
+      txt(domShape, 374 + i * 76, 153, s, { anchor: "middle", size: 12 });
+    });
+    txt(domShape, 450, 226, "modular monolith: split by domain", { anchor: "middle", size: 13, fill: C.muted });
+    const distShape = g(sShape);
+    [[630, 100], [760, 100], [695, 166]].forEach(([x, y]) => rect(distShape, x, y, 80, 30, { rx: 4, stroke: C.teal }));
+    line(distShape, 710, 115, 760, 115);
+    line(distShape, 672, 130, 718, 166);
+    line(distShape, 798, 130, 752, 166);
+    txt(distShape, 735, 226, "distributed: deployed apart", { anchor: "middle", size: 13, fill: C.muted });
+    const fit = g(sShape);
+    box(fit, 60, 270, 350, 66, "each team adds its own rules", "needs customization");
+    arrow(fit, 416, 303, 484, 303, C.green);
+    box(fit, 490, 270, 340, 66, "plug-in shape fits", "microkernel is built for this", { stroke: C.green });
+    const clash = g(sShape);
+    box(clash, 60, 366, 350, 66, "each review step needs the last", "a tightly linked problem");
+    arrow(clash, 416, 399, 484, 399, C.red);
+    box(clash, 490, 366, 340, 66, "a very decoupled shape fits badly", "the links would cross the network", { stroke: C.red });
+    hide(layShape, domShape, distShape, fit, clash);
+
+    /* ---------- scene 4: one set of characteristics, or two ---------- */
+    const sQuanta = g();
+    function quantum(x, title, color, rows) {
+      const o = g(sQuanta);
+      rect(o, x, 110, 370, 250, { stroke: color, rx: 14 });
+      txt(o, x + 185, 144, title, { anchor: "middle", size: 17, weight: 600 });
+      rows.forEach((s, i) => chip(o, x + 30, 168 + i * 46, 310, s, { h: 34 }));
+      return o;
+    }
+    const q1 = quantum(60, "dashboard and team settings", C.blue, ["light, steady traffic", "used in office hours", "needs: cheap and easy to change"]);
+    const q2 = quantum(470, "review runner", C.orange, ["bursts before a release", "handles untrusted code", "needs: scale and isolation"]);
+    const quanta = txt(sQuanta, 450, 400, "two quanta: parts that need their own characteristics", { anchor: "middle", fill: C.yellow });
+    const t1 = token(sQuanta, "two sets of characteristics");
+    hide(q1, q2, quanta, t1);
+
+    /* ---------- scene 5: microservices rejected ---------- */
+    const sMicro = g();
+    const lean = g(sMicro);
+    box(lean, 60, 100, 340, 66, "microservices relies on", "mature Agile engineering practice");
+    const have = g(sMicro);
+    box(have, 480, 100, 340, 66, "this team has", "manual releases, little of that practice", { stroke: C.red });
+    txt(have, 440, 140, "✕", { anchor: "middle", fill: C.red, size: 22, weight: 700 });
+    const stepNames = ["read diff", "apply rules", "judge findings", "write comment"];
+    const chain = stepNames.map((s, i) => box(sMicro, 60 + i * 200, 252, 160, 50, s));
+    const links = [0, 1, 2].map((i) => arrow(sMicro, 224 + i * 200, 277, 256 + i * 200, 277));
+    const chainHead = txt(sMicro, 60, 228, "one review: each step leans on what came before", { size: 14, fill: C.muted });
+    const cuts = [0, 1, 2].map((i) => line(sMicro, 240 + i * 200, 240, 240 + i * 200, 326, { stroke: C.red, sw: 2, dash: "6 5" }));
+    const cost = txt(sMicro, 440, 354, "cut into services, every link becomes a network call to coordinate", { anchor: "middle", size: 14, fill: C.red });
+    const t2 = token(sMicro, "team maturity, linked steps");
+    hide(lean, have, chain, links, chainHead, cuts, cost, t2);
+
+    /* ---------- scene 6: event-driven struck, service-based stands ---------- */
+    const sLeft = g();
+    const want = g(sLeft);
+    txt(want, 60, 108, "we need the split to follow characteristics", { weight: 600, fill: C.green });
+    box(want, 60, 126, 250, 56, "light and steady", "dashboard, settings", { stroke: C.blue });
+    box(want, 330, 126, 250, 56, "bursty and risky", "review runner", { stroke: C.orange });
+    const eda = g(sLeft);
+    txt(eda, 60, 244, "purely event-driven usually splits by coordination", { weight: 600, fill: C.red });
+    box(eda, 60, 262, 250, 56, "orchestrated", "one part directs the steps");
+    box(eda, 330, 262, 250, 56, "choreographed", "parts react to each other");
+    const t3 = token(sLeft, "split by characteristics");
+    hide(want, eda, t3);
+
+    /* ---------- scenes 7 and 8 share the services ---------- */
+    const sSvc = g();
+    const intake = box(sSvc, 60, 200, 220, 68, "intake and settings", "takes pull requests", { stroke: C.blue });
+    const runner = box(sSvc, 350, 200, 200, 68, "review runner", "calls the model", { stroke: C.orange });
+    const results = box(sSvc, 620, 200, 220, 68, "findings dashboard", "shows results", { stroke: C.blue });
+    hide(intake, runner, results);
+
+    const sData = g();
+    const db = g(sData);
+    rect(db, 300, 400, 300, 64, { stroke: C.teal, rx: 22 });
+    txt(db, 450, 429, "one shared database", { anchor: "middle", weight: 600 });
+    txt(db, 450, 450, "rules, jobs, findings", { anchor: "middle", size: 12, fill: C.muted });
+    const w1 = arrow(sData, 170, 274, 320, 396, C.teal), w2 = arrow(sData, 730, 274, 580, 396, C.teal);
+    const job = g(sData);
+    arrow(job, 286, 222, 344, 222);
+    txt(job, 315, 188, "job", { anchor: "middle", size: 13, fill: C.muted });
+    const found = g(sData);
+    arrow(found, 556, 222, 614, 222);
+    txt(found, 585, 188, "findings", { anchor: "middle", size: 13, fill: C.muted });
+    const noLogin = g(sData);
+    line(noLogin, 450, 274, 450, 390, { stroke: C.red, dash: "5 5" });
+    txt(noLogin, 450, 338, "✕", { anchor: "middle", fill: C.red, size: 22, weight: 700 });
+    txt(noLogin, 466, 338, "no login", { size: 13, fill: C.red });
+    const dot = el("circle", { cx: 292, cy: 222, r: 7, fill: C.yellow }, sData);
+    hide(db, w1, w2, job, found, noLogin, dot);
+
+    const sTalk = g();
+    const wait = g(sTalk);
+    box(wait, 60, 90, 780, 50, "an engineer saves a rule or opens the dashboard");
+    [150, 710].forEach((x) => {
+      arrow(wait, x, 144, x, 196, C.green);
+      arrow(wait, x + 40, 196, x + 40, 144, C.green);
+    });
+    txt(wait, 450, 175, "synchronous: the caller waits for the reply", { anchor: "middle", weight: 600, fill: C.green });
+    const queue = g(sTalk);
+    rect(queue, 60, 340, 490, 62, { stroke: C.yellow });
+    txt(queue, 60, 430, "asynchronous: intake drops the job in a queue and moves on", { weight: 600, fill: C.yellow });
+    arrow(queue, 100, 274, 100, 334, C.yellow);
+    arrow(queue, 450, 334, 450, 274, C.yellow);
+    const jobs = [0, 1, 2, 3, 4, 5, 6].map((i) => {
+      const o = g(sTalk), x = 498 - i * 60;
+      rect(o, x, 354, 44, 34, { rx: 5, stroke: C.yellow, fill: C.yellowBg });
+      txt(o, x + 22, 376, "PR", { anchor: "middle", size: 12 });
+      return o;
+    });
+    const pace = txt(sTalk, 466, 310, "takes one when free", { size: 13, fill: C.muted });
+    const price = txt(sTalk, 60, 470, "price of async: keeping data in step, races, deadlocks, harder debugging", { size: 14, fill: C.muted });
+    hide(wait, queue, jobs, pace, price);
+
+    /* ---------- scene 9: the written output ---------- */
+    const sOut = g();
+    const topo = g(sOut);
+    rect(topo, 40, 92, 820, 112);
+    txt(topo, 60, 118, "1. topology", { weight: 600, fill: C.yellow });
+    ["intake and settings", "review runner", "findings dashboard"].forEach((s, i) => chip(topo, 60 + i * 200, 134, 180, s, { h: 36, stroke: i === 1 ? C.orange : C.blue }));
+    txt(topo, 660, 148, "hybrid: team rules are", { size: 13, fill: C.muted });
+    txt(topo, 660, 168, "plug-ins in the runner", { size: 13, fill: C.muted });
+    const adr = g(sOut);
+    rect(adr, 40, 222, 400, 244);
+    txt(adr, 60, 250, "2. decision record", { weight: 600, fill: C.yellow });
+    txt(adr, 60, 284, "Decision: service-based", { weight: 600 });
+    para(adr, 60, 316, 360, "Why: two sets of characteristics, a small team, linked review steps.", { size: 14 });
+    para(adr, 60, 368, 360, "Rejected: microservices. The practice it relies on is not there yet.", { size: 14, fill: C.red });
+    para(adr, 60, 420, 360, "Accepted cost: coarse services, less room to tune each part.", { size: 14, fill: C.muted });
+    const fitn = g(sOut);
+    rect(fitn, 460, 222, 400, 244);
+    txt(fitn, 480, 250, "3. fitness functions", { weight: 600, fill: C.yellow });
+    txt(fitn, 480, 272, "automated checks that fail when a rule breaks", { size: 13, fill: C.muted });
+    const checks = ["runner holds no database login", "reviews only go through the queue", "team rules stay inside plug-ins"].map((s, i) => {
+      const o = g(sOut), y = 296 + i * 52;
+      chip(o, 480, y, 360, "", { h: 38, stroke: C.green });
+      txt(o, 500, y + 24, "✓", { fill: C.green, weight: 700 });
+      txt(o, 524, y + 24, s, { size: 14 });
+      return o;
+    });
+    hide(topo, adr, fitn, checks);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["know the facts", "six criteria"], ["split?", "one set or several"], ["place the data", "who saves what"],
+      ["talk", "sync unless forced"], ["record", "ADRs and checks"]].map(([a, b], i) => {
+      const o = g(sRecap), x = 60 + i * 224;
+      box(o, x, 96, 188, 72, a, b, { size: 16, subSize: 13, stroke: i === 1 ? C.yellow : C.line });
+      if (i) arrow(o, x - 33, 132, x - 4, 132);
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to([briefHead, needs], { autoAlpha: 1, duration: 0.35, stagger: 0.3 }, "<")
+      .to([board, ...groups], { autoAlpha: 1 })
+      .to(all, { autoAlpha: 1, duration: 0.3, stagger: 0.15 }, "<")
+      .to(which, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to([sBrief, board], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(causes, { autoAlpha: 1, duration: 0.3, stagger: 0.3 })
+      .to(feeds, { autoAlpha: 1, duration: 0.2, stagger: 0.08 })
+      .to(fashion, { autoAlpha: 1 })
+      .to([follow, except, onPurpose], { autoAlpha: 1, stagger: 0.25 }, "+=0.4");
+
+    step();
+    tl.to(sFash, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(board, { autoAlpha: 1 }, "<")
+      .to(factsHead, { autoAlpha: 1 })
+      .to(facts, { autoAlpha: 1, duration: 0.4, stagger: 0.45 })
+      .to([facts[1]._rect], { stroke: C.yellow, duration: 0.4 }, "+=0.4");
+
+    step();
+    tl.to(sFacts, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([layShape, domShape, distShape], { autoAlpha: 1, stagger: 0.5 })
+      .to(fit, { autoAlpha: 1 }, "+=0.6")
+      .to(clash, { autoAlpha: 1 }, "+=0.9");
+
+    step();
+    tl.to(sShape, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(q1, { autoAlpha: 1 })
+      .to(q2, { autoAlpha: 1 }, "+=0.4")
+      .to(quanta, { autoAlpha: 1 }, "+=0.3")
+      .to(t1, { autoAlpha: 1 }, "+=0.3")
+      .to(t1, { x: 180, y: -150, duration: 0.8, ease: "power2.inOut" });
+    strike(["layered", "modular monolith", "pipeline", "microkernel"]);
+
+    step();
+    tl.to(sQuanta, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(lean, { autoAlpha: 1 })
+      .to(have, { autoAlpha: 1 }, "+=0.4")
+      .to([chainHead, ...chain, ...links], { autoAlpha: 1, duration: 0.25, stagger: 0.08 }, "+=0.3")
+      .to(cuts, { autoAlpha: 1, duration: 0.3, stagger: 0.18 }, "+=0.4")
+      .to(cost, { autoAlpha: 1 })
+      .to(t2, { autoAlpha: 1 })
+      .to(t2, { x: 180, y: -67, duration: 0.8, ease: "power2.inOut" });
+    strike(["microservices"]);
+
+    step();
+    tl.to(sMicro, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(want, { autoAlpha: 1 })
+      .to(eda, { autoAlpha: 1 }, "+=0.6")
+      .to(t3, { autoAlpha: 1 }, "+=0.5")
+      .to(t3, { x: 180, y: -109, duration: 0.8, ease: "power2.inOut" });
+    strike(["event-driven"]);
+    tl.to(styles["service-based"]._rect, { stroke: C.green, fill: C.greenBg, attr: { "stroke-width": 3 } }, "+=0.5")
+      .to(chosen, { autoAlpha: 1 }, "<");
+
+    step();
+    tl.to(sLeft, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([intake, runner, results], { autoAlpha: 1, stagger: 0.2 })
+      .to(db, { autoAlpha: 1 })
+      .to([w1, w2], { autoAlpha: 1, stagger: 0.2 })
+      .to([job, dot], { autoAlpha: 1 })
+      .to(dot, { attr: { cx: 372 }, duration: 0.8, ease: "power1.inOut" })
+      .to(found, { autoAlpha: 1 })
+      .to(dot, { attr: { cx: 642 }, duration: 0.8, ease: "power1.inOut" })
+      .to(noLogin, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sData, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(wait, { autoAlpha: 1 })
+      .to(queue, { autoAlpha: 1 }, "+=0.5")
+      .to(jobs, { autoAlpha: 1, duration: 0.2, stagger: 0.12 }, "+=0.3")
+      .to(pace, { autoAlpha: 1 })
+      .to(jobs[0], { y: -80, autoAlpha: 0, duration: 0.6 })
+      .to(jobs.slice(1), { x: 60, duration: 0.4 })
+      .to(price, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to([sTalk, sSvc], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(topo, { autoAlpha: 1 })
+      .to(inside, { autoAlpha: 1 }, "+=0.2")
+      .to(styles["microkernel"]._rect, { stroke: C.yellow }, "<")
+      .to(adr, { autoAlpha: 1 }, "+=0.7")
+      .to(fitn, { autoAlpha: 1 }, "+=0.7")
+      .to(checks, { autoAlpha: 1, duration: 0.3, stagger: 0.3 });
+
+    step();
+    tl.to([sOut, board], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 });
+  },
+});
+</script>
+</body>
+</html>

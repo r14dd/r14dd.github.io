@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Retries and idempotency</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s6-04-retries-and-idempotency",
+  minutes: 6,
+  credit: "After Newman, Building Resilient Distributed Systems, ch. 4. The helpdesk assistant ordering laptops is invented.",
+  steps: [
+    { title: "The order call timed out. Now what?",
+      text: "A helpdesk assistant orders a laptop for a new starter and hears nothing back. The <em>retry</em> pattern: try again when you cannot confirm the last attempt worked. The next try may reach a healthy machine. Decide three things: whether, how often, how long to wait." },
+    { title: "Some errors will not change",
+      text: "A missing record or a refused permission gets the same answer next time. A timeout or a busy server may clear. So an API must send errors a program can act on. In HTTP, 4xx means the caller erred and mostly should not retry. Some 5xx, like 503, invite it." },
+    { title: "Cap the tries, and watch the clock",
+      text: "Every retry adds load, often at the worst moment. Keep a small limit in a config file, and keep the total inside your caller's wait. A <em>dynamic limit</em> uses the time the caller passes down, with a hard cap too, so fast failures cannot hammer a sick service." },
+    { title: "Wait longer each time, and not in step",
+      text: "An instant retry likely meets the same trouble. <em>Exponential backoff</em> stretches each gap, typically doubling it, so fewer calls arrive. Clients that failed together still return together. <em>Jitter</em>, a little randomness in each wait, spreads them out." },
+    { title: "A retry can order twice",
+      text: "No reply does not mean nothing happened: the order may be placed and only the answer lost. Retrying then buys a second laptop. An <em>idempotent</em> operation gives the same result run once or many times. Reads and deletes already do. Placing an order has to be made to." },
+    { title: "Send a key with every operation",
+      text: "<em>Client idempotency key</em>: the client makes a unique ID per operation, such as a UUID, and resends it on every retry, in HTTP as <code>Idempotency-Key</code>. The server keeps keys and results in a store all instances share. Seen the key? Return the saved result." },
+    { title: "Answer a repeat the same way",
+      text: "A repeat gets the same meaning as the first answer, success or failure. A manager cancelled the order in between? The upgrade still happened, so say so. If the first try never arrived, nothing was applied, and the right answer is that the order is gone." },
+    { title: "Two copies can run at once",
+      text: "Record the work only after doing it, and a retry reaching a second instance finds nothing and orders too. Write \"in progress\" and a start time first. Others hold off; after too long, assume it hung and redo it. This is a shared lock, and it adds complexity." },
+    { title: "No key? Fingerprint the request",
+      text: "If clients cannot change, the server can hash each request and treat a matching hash as a repeat. A hash cannot tell what the client meant: a real second order for an identical monitor is dropped. An expiry time narrows that risk without removing it. Prefer keys." },
+    { title: "Use both to catch a changed retry",
+      text: "With a key alone, a retry that changes the quantity from 1 to 2 is told \"done\", and nobody knows which was ordered. Keep a fingerprint beside the key and reject the mismatch with a validation error, as the AWS APIs do." },
+    { title: "What to remember",
+      text: "Retry only what might clear, a few times, with growing gaps and jitter, and check that your client library is not already retrying. A retry is safe when repeating the call adds nothing: send a key, let the server remember it, and give the same answer." },
+  ],
+  quiz: [
+    { q: "A call comes back with an error. Which one is worth retrying?",
+      options: ["404: no such record", "503: service unavailable", "403: forbidden"], answer: 1,
+      why: "503 says the server cannot cope for now. The others will repeat." },
+    { q: "Many clients failed together and all double their wait. What is missing?",
+      options: ["A higher retry limit", "A fixed gap instead", "Jitter"], answer: 2,
+      why: "Identical waits bring them back together. Randomness spreads them." },
+    { q: "An upgrade succeeded, the reply was lost, then the order was cancelled. The retry gets?",
+      options: ["The original success", "An error: no such order", "A second upgrade"], answer: 0,
+      why: "The request was applied. The later cancellation is a separate event." },
+    { q: "The same idempotency key arrives with a different quantity. Best response?",
+      options: ["Reply \"done\" and ignore it", "A validation error", "Treat it as a new order"], answer: 1,
+      why: "The caller is told it did something wrong, not left guessing." },
+  ],
+  build({ svg, C, el, g, txt, rect, line, arrow, box, chip, hide, tl, step }) {
+    const mid = { anchor: "middle" };
+    const t = (parent, x, y, s, o = {}) => txt(parent, x, y, s, Object.assign({}, mid, o));
+    const redX = (parent, x, y) => t(parent, x, y, "✕", { fill: C.red, size: 18, weight: 700 });
+    /* a request or record card: bold first line, muted lines under it */
+    function card(parent, x, y, w, lines, o = {}) {
+      const c = g(parent);
+      c._rect = rect(c, x, y, w, 20 + lines.length * 24, o);
+      c._lines = lines.map((s, i) => txt(c, x + 16, y + 29 + i * 24, s,
+        { size: 14, weight: i ? 400 : 600, fill: i ? C.muted : C.ink }));
+      return c;
+    }
+
+    /* ---------- scene 0: the call that went silent ---------- */
+    const s0 = g();
+    const asst = box(s0, 60, 250, 230, 80, "helpdesk assistant", "“order one laptop”", { stroke: C.blue, size: 16, subSize: 13 });
+    const lb = box(s0, 470, 260, 160, 60, "load balancer");
+    const inA = box(s0, 830, 140, 250, 80, "device service, copy 1", "being restarted");
+    const inB = box(s0, 830, 360, 250, 80, "device service, copy 2", "healthy");
+    const links = [arrow(s0, 296, 290, 464, 290), arrow(s0, 636, 274, 824, 190), arrow(s0, 636, 306, 824, 394)];
+    const try1 = chip(s0, 300, 238, 150, "order one laptop");
+    const silent = t(s0, 955, 246, "no reply before the timeout", { fill: C.red, size: 14 });
+    const try2 = chip(s0, 300, 312, 150, "try again", { stroke: C.yellow });
+    const got = t(s0, 955, 466, "order accepted", { fill: C.green, size: 14, weight: 600 });
+    const asks = ["retry at all?", "how many times?", "how long between?"].map((s, i) => chip(s0, 320 + i * 195, 500, 170, s, { stroke: C.yellow }));
+    hide(asst, lb, inA, inB, links, try1, silent, try2, got, asks);
+
+    /* ---------- scene 1: sorting errors ---------- */
+    const s1 = g();
+    const bins = [[90, C.red, "same answer next time: do not retry"], [630, C.green, "may clear up: retry"]].map(([x, c, s]) => {
+      const b = g(s1);
+      rect(b, x, 90, 480, 330, { fill: "none", stroke: c, rx: 12 });
+      t(b, x + 240, 122, s, { fill: c, weight: 600, size: 16 });
+      return b;
+    });
+    const no = ["404 Not Found: no such record", "403 Forbidden: not allowed to order"].map((s, i) =>
+      chip(s1, 140, 148 + i * 56, 380, s, { h: 40, size: 14 }));
+    const yes = ["connection timed out", "503 Service Unavailable", "server says it is overloaded: wait first", "408 Request Timeout (a 4xx exception)"].map((s, i) =>
+      chip(s1, 680, 148 + i * 56, 380, s, { h: 40, size: 14 }));
+    const grpc = g(s1);
+    t(grpc, 600, 466, "Behind a layer such as gRPC, an error can travel as HTTP 200 “OK”.", { fill: C.muted });
+    t(grpc, 600, 492, "Read that protocol's own status codes.", { fill: C.muted });
+    hide(bins, no, yes, grpc);
+    gsap.set([no, yes], { y: -24 });
+
+    /* ---------- scene 2: how many tries. 1 ms = 0.42 px, t = 0 at x = 230 ---------- */
+    const s2 = g();
+    const head2 = t(s2, 600, 86, "device service calls the supplier, each try times out after 500 ms", { fill: C.muted });
+    const wall = g(s2);
+    line(wall, 650, 130, 650, 410, { stroke: C.yellow, sw: 2, dash: "6 5" });
+    t(wall, 650, 120, "assistant stops waiting: 1000 ms", { fill: C.yellow, weight: 600, size: 14 });
+    const bar = (i, y, late) => {
+      const b = g(s2), x = 232 + i * 210;
+      rect(b, x, y, 206, 46, { rx: 5, stroke: late ? C.red : C.line, fill: late ? C.redBg : C.panel });
+      t(b, x + 103, y + 28, "try " + (i + 1), { size: 14 });
+      return b;
+    };
+    const fixedL = g(s2);
+    txt(fixedL, 212, 188, "fixed limit", { anchor: "end", weight: 600 });
+    txt(fixedL, 212, 208, "3 retries", { anchor: "end", size: 13, fill: C.muted });
+    const fixed = [0, 1, 2, 3].map((i) => bar(i, 170, i > 1));
+    const wasted = t(s2, 860, 244, "work nobody is waiting for", { fill: C.red, size: 14 });
+    const dynL = g(s2);
+    txt(dynL, 212, 338, "dynamic limit", { anchor: "end", weight: 600 });
+    txt(dynL, 212, 358, "time passed down", { anchor: "end", size: 13, fill: C.muted });
+    const dyn = [0, 1].map((i) => bar(i, 320, false));
+    const stop = txt(s2, 668, 348, "stops here: no time left", { fill: C.green, weight: 600, size: 14 });
+    const cap2 = t(s2, 600, 446, "4 attempts = 1 first try + 3 retries", { fill: C.muted, size: 14 });
+    const sq = g(s2);
+    rect(sq, 210, 476, 780, 46, { stroke: C.red });
+    t(sq, 600, 504, "Square, 2017: up to 500 retries with no delay kept an overloaded Redis from recovering", { size: 14 });
+    hide(head2, wall, fixedL, fixed, wasted, dynL, dyn, stop, cap2, sq);
+
+    /* ---------- scene 3: delays. 1 ms = 1 px, t = 0 at x = 300 ---------- */
+    const s3 = g();
+    const rows = [["fixed gap", "every 100 ms", 170], ["exponential backoff", "gap doubles", 300], ["backoff + jitter", "gap doubles, then a nudge", 430]].map(([a, b, y]) => {
+      const r = g(s3);
+      txt(r, 50, y - 14, a, { weight: 600, size: 16 });
+      txt(r, 50, y + 8, b, { size: 13, fill: C.muted });
+      line(r, 300, y, 1140, y, { stroke: C.line });
+      redX(r, 300, y - 6);
+      return r;
+    });
+    const dot = (cx, cy, fill) => el("circle", { cx, cy, r: 9, fill }, s3);
+    const pile = (times, y) => times.flatMap((ms) => [0, 1, 2].map((k) => dot(300 + ms, y - 11 - k * 21, C.orange)));
+    const fixedDots = pile([100, 200, 300], 170);
+    const expDots = pile([100, 300, 700], 300);
+    const jitDots = pile([100, 300, 700], 430);
+    const spread = [65, 110, 150, 250, 310, 370, 610, 695, 770];
+    const gaps = [[350, "100 ms"], [500, "200 ms"], [800, "400 ms"]].map(([x, s]) => t(s3, x, 322, s, { size: 13, fill: C.muted }));
+    const n1 = t(s3, 760, 146, "three at once, every time", { fill: C.red, size: 14 });
+    const n2 = t(s3, 800, 280, "fewer rounds, still three at once", { fill: C.red, size: 14 });
+    const n3 = t(s3, 830, 468, "arrivals spread out", { fill: C.green, size: 14, weight: 600 });
+    const key3 = t(s3, 600, 524, "✕ three clients fail together. Each dot is one retry; time runs left to right.", { fill: C.muted, size: 13 });
+    hide(rows, fixedDots, expDots, jitDots, gaps, n1, n2, n3, key3);
+
+    /* ---------- scene 4: the second laptop ---------- */
+    const s4 = g();
+    const a4 = box(s4, 60, 80, 220, 56, "helpdesk assistant", "", { stroke: C.blue });
+    const d4 = box(s4, 620, 80, 220, 56, "device service", "");
+    const send1 = g(s4);
+    arrow(send1, 170, 172, 730, 172, C.ink);
+    t(send1, 450, 162, "order one laptop", { size: 14 });
+    const made1 = chip(s4, 900, 157, 220, "order #1 placed", { stroke: C.green });
+    const lost = g(s4);
+    arrow(lost, 730, 222, 470, 222, C.red);
+    redX(lost, 450, 228);
+    t(lost, 310, 227, "the reply is lost", { fill: C.red, size: 14 });
+    const send2 = g(s4);
+    arrow(send2, 170, 276, 730, 276, C.yellow);
+    t(send2, 450, 266, "retry: order one laptop", { size: 14, fill: C.yellow });
+    const made2 = chip(s4, 900, 261, 220, "order #2 placed", { stroke: C.red, fill: C.redBg });
+    const def4 = g(s4);
+    line(def4, 60, 320, 1140, 320, { stroke: C.line });
+    t(def4, 600, 356, "idempotent: once or many times, same result", { weight: 600, size: 16 });
+    const thrice = (y, s, end, c) => {
+      const r = g(s4);
+      [0, 1, 2].forEach((i) => chip(r, 90 + i * 190, y, 170, s));
+      arrow(r, 664, y + 15, 744, y + 15);
+      chip(r, 752, y, 340, end, { stroke: c, ink: c });
+      return r;
+    };
+    const safe = thrice(384, "cancel order #7", "still just cancelled: idempotent", C.green);
+    const unsafe = thrice(438, "order one laptop", "three laptops: not idempotent", C.red);
+    hide(a4, d4, send1, made1, lost, send2, made2, def4, safe, unsafe);
+
+    /* ---------- scene 5: the idempotency key ---------- */
+    const s5 = g();
+    const req5 = card(s5, 60, 80, 330, ["POST order: one laptop", "Idempotency-Key: 7f3a"], { stroke: C.yellow });
+    const a5 = box(s5, 60, 220, 220, 80, "helpdesk assistant", "makes the key", { stroke: C.blue });
+    const d5 = box(s5, 490, 220, 230, 80, "device service", "checks the key first");
+    const to5 = arrow(s5, 286, 246, 484, 246), back5 = arrow(s5, 484, 280, 286, 280, C.green);
+    const store = g(s5);
+    rect(store, 830, 180, 310, 160);
+    t(store, 985, 210, "shared store", { weight: 600 });
+    txt(store, 854, 246, "key", { size: 13, fill: C.muted });
+    txt(store, 940, 246, "saved result", { size: 13, fill: C.muted });
+    line(store, 846, 258, 1124, 258, { stroke: C.line });
+    const look = arrow(s5, 726, 260, 824, 260);
+    const row5 = g(s5);
+    txt(row5, 854, 288, "7f3a", { fill: C.yellow, weight: 600 });
+    txt(row5, 940, 288, "order #41 placed");
+    const first5 = t(s5, 605, 342, "try 1: key unknown, so order and save", { size: 14 });
+    const again5 = t(s5, 605, 372, "retry: key found, send the saved result", { size: 14, fill: C.green, weight: 600 });
+    const tips = g(s5);
+    t(tips, 600, 440, "Do not reuse a trace ID as the key: one trace may rightly need the same operation twice.", { fill: C.muted });
+    t(tips, 600, 468, "Decide how long keys live. A store with a TTL (time to live) can expire old ones.", { fill: C.muted });
+    const p5a = chip(s5, 300, 178, 130, "key 7f3a", { stroke: C.yellow });
+    const p5b = chip(s5, 300, 178, 130, "retry, key 7f3a", { stroke: C.yellow });
+    hide(req5, a5, d5, to5, back5, store, look, row5, first5, again5, tips, p5a, p5b);
+
+    /* ---------- scene 6: state changed in between ---------- */
+    const s6 = g();
+    const head6 = t(s6, 600, 92, "the assistant asks to upgrade a laptop order to more memory", { fill: C.muted });
+    const story = (y, title, first, reply, c, bg) => {
+      const lab = txt(s6, 60, y - 16, title, { weight: 600, size: 16 });
+      const parts = [first, "a manager cancels the order", "assistant retries the upgrade"].map((s, i) =>
+        chip(s6, 60 + i * 278, y, 248, s, { h: 46 }));
+      const links6 = [0, 1, 2].map((i) => arrow(s6, 310 + i * 278, y + 23, 336 + i * 278, y + 23));
+      const ans = chip(s6, 894, y, 248, reply, { h: 46, stroke: c, fill: bg, ink: c });
+      const all = [lab, parts[0], links6[0], parts[1], links6[1], parts[2], links6[2], ans];
+      hide(all);
+      return all;
+    };
+    const did = story(168, "The first try arrived, its reply was lost", "upgrade applied", "answer: upgraded", C.green, C.greenBg);
+    const never = story(312, "The first try never arrived", "upgrade never received", "answer: order is gone", C.red, C.redBg);
+    const tail6 = g(s6);
+    t(tail6, 600, 428, "Same meaning, not the same bytes: a repeat's reply may note that it was seen before.", { fill: C.muted });
+    t(tail6, 600, 456, "The server can still log repeats, and alert when there are unexpectedly many.", { fill: C.muted });
+    hide(head6, tail6);
+
+    /* ---------- scene 7: two instances, one request ---------- */
+    const s7 = g();
+    const after = t(s7, 600, 92, "recorded after the work", { fill: C.red, weight: 600, size: 17 });
+    const before = t(s7, 600, 92, "recorded before the work", { fill: C.green, weight: 600, size: 17 });
+    const iA = box(s7, 70, 130, 250, 80, "instance A", "gets the request, slow");
+    const iB = box(s7, 70, 350, 250, 80, "instance B", "gets the retry");
+    const rec = g(s7);
+    rect(rec, 450, 240, 310, 80);
+    t(rec, 605, 266, "shared record for key 7f3a", { size: 13, fill: C.muted });
+    const empty = t(s7, 605, 298, "nothing yet", { size: 16, weight: 600 });
+    const busy = t(s7, 605, 298, "in progress since 10:02", { size: 16, weight: 600, fill: C.yellow });
+    const qA = arrow(s7, 326, 190, 444, 252), qB = arrow(s7, 326, 370, 444, 308);
+    const oA = arrow(s7, 326, 150, 884, 150), oB = arrow(s7, 326, 410, 884, 410, C.red);
+    const orderA = chip(s7, 892, 134, 220, "A orders a laptop", { h: 34 });
+    const orderB = chip(s7, 892, 394, 220, "B orders a laptop too", { h: 34, stroke: C.red, fill: C.redBg });
+    const holds = t(s7, 195, 458, "sees “in progress”, holds off", { fill: C.green, size: 14, weight: 600 });
+    const hung = g(s7);
+    t(hung, 600, 496, "Still “in progress” long after the start time? Assume it hung and process it again.", { fill: C.muted });
+    t(hung, 600, 522, "For the lock, lean on proven tools (etcd, Consul) over a home-made one.", { fill: C.muted });
+    hide(after, before, iA, iB, rec, empty, busy, qA, qB, oA, oB, orderA, orderB, holds, hung);
+
+    /* ---------- scene 8: fingerprinting ---------- */
+    const s8 = g();
+    const flow = (y, intent, verdict, c, bg) => {
+      const rq = g(s8);
+      txt(rq, 60, y - 10, intent, { size: 13, fill: C.muted });
+      card(rq, 60, y, 300, ["order: 27-inch monitor", "for: the new starter"]);
+      const h1 = g(s8);
+      arrow(h1, 366, y + 34, 494, y + 34);
+      t(h1, 430, y + 24, "hash", { size: 13, fill: C.muted });
+      const fp = chip(s8, 500, y + 19, 160, "a41c…", { stroke: C.yellow, ink: C.yellow });
+      const h2 = arrow(s8, 666, y + 34, 774, y + 34);
+      const v = chip(s8, 782, y + 14, 340, verdict, { h: 40, stroke: c, fill: bg, ink: c, size: 14 });
+      hide(rq, h1, fp, h2, v);
+      return [rq, h1, fp, h2, v];
+    };
+    const one = flow(106, "first order", "new fingerprint: place it", C.green, C.greenBg);
+    const two = flow(244, "later, on purpose: a second screen", "seen before: dropped", C.red, C.redBg);
+    const same = t(s8, 580, 212, "same request, same hash", { fill: C.yellow, size: 14 });
+    const win = g(s8);
+    rect(win, 90, 366, 360, 46, { rx: 4, fill: C.redBg, stroke: C.red });
+    rect(win, 450, 366, 660, 46, { rx: 4, fill: C.greenBg, stroke: C.green });
+    t(win, 270, 394, "soon after: treated as a repeat", { size: 14 });
+    t(win, 780, 394, "after the fingerprint expires: treated as new", { size: 14 });
+    txt(win, 90, 436, "first request", { size: 13, fill: C.muted });
+    txt(win, 1110, 436, "time", { size: 13, fill: C.muted, anchor: "end" });
+    const vm = t(s8, 600, 490, "A real second request inside the window is still thrown away.", { fill: C.muted });
+    hide(same, win, vm);
+
+    /* ---------- scene 9: key plus fingerprint ---------- */
+    const s9 = g();
+    const q1 = card(s9, 60, 90, 300, ["first try, key 7f3a", "quantity: 1"]);
+    const q2 = card(s9, 60, 230, 300, ["retry, key 7f3a", "quantity: 2"], { stroke: C.yellow });
+    const only = g(s9);
+    txt(only, 780, 118, "key alone", { size: 13, fill: C.muted });
+    const vague = chip(s9, 780, 128, 340, "reply: “done”. Was it 1 or 2?", { h: 40, stroke: C.red, ink: C.red, size: 14 });
+    const table = g(s9);
+    rect(table, 440, 190, 260, 148);
+    t(table, 570, 220, "saved with key 7f3a", { weight: 600 });
+    txt(table, 462, 260, "fingerprint: a41c…", { fill: C.yellow });
+    txt(table, 462, 290, "quantity was 1", { fill: C.muted, size: 14 });
+    txt(table, 462, 316, "result: order placed", { fill: C.muted, size: 14 });
+    const cmp = arrow(s9, 366, 264, 434, 264, C.yellow);
+    const diff = g(s9);
+    arrow(diff, 706, 264, 774, 264, C.red);
+    const both = g(s9);
+    txt(both, 780, 232, "key + fingerprint", { size: 13, fill: C.muted });
+    const reject = chip(both, 780, 244, 340, "validation error: same key, new body", { h: 40, stroke: C.green, fill: C.greenBg, ink: C.green, size: 14 });
+    const hdr = g(s9);
+    line(hdr, 60, 390, 1140, 390, { stroke: C.line });
+    t(hdr, 600, 434, "Values that rightly change between tries, such as the time left, belong in a header.", { size: 16 });
+    t(hdr, 600, 462, "If they must stay in the body, leave them out of the fingerprint.", { fill: C.muted });
+    hide(q1, q2, only, vague, table, cmp, diff, both, hdr);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const s10 = g();
+    const recap = [["might it clear?", "if not, stop"], ["limit the tries", "inside the caller's wait"], ["back off", "with jitter"], ["make it safe", "a key and a saved answer"]].map(([a, b], i) => {
+      const o = g(s10), x = 60 + i * 280;
+      box(o, x, 96, 240, 70, a, b, { stroke: i === 3 ? C.yellow : C.line, size: 17, subSize: 13 });
+      if (i) arrow(o, x - 36, 131, x - 5, 131);
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to([asst, lb, inA, inB, ...links], { autoAlpha: 1, duration: 0.3, stagger: 0.05 }, "<")
+      .to(try1, { autoAlpha: 1, duration: 0.3 })
+      .to(try1, { x: 350, y: -88, duration: 1, ease: "power2.inOut" })
+      .to([try1._rect, inA._rect], { stroke: C.red, duration: 0.3 })
+      .to(silent, { autoAlpha: 1 }, "<")
+      .to(try2, { autoAlpha: 1, duration: 0.3 }, "+=0.5")
+      .to(try2, { x: 350, y: 72, duration: 1, ease: "power2.inOut" })
+      .to([try2._rect, inB._rect], { stroke: C.green, duration: 0.3 })
+      .to(got, { autoAlpha: 1 }, "<")
+      .to(asks, { autoAlpha: 1, duration: 0.3, stagger: 0.25 }, "+=0.2");
+
+    step();
+    tl.to(s0, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(bins, { autoAlpha: 1 })
+      .to(no, { autoAlpha: 1, y: 0, duration: 0.4, stagger: 0.35 })
+      .to(yes, { autoAlpha: 1, y: 0, duration: 0.4, stagger: 0.35 }, "+=0.2")
+      .to(grpc, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(s1, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([head2, wall, fixedL], { autoAlpha: 1 })
+      .to(fixed, { autoAlpha: 1, duration: 0.3, stagger: 0.45 })
+      .to(wasted, { autoAlpha: 1 })
+      .to(cap2, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(dynL, { autoAlpha: 1 }, "+=0.3")
+      .to(dyn, { autoAlpha: 1, duration: 0.3, stagger: 0.45 })
+      .to(stop, { autoAlpha: 1 })
+      .to(sq, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(s2, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([rows[0], key3], { autoAlpha: 1 })
+      .to(fixedDots, { autoAlpha: 1, duration: 0.2, stagger: 0.07 })
+      .to(n1, { autoAlpha: 1, duration: 0.3 })
+      .to(rows[1], { autoAlpha: 1 }, "+=0.2")
+      .to(expDots, { autoAlpha: 1, duration: 0.2, stagger: 0.07 })
+      .to([...gaps, n2], { autoAlpha: 1, duration: 0.3 })
+      .to(rows[2], { autoAlpha: 1 }, "+=0.2")
+      .to(jitDots, { autoAlpha: 1, duration: 0.3 })
+      .to(jitDots, { attr: { cx: (i) => 300 + spread[i], cy: 419 }, fill: C.green, duration: 0.9, ease: "power2.inOut" }, "+=0.2")
+      .to(n3, { autoAlpha: 1 });
+
+    step();
+    tl.to(s3, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([a4, d4], { autoAlpha: 1 })
+      .to(send1, { autoAlpha: 1 })
+      .to(made1, { autoAlpha: 1 })
+      .to(lost, { autoAlpha: 1 }, "+=0.3")
+      .to(send2, { autoAlpha: 1 }, "+=0.4")
+      .to(made2, { autoAlpha: 1 })
+      .to(def4, { autoAlpha: 1 }, "+=0.5")
+      .to([safe, unsafe], { autoAlpha: 1, stagger: 0.5 });
+
+    step();
+    tl.to(s4, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([a5, d5, to5, store, look], { autoAlpha: 1, duration: 0.3, stagger: 0.06 })
+      .to(req5, { autoAlpha: 1 })
+      .to(p5a, { autoAlpha: 1, duration: 0.2 })
+      .to(p5a, { x: 215, duration: 0.7, ease: "power2.inOut" })
+      .to(first5, { autoAlpha: 1, duration: 0.3 })
+      .to(row5, { autoAlpha: 1 })
+      .to(p5a, { autoAlpha: 0, duration: 0.2 }, "+=0.4")
+      .to(p5b, { autoAlpha: 1, duration: 0.2 })
+      .to(p5b, { x: 215, duration: 0.7, ease: "power2.inOut" })
+      .to(row5, { x: 6, duration: 0.15, repeat: 1, yoyo: true })
+      .to([back5, again5], { autoAlpha: 1 })
+      .to(tips, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(s5, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(head6, { autoAlpha: 1 })
+      .to(did, { autoAlpha: 1, duration: 0.25, stagger: 0.25 })
+      .to(never, { autoAlpha: 1, duration: 0.25, stagger: 0.25 }, "+=0.6")
+      .to(tail6, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(s6, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([after, iA, iB, rec, empty], { autoAlpha: 1, duration: 0.3 })
+      .to(qA, { autoAlpha: 1, duration: 0.3 })
+      .to([oA, orderA], { autoAlpha: 1, duration: 0.3 })
+      .to(qB, { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to([oB, orderB], { autoAlpha: 1, duration: 0.3 })
+      .to([after, empty, qA, qB, oA, orderA, oB, orderB], { autoAlpha: 0, duration: 0.3 }, "+=1.1")
+      .to([before, qA, busy], { autoAlpha: 1, duration: 0.4 })
+      .to([oA, orderA], { autoAlpha: 1, duration: 0.3 })
+      .to(qB, { autoAlpha: 1, duration: 0.3 })
+      .to(holds, { autoAlpha: 1 })
+      .to(hung, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(s7, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(one, { autoAlpha: 1, duration: 0.3, stagger: 0.25 })
+      .to(two, { autoAlpha: 1, duration: 0.3, stagger: 0.25 }, "+=0.4")
+      .to(same, { autoAlpha: 1, duration: 0.3 }, "-=0.6")
+      .to(win, { autoAlpha: 1 }, "+=0.5")
+      .to(vm, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(s8, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(q1, { autoAlpha: 1 })
+      .to(q2, { autoAlpha: 1 }, "+=0.2")
+      .to([only, vague], { autoAlpha: 1 }, "+=0.2")
+      .to(table, { autoAlpha: 1 }, "+=0.8")
+      .to(cmp, { autoAlpha: 1, duration: 0.3 })
+      .to([diff, both], { autoAlpha: 1 })
+      .to(reject._rect, { strokeWidth: 3, duration: 0.3 })
+      .to(hdr, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(s9, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.45 });
+  },
+});
+</script>
+</body>
+</html>

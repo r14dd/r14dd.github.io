@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLM and evaluation basics</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s3-02-eval-basics",
+  minutes: 6,
+  credit: "After Shankar & Husain, Evals for AI Engineers, ch. 2. The review-note example is invented.",
+  steps: [
+    { title: "“Is it good?” is two questions",
+      text: "Your agent reads a pull request and writes a note for the approver. It just called a change low risk although a login check was removed. One person asks whether it can be switched on, another whether their prompt is better. Those need different tests." },
+    { title: "Each part adds something to check",
+      text: "Judge one call by its note, and run it more than once: the same input can give different outputs. Follow-up questions add consistency across turns. Retrieval adds two places to fail: what was fetched, and how it was used." },
+    { title: "Freedom multiplies the paths",
+      text: "Let the model choose its next step and the possible paths multiply: which tool, in what order, when to stop. Decide early how much freedom it gets. Cap the steps, and if a tool server offers far more than the agent needs, verify it stays inside its set." },
+    { title: "A prompt already lists your checks",
+      text: "A first prompt has these parts. Four of them hand you a test: the objective says what success means, each instruction can be checked, the context is what claims must rest on, and a fixed output format can be verified by code." },
+    { title: "Version the prompt, and log it",
+      text: "Keep the prompt as a template file in version control. Record its version next to the model version and the input for every output. When behaviour shifts, you can tell whether a prompt edit, a model update or different data moved it." },
+    { title: "Absolute: against a known answer",
+      text: "<em>Absolute</em> evaluation asks if one setup meets a standard; <em>comparative</em> asks which is better. <em>Reference-based</em> checks compare with a known answer, the <em>ground truth</em>. A good note in other words can score as wrong, so use them where one answer is correct." },
+    { title: "Absolute: against written criteria",
+      text: "<em>Reference-free</em> evaluation needs no model answer. You write criteria for format, completeness and facts, then check each output with code rules or a second model as judge. Most teams start without labelled data, so this is a practical option." },
+    { title: "A small golden set still pays off",
+      text: "A <em>golden set</em> is a batch of outputs a person has labelled. Even 50 to 100 lets you test your automated judge, catch regressions and measure improvement. Error analysis, the next lesson, produces these labels as you read real runs." },
+    { title: "Comparative: which one is better?",
+      text: "<em>Pairwise</em>: two options answer the same input, and a person or model picks the better one on a stated criterion. <em>Ranking</em> orders three or more. Combine the rankings over many inputs and you get a leaderboard." },
+    { title: "Match the setup to the decision",
+      text: "To ship, or to guard cases that already work, use absolute. Once one setup works, compare: pairwise for cheap development choices, a rigorous A/B test for production changes users will feel. A comparison winner can still be below your bar." },
+    { title: "What to remember",
+      text: "Know the parts you built, because each adds something to check. Get one setup over your bar, then compare alternatives. Next: error analysis, reading real runs to find what actually goes wrong." },
+  ],
+  quiz: [
+    { q: "Your agent gains retrieval. What must you now check?",
+      options: ["What it fetched, and how it used it", "Only the final wording", "Only that the search is fast"], answer: 0,
+      why: "Retrieval can fail in what comes back or in what is done with it." },
+    { q: "Two correct notes, worded differently. What does exact match on one reference do?",
+      options: ["Passes both", "Marks a good note wrong", "Judges them by meaning"], answer: 1,
+      why: "Many tasks have several valid outputs, and one reference punishes them." },
+    { q: "No labelled data yet. Is the first prompt good enough to ship?",
+      options: ["Rank five models on a leaderboard", "Run an A/B test on every user", "Check its notes against written criteria"], answer: 2,
+      why: "Written criteria need no gold answers, so you can start with them." },
+    { q: "The system works. You want a quick pick between two prompts. Use?",
+      options: ["Exact match on one reference", "Pairwise comparison on the same inputs", "A production A/B test"], answer: 1,
+      why: "Pairwise is a low-cost way to settle early development choices." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, hide, tl, step }) {
+    /* The two kinds of question, with one of them lit. Used where the lesson switches between them. */
+    function kinds(parent, lit) {
+      return [["absolute: is it good enough?", 290], ["comparative: which is better?", 610]].map(([s, x], i) => {
+        const c = chip(parent, x, 76, 300, s, { stroke: i === lit ? C.yellow : C.line, h: 34, size: 15, ink: i === lit ? C.yellow : C.muted });
+        return c;
+      });
+    }
+    /* A card with a muted heading and one line of content. */
+    function card(parent, x, y, w, head, body, stroke) {
+      const n = g(parent);
+      n._rect = rect(n, x, y, w, 70, { stroke: stroke || C.line });
+      txt(n, x + 18, y + 26, head, { size: 13, fill: C.muted });
+      txt(n, x + 18, y + 52, body);
+      return n;
+    }
+
+    /* ---------- scene 0: the problem and the two questions ---------- */
+    const s0 = g();
+    const pr = box(s0, 80, 160, 250, 90, "pull request #482", "tidy up session handling");
+    const a1 = arrow(s0, 336, 205, 454, 205);
+    const ag = box(s0, 460, 160, 230, 90, "review-note agent", "writes for the approver", { stroke: C.blue, size: 16 });
+    const a2 = arrow(s0, 696, 205, 814, 205);
+    const out = g(s0);
+    rect(out, 820, 150, 320, 110);
+    txt(out, 840, 178, "note", { size: 13, fill: C.muted });
+    txt(out, 840, 208, "“Tidies session handling.");
+    txt(out, 840, 234, "Risk: low.”");
+    const miss = txt(s0, 980, 290, "the diff also removed a login check", { anchor: "middle", fill: C.red, size: 14 });
+    const asks = [["your lead", "“Can we switch it on for every team?”", "good enough?", 130],
+                  ["a colleague", "“My prompt is better. Can we swap it in?”", "better than what we have?", 650]].map(([who, q, kind, x]) => {
+      const o = g(s0);
+      card(o, x, 350, 420, who, q);
+      const k = txt(o, x + 210, 462, kind, { anchor: "middle", fill: C.yellow, size: 17, weight: 600 });
+      return { o, k };
+    });
+    hide(pr, a1, ag, a2, out, miss, asks.map((a) => a.o), asks.map((a) => a.k));
+
+    /* ---------- scene 1: call, conversation, retrieval ---------- */
+    const s1 = g();
+    const colA = txt(s1, 80, 92, "what you add", { fill: C.muted, size: 13 });
+    const colB = txt(s1, 540, 92, "what you now have to check", { fill: C.muted, size: 13 });
+    const parts = [["one model call", "diff in, note out"], ["+ conversation", "“does it touch sign-in?”"], ["+ retrieval", "past incidents on these files"]]
+      .map(([a, b], i) => box(s1, 80, 112 + i * 130, 340, 90, a, b, { stroke: C.blue, size: 16, subSize: 13 }));
+    const arrows1 = [0, 1, 2].map((i) => arrow(s1, 426, 157 + i * 130, 524, 157 + i * 130));
+    const c1 = g(s1);
+    chip(c1, 540, 116, 220, "is the note right?");
+    const runs = g(s1);
+    txt(runs, 540, 186, "same diff, three runs:", { size: 13, fill: C.muted });
+    const runChips = [["risk: low", C.line], ["risk: low", C.line], ["risk: high", C.yellow]]
+      .map(([s, c], i) => chip(runs, 700 + i * 126, 166, 114, s, { stroke: c }));
+    const c2 = [chip(s1, 540, 242, 300, "consistent from turn to turn?"), chip(s1, 858, 242, 270, "kept the right history?")];
+    const c3 = [chip(s1, 540, 372, 270, "1. fetched the right incident?", { stroke: C.yellow }),
+                chip(s1, 858, 372, 270, "2. used it correctly?", { stroke: C.yellow })];
+    const later1 = txt(s1, 540, 436, "measuring retrieval gets its own lesson later", { size: 13, fill: C.muted });
+    hide(colA, colB, parts, arrows1, c1, runs, runChips, c2, c3, later1);
+
+    /* ---------- scene 2: tools, loop, autonomy ---------- */
+    const s2 = g();
+    const fixed = g(s2);
+    txt(fixed, 145, 105, "fixed steps", { anchor: "middle", weight: 600 });
+    ["read diff", "check tests", "write note"].forEach((s, i) => chip(fixed, 70, 130 + i * 100, 150, s));
+    arrow(fixed, 145, 164, 145, 226);
+    arrow(fixed, 145, 264, 145, 326);
+    txt(fixed, 145, 400, "one path", { anchor: "middle", fill: C.muted });
+    const free = g(s2);
+    txt(free, 530, 105, "the model chooses", { anchor: "middle", weight: 600, fill: C.blue });
+    chip(free, 455, 130, 150, "read diff", { stroke: C.blue });
+    const branch = g(s2);
+    const kids = [360, 530, 700];
+    kids.forEach((x) => line(branch, 530, 162, x, 228));
+    ["find incidents", "check tests", "write note"].forEach((s, i) => chip(branch, kids[i] - 75, 230, 150, s, { stroke: C.blue }));
+    const fan = g(s2), fan2 = g(s2);
+    kids.slice(0, 2).forEach((x) => [-55, 0, 55].forEach((d) => {
+      line(fan, x, 262, x + d, 322);
+      el("circle", { cx: x + d, cy: 328, r: 6, fill: C.blue }, fan);
+      [-14, 14].forEach((e) => {
+        line(fan2, x + d, 334, x + d + e, 390);
+        el("circle", { cx: x + d + e, cy: 395, r: 5, fill: C.blue }, fan2);
+      });
+    }));
+    txt(branch, 700, 288, "stops here", { anchor: "middle", size: 13, fill: C.muted });
+    const many = txt(s2, 530, 436, "more choices, more paths to check", { anchor: "middle", fill: C.yellow });
+    const server = g(s2);
+    rect(server, 830, 90, 310, 330);
+    txt(server, 850, 120, "tool server offers 8 tools", { weight: 600 });
+    const tools = [["read_diff", 1], ["merge_pr", 0], ["get_tests", 1], ["deploy", 0], ["find_incidents", 1], ["edit_file", 0], ["close_ticket", 0], ["rotate_key", 0]]
+      .map(([s, ok], i) => chip(server, 845 + (i % 2) * 145, 140 + Math.floor(i / 2) * 42, 135, s, { stroke: ok ? C.line : C.dimRed, ink: ok ? C.ink : C.muted }));
+    const allowed = tools.filter((_, i) => i === 0 || i === 2 || i === 4).map((t) => t._rect);
+    const inside = g(s2);
+    txt(inside, 850, 340, "this agent may use the 3 in green", { size: 13, fill: C.green });
+    txt(inside, 850, 368, "check: did any run call another?", { size: 13, fill: C.muted });
+    txt(inside, 850, 396, "and tool schemas can change under you", { size: 13, fill: C.muted });
+    const cap = chip(s2, 420, 470, 220, "cap the number of steps", { stroke: C.yellow });
+    const later2 = txt(s2, 985, 450, "tool-call checks: a later lesson", { anchor: "middle", size: 13, fill: C.muted });
+    hide(fixed, free, branch, fan, fan2, many, server, inside, cap, later2);
+
+    /* ---------- scene 3: the parts of a prompt ---------- */
+    const s3 = g();
+    const sections = [
+      ["role", "“You review changes for a platform team”", "keeps the model in the right domain", false],
+      ["objective", "“Say what changed and what is risky”", "what success means: your bar", true],
+      ["instructions", "“At most 3 bullets. If unclear, ask”", "each do and don’t is a yes/no check", true],
+      ["context", "[ the diff goes here ]", "claims in the note must come from this", true],
+      ["output format", "Changes: …   Risk: low or high", "a rule in code can check the shape", true],
+      ["examples", "one sample diff with its note", "shows the format and level of detail", false],
+      ["reasoning", "“Explain first, then answer”", "newer reasoning models may do worse if told this", false],
+      ["delimiters", "headers, tags or code fences", "keep instructions, data and examples apart", false],
+    ].map(([name, sample, why, tests], i) => {
+      const y = 80 + i * 57;
+      const row = g(s3), tail = g(s3);
+      const r = rect(row, 80, y, 500, 47);
+      txt(row, 98, y + 29, name, { weight: 600 });
+      txt(row, 232, y + 29, sample, { size: 13, fill: C.muted });
+      arrow(tail, 588, y + 23, 660, y + 23, tests ? C.yellow : C.line);
+      txt(tail, 678, y + 28, why, { fill: tests ? C.ink : C.muted });
+      return { row, tail, r, tests };
+    });
+    hide(sections.map((s) => s.row), sections.map((s) => s.tail));
+
+    /* ---------- scene 4: version and log ---------- */
+    const s4 = g();
+    const file = box(s4, 420, 85, 360, 70, "prompts/review-note.md", "a template file, committed, every version tagged");
+    const cols = [100, 280, 450, 610, 830];
+    const headRow = g(s4);
+    ["run", "prompt", "model", "input", "what the note said"].forEach((s, i) => txt(headRow, cols[i], 200, s, { size: 13, fill: C.muted }));
+    const logs = [["Monday", "v3", "model A", "PR #482", "flags the login check", C.green],
+                  ["Thursday", "v4", "model A", "PR #482", "“Risk: low”", C.red]].map((cells, k) => {
+      const o = g(s4), y = 215 + k * 66, color = cells[5];
+      rect(o, 80, y, 1040, 52);
+      cells.slice(0, 5).forEach((s, i) => txt(o, cols[i], y + 32, s, { fill: i === 4 ? color : C.ink }));
+      return o;
+    });
+    const moved = rect(s4, 265, 284, 80, 46, { fill: "none", stroke: C.yellow, sw: 2.5 });
+    const causes = [["prompt differs: a prompt edit", true], ["model differs: a model update", false], ["input differs: the data shifted", false]]
+      .map(([s, hot], i) => chip(s4, 120 + i * 330, 400, 300, s, { h: 40, size: 14, stroke: hot ? C.yellow : C.line, ink: hot ? C.yellow : C.muted }));
+    const verdict = txt(s4, 600, 490, "only the prompt moved, so read that edit first", { anchor: "middle", fill: C.muted });
+    hide(file, headRow, logs, moved, causes, verdict);
+
+    /* ---------- scene 5: reference-based ---------- */
+    const s5 = g();
+    const k5 = kinds(s5, 0);
+    const prose = g(s5), field = g(s5);
+    txt(prose, 320, 160, "a free-text note", { anchor: "middle", weight: 600 });
+    card(prose, 80, 180, 480, "ground truth, written by a person", "“Removes the login check in session.py”", C.teal);
+    card(prose, 80, 270, 480, "the agent’s note", "“Sign-in is no longer verified in session handling”", C.blue);
+    const no = g(s5);
+    txt(no, 320, 378, "✕ no exact match", { anchor: "middle", fill: C.red, size: 18, weight: 600 });
+    txt(no, 320, 404, "although both say the same thing", { anchor: "middle", fill: C.muted });
+    txt(field, 880, 160, "one extracted field", { anchor: "middle", weight: 600 });
+    card(field, 640, 180, 480, "ground truth", "change ticket: CHG-2041", C.teal);
+    card(field, 640, 270, 480, "the agent’s note", "change ticket: CHG-2041", C.blue);
+    const yes = g(s5);
+    txt(yes, 880, 378, "✓ exact match", { anchor: "middle", fill: C.green, size: 18, weight: 600 });
+    txt(yes, 880, 404, "one correct value, so the test is fair", { anchor: "middle", fill: C.muted });
+    const softer = txt(s5, 600, 470, "softer scores: word overlap with the reference, or closeness in meaning", { anchor: "middle" });
+    const cost = txt(s5, 600, 504, "either way, someone has to write the answers, and that is expensive", { anchor: "middle", fill: C.muted });
+    hide(k5, prose, no, field, yes, softer, cost);
+
+    /* ---------- scene 6: reference-free ---------- */
+    const s6 = g();
+    const noteCard = g(s6);
+    rect(noteCard, 70, 130, 390, 190, { stroke: C.blue });
+    txt(noteCard, 90, 160, "the note being checked", { size: 13, fill: C.muted });
+    ["Changes: session.py, routes.py", "Risk: low", "Adds tests for the new path."].forEach((s, i) => txt(noteCard, 90, 200 + i * 34, s));
+    const diff = txt(s6, 265, 352, "the diff: 2 files, a login check gone, no tests", { anchor: "middle", size: 13, fill: C.muted });
+    const critHead = g(s6);
+    txt(critHead, 500, 112, "your criteria", { size: 13, fill: C.muted });
+    txt(critHead, 960, 112, "checked by", { anchor: "middle", size: 13, fill: C.muted });
+    const crit = [["has a Changes field and a Risk field", "code rule", true], ["names every changed file", "code rule", true],
+                  ["claims nothing the diff does not show", "model judge", false], ["flags any change to sign-in", "model judge", false]].map(([s, who, ok], i) => {
+      const y = 128 + i * 66, row = g(s6);
+      rect(row, 500, y, 640, 52);
+      txt(row, 520, y + 31, s);
+      chip(row, 900, y + 11, 120, who);
+      const mark = txt(s6, 1090, y + 34, ok ? "✓" : "✕", { anchor: "middle", size: 22, weight: 700, fill: ok ? C.green : C.red });
+      return { row, mark };
+    });
+    const noGold = txt(s6, 600, 450, "nobody had to write the correct note first", { anchor: "middle", fill: C.yellow, size: 17 });
+    const later6 = txt(s6, 600, 486, "building a model judge you can trust is a later lesson", { anchor: "middle", size: 13, fill: C.muted });
+    hide(noteCard, diff, critHead, crit.map((c) => c.row), crit.map((c) => c.mark), noGold, later6);
+
+    /* ---------- scene 7: the golden set ---------- */
+    const s7 = g();
+    const setHead = txt(s7, 270, 112, "golden set: labelled by a person", { anchor: "middle", weight: 600 });
+    const cells = Array.from({ length: 60 }, (_, i) =>
+      rect(s7, 84 + (i % 10) * 38, 132 + Math.floor(i / 10) * 38, 30, 30, { rx: 4, stroke: C.teal }));
+    const size = txt(s7, 270, 384, "even 50 to 100 examples help", { anchor: "middle", fill: C.muted });
+    const source = g(s7);
+    arrow(source, 270, 452, 270, 400);
+    chip(source, 100, 458, 340, "error analysis: reading and labelling runs", { h: 36 });
+    const uses = [["check your automated judge", "does it agree with the person?"], ["catch regressions", "do known-good cases still pass?"], ["measure improvement", "is this month better than last?"]]
+      .map(([a, b], i) => {
+        const o = g(s7), y = 130 + i * 105;
+        arrow(o, 478, 244, 674, y + 39);
+        box(o, 680, y, 420, 78, a, b, { size: 16, subSize: 13 });
+        return o;
+      });
+    const long = para(s7, 680, 468, 440, "Long multi-step agents lean on labels more: judges struggle to grade their output.", { fill: C.muted, size: 14 });
+    hide(setHead, cells, size, source, uses, long);
+
+    /* ---------- scene 8: pairwise and ranking ---------- */
+    const s8 = g();
+    const k8 = kinds(s8, 1);
+    const pair = g(s8);
+    txt(pair, 310, 152, "pairwise", { anchor: "middle", weight: 600, size: 17 });
+    chip(pair, 210, 168, 200, "same pull request");
+    arrow(pair, 270, 202, 180, 232);
+    arrow(pair, 350, 202, 440, 232);
+    box(pair, 70, 238, 220, 56, "note from prompt A");
+    const noteB = box(pair, 330, 238, 220, 56, "note from prompt B");
+    const judge = g(s8);
+    arrow(judge, 180, 300, 260, 338);
+    arrow(judge, 440, 300, 360, 338);
+    box(judge, 100, 342, 420, 70, "a person or model picks one", "“which states the risk better, adding nothing?”");
+    const tally = g(s8);
+    txt(tally, 310, 448, "over 10 pull requests", { anchor: "middle", size: 13, fill: C.muted });
+    const picks = "BABBBABBAB".split("").map((s, i) => {
+      const o = g(tally), x = 94 + i * 48, b = s === "B";
+      el("circle", { cx: x, cy: 480, r: 17, fill: b ? C.greenBg : C.panel, stroke: b ? C.green : C.line, "stroke-width": 1.5 }, o);
+      txt(o, x, 485, s, { anchor: "middle", size: 14 });
+      return o;
+    });
+    const won = txt(s8, 310, 526, "B preferred 7 times of 10", { anchor: "middle", fill: C.green });
+    const rank = g(s8);
+    line(rank, 610, 140, 610, 525, { stroke: C.line });
+    txt(rank, 890, 152, "ranking", { anchor: "middle", weight: 600, size: 17 });
+    txt(rank, 890, 178, "best to worst, per input", { anchor: "middle", size: 13, fill: C.muted });
+    const orders = [["PR #482", "BCA"], ["PR #483", "BAC"], ["PR #484", "CBA"]].map(([name, order], i) => {
+      const o = g(s8), y = 192 + i * 42;
+      txt(o, 740, y + 20, name, { size: 13, fill: C.muted });
+      order.split("").forEach((s, j) => chip(o, 830 + j * 70, y, 56, s, { stroke: s === "B" ? C.green : C.line }));
+      return o;
+    });
+    const board = g(s8);
+    arrow(board, 890, 322, 890, 348);
+    rect(board, 740, 354, 300, 150);
+    txt(board, 760, 384, "leaderboard", { weight: 600 });
+    ["1.  prompt B", "2.  prompt C", "3.  prompt A"].forEach((s, i) => txt(board, 760, 418 + i * 32, s, { fill: i ? C.ink : C.green }));
+    hide(k8, pair, judge, tally, picks, won, rank, orders, board);
+
+    /* ---------- scene 9: which setup for which decision ---------- */
+    const s9 = g();
+    const heads = kinds(s9, -1);
+    const divide = line(s9, 600, 130, 600, 380, { stroke: C.line });
+    /* [question, method, column, row] */
+    const cases = [["Can anyone use this first draft?", "written criteria", 0, 0], ["Two prompts: which do we keep?", "pairwise comparison", 1, 0],
+                   ["Did last night’s edit break good cases?", "golden set", 0, 1], ["Swap the model in production?", "rigorous A/B test", 1, 1]].map(([q, how, col, row], i) => {
+      const o = g(s9), x = 90 + col * 580, y = 148 + row * 116;
+      rect(o, x, y, 440, 78, { fill: C.panel });
+      txt(o, x + 220, y + 32, q, { anchor: "middle" });
+      const m = txt(o, x + 220, y + 60, how, { anchor: "middle", fill: C.yellow, weight: 600 });
+      gsap.set(o, { x: 380 - x, y: 140 + i * 96 - y });
+      return { o, m };
+    });
+    const order = txt(s9, 600, 438, "first get one setup over the bar, then compare", { anchor: "middle", size: 18, weight: 600 });
+    const trap = txt(s9, 600, 476, "B beating A says nothing about whether B is good enough", { anchor: "middle", fill: C.muted });
+    hide(heads, divide, cases.map((c) => c.o), cases.map((c) => c.m), order, trap);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const s10 = g();
+    const recap = [["know the parts", false], ["absolute: good enough?", true], ["comparative: which is better?", false]].map(([s, hot], i) => {
+      const o = g(s10), x = 100 + i * 345;
+      rect(o, x, 96, 310, 62, { stroke: hot ? C.yellow : C.line, sw: hot ? 2.5 : 1.5 });
+      txt(o, x + 155, 133, s, { anchor: "middle", size: 17, weight: hot ? 600 : 400, fill: hot ? C.yellow : C.ink });
+      if (i) arrow(o, x - 31, 127, x - 5, 127);
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to([pr, a1, ag], { autoAlpha: 1, stagger: 0.15 }, "<")
+      .to([a2, out], { autoAlpha: 1, stagger: 0.2 })
+      .to(miss, { autoAlpha: 1 }, "+=0.4")
+      .to(asks[0].o, { autoAlpha: 1 }, "+=0.6")
+      .to(asks[1].o, { autoAlpha: 1 }, "+=0.3")
+      .to(asks.map((a) => a.k), { autoAlpha: 1, stagger: 0.3 }, "+=0.4");
+
+    step();
+    tl.to(s0, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([colA, colB, parts[0], arrows1[0], c1], { autoAlpha: 1, stagger: 0.08 })
+      .to(runs, { autoAlpha: 1 })
+      .to(runChips, { autoAlpha: 1, duration: 0.3, stagger: 0.25 })
+      .to([parts[1], arrows1[1], ...c2], { autoAlpha: 1, stagger: 0.15 }, "+=0.4")
+      .to([parts[2], arrows1[2], ...c3], { autoAlpha: 1, stagger: 0.15 }, "+=0.5")
+      .to(later1, { autoAlpha: 1 });
+
+    step();
+    tl.to(s1, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(fixed, { autoAlpha: 1 })
+      .to(free, { autoAlpha: 1 }, "+=0.2")
+      .to(branch, { autoAlpha: 1 })
+      .to(fan, { autoAlpha: 1 })
+      .to(fan2, { autoAlpha: 1 })
+      .to(many, { autoAlpha: 1 })
+      .to(cap, { autoAlpha: 1 })
+      .to([server, later2], { autoAlpha: 1 }, "+=0.3")
+      .to(allowed, { stroke: C.green, fill: C.greenBg, duration: 0.3, stagger: 0.15 })
+      .to(inside, { autoAlpha: 1 });
+
+    step();
+    tl.to(s2, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(sections.map((s) => s.row), { autoAlpha: 1, duration: 0.3, stagger: 0.12 })
+      .to(sections.filter((s) => s.tests).map((s) => s.r), { stroke: C.yellow, duration: 0.3, stagger: 0.25 }, "+=0.3")
+      .to(sections.filter((s) => s.tests).map((s) => s.tail), { autoAlpha: 1, duration: 0.4, stagger: 0.35 }, "<0.2")
+      .to(sections.filter((s) => !s.tests).map((s) => s.tail), { autoAlpha: 1, duration: 0.3, stagger: 0.15 }, "+=0.3");
+
+    step();
+    tl.to(s3, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(file, { autoAlpha: 1 })
+      .to([headRow, logs[0]], { autoAlpha: 1, stagger: 0.2 })
+      .to(logs[1], { autoAlpha: 1 }, "+=0.7")
+      .to(moved, { autoAlpha: 1 }, "+=0.4")
+      .to(causes, { autoAlpha: 1, duration: 0.3, stagger: 0.25 }, "+=0.3")
+      .to(verdict, { autoAlpha: 1 });
+
+    step();
+    tl.to(s4, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(k5, { autoAlpha: 1, stagger: 0.3 })
+      .to(prose, { autoAlpha: 1 }, "+=0.3")
+      .to(no, { autoAlpha: 1 }, "+=0.5")
+      .to(field, { autoAlpha: 1 }, "+=0.6")
+      .to(yes, { autoAlpha: 1 }, "+=0.3")
+      .to([softer, cost], { autoAlpha: 1, stagger: 0.3 }, "+=0.3");
+
+    step();
+    tl.to(s5, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([noteCard, diff], { autoAlpha: 1, stagger: 0.2 })
+      .to([critHead, ...crit.map((c) => c.row)], { autoAlpha: 1, duration: 0.3, stagger: 0.15 }, "+=0.3");
+    crit.forEach((c) => tl.to(c.mark, { autoAlpha: 1, duration: 0.3 }, "+=0.25"));
+    tl.to([noGold, later6], { autoAlpha: 1, stagger: 0.2 }, "+=0.3");
+
+    step();
+    tl.to(s6, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(setHead, { autoAlpha: 1 })
+      .to(cells, { autoAlpha: 1, duration: 0.2, stagger: 0.02 })
+      .to(size, { autoAlpha: 1 })
+      .to(uses, { autoAlpha: 1, stagger: 0.6 })
+      .to(source, { autoAlpha: 1 }, "+=0.3")
+      .to(long, { autoAlpha: 1 });
+
+    step();
+    tl.to(s7, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([...k8, pair], { autoAlpha: 1 })
+      .to(judge, { autoAlpha: 1 }, "+=0.3")
+      .to(tally, { autoAlpha: 1, duration: 0.3 })
+      .to(picks, { autoAlpha: 1, duration: 0.2, stagger: 0.12 }, "<")
+      .to(won, { autoAlpha: 1 })
+      .to(rank, { autoAlpha: 1 }, "+=0.3")
+      .to(orders, { autoAlpha: 1, duration: 0.3, stagger: 0.25 })
+      .to(board, { autoAlpha: 1 }, "+=0.2")
+      .to(noteB._rect, { stroke: C.green, duration: 0.3 }, "<");
+
+    step();
+    tl.to(s8, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([...heads, divide], { autoAlpha: 1 })
+      .to(cases.map((c) => c.o), { autoAlpha: 1, duration: 0.3, stagger: 0.15 });
+    cases.forEach((c) => tl.to(c.o, { x: 0, y: 0, duration: 0.6, ease: "power2.inOut" }, "+=0.2").to(c.m, { autoAlpha: 1, duration: 0.25 }));
+    tl.to([order, trap], { autoAlpha: 1, stagger: 0.4 }, "+=0.2");
+
+    step();
+    tl.to(s9, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 });
+  },
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What software architecture is</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s4-01-what-architecture-is",
+  minutes: 6,
+  credit: "After Richards & Ford, Fundamentals of Software Architecture, 2nd ed., ch. 1. The helpdesk assistant example is invented.",
+  steps: [
+    { title: "The diagram cannot answer this",
+      text: "A new engineer joins the team behind an internal helpdesk assistant. The diagram shows how an access change travels. It does not say why the assistant may not call the account directory itself, or whether that is a rule or an accident." },
+    { title: "Four dimensions, starting with two",
+      text: "Software architecture here has four dimensions. <em>Architecture characteristics</em>, the “-ilities”, are what the system must be able to do well and how success is judged. <em>Logical components</em> are its behaviour: its domains, entities and workflows." },
+    { title: "Then a style, then the decisions",
+      text: "With those two known, you pick an <em>architecture style</em>: the starting point that makes them easiest to build. <em>Architecture decisions</em> are the rules for construction, saying what teams may and may not do. They justify the whole design." },
+    { title: "Law 1: everything is a trade-off",
+      text: "The first law of software architecture. The rule our engineer asked about buys something and costs something. If a choice seems to have no cost, the book's view is that you most likely have not found it yet." },
+    { title: "No trade-off is settled for good",
+      text: "Teams like standards and would love to weigh things once, then reuse the answer. A corollary of the first law says no: a default that works in one case can fail badly in the next, so the analysis is done again. How to run it is the next lesson." },
+    { title: "Law 2: why matters more than how",
+      text: "An experienced architect can study an unfamiliar system and work out how it runs, yet struggle to see why it was built that way. The why holds the context and the trade-offs weighed. Recording decisions (ADRs) is a later lesson." },
+    { title: "Law 3: most choices are a spectrum",
+      text: "Decisions are rarely yes or no. Most sit somewhere between two extremes. “May the assistant change access?” has more than two answers, and the right point depends on the circumstances." },
+    { title: "Expected: decide, then keep checking",
+      text: "Eight things are expected of any architect, whatever the title. First, make decisions that <em>guide</em> technology choices instead of naming products. Second, keep verifying that teams follow them, or a shortcut removes what the rule protected." },
+    { title: "Expected: stay current",
+      text: "Three more. Keep analysing the architecture and recommend improvements, or it decays. Follow technology and industry trends, because your decisions last for years. Know many technologies: breadth counts for more than depth in one." },
+    { title: "Expected: win people over",
+      text: "The last three: know the business domain well enough to talk in its terms, lead and work well with people, and navigate company politics. Almost every architecture decision gets challenged, so you have to justify it and negotiate." },
+    { title: "What to remember",
+      text: "Architecture is characteristics, components, a style and decisions, all shaped by context. Weigh trade-offs every time, keep the why, and expect a spectrum more often than a switch." },
+  ],
+  quiz: [
+    { q: "“The assistant may reach accounts only through one service.” What is that?",
+      options: ["An architecture characteristic", "An architecture decision", "A logical component"], answer: 1,
+      why: "Decisions are the rules that say what is and is not allowed." },
+    { q: "A teammate says their design choice has no downside. What do you do?",
+      options: ["Keep looking for the trade-off", "Make it the standard for every service", "Skip the analysis for this one"], answer: 0,
+      why: "A missing cost usually means the trade-off is not yet identified." },
+    { q: "You inherit a system you have never seen. What is hardest to recover?",
+      options: ["How the parts call each other", "Which components exist", "Why it was decided that way"], answer: 2,
+      why: "The structure shows how. The reasons need the context at the time." },
+    { q: "Which instruction guides a team instead of choosing for them?",
+      options: ["Use Redis for conversation state", "Keep conversation state outside the process", "Store conversation state in Postgres"], answer: 1,
+      why: "It sets the rule and leaves the product choice to the team." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, prepDraw, tl, step }) {
+    /* ---------- scene 0: the diagram and the question it cannot answer ---------- */
+    const sWhy = g();
+    const head0 = txt(sWhy, 70, 96, "internal helpdesk assistant: an access change", { fill: C.muted });
+    const chain = [box(sWhy, 70, 250, 200, 80, "chat page", "staff ask here"),
+                   box(sWhy, 360, 250, 200, 80, "assistant", "reads and replies", { stroke: C.blue }),
+                   box(sWhy, 650, 250, 200, 80, "access service", "checks, then changes"),
+                   box(sWhy, 940, 250, 190, 80, "account directory", "who can open what")];
+    const links = [276, 566, 856].map((x) => arrow(sWhy, x, 290, x + 78, 290));
+    const direct = el("path", { d: "M460 244 C 530 128, 960 128, 1035 244", fill: "none", stroke: C.yellow, "stroke-width": 2, "stroke-dasharray": "8 6" }, sWhy);
+    const directLabel = txt(sWhy, 748, 142, "why not call it directly?", { anchor: "middle", fill: C.yellow, weight: 600 });
+    const asks = note(sWhy, 310, 390, "new engineer: I can see how it works. Why is it built like this?", { w: 300, h: 70, tilt: -1 });
+    const silent = txt(sWhy, 670, 430, "the diagram has no answer", { fill: C.red, size: 18, weight: 600 });
+    hide(head0, chain, links, direct, directLabel, asks, silent);
+
+    /* ---------- scene 1: the four dimensions (steps 2 and 3) ---------- */
+    const sDef = g();
+    const head1 = txt(sDef, 45, 92, "the helpdesk assistant's architecture, in the order an architect analyses it", { fill: C.muted });
+    const cols = [["1. characteristics", "what it must support"], ["2. logical components", "how it behaves"],
+                  ["3. architecture style", "the starting point"], ["4. decisions", "rules for building it"]].map(([a, b], i) => {
+      const o = g(sDef), x = 45 + i * 290;
+      o._rect = rect(o, x, 110, 240, 360, { fill: "none", rx: 12 });
+      txt(o, x + 120, 140, a, { anchor: "middle", weight: 600, size: 16 });
+      txt(o, x + 120, 162, b, { anchor: "middle", fill: C.muted, size: 13 });
+      return o;
+    });
+    const quals = ["security", "availability", "performance"].map((s, i) => chip(sDef, 60, 190 + i * 50, 210, s, { h: 36, size: 14 }));
+    const yard = para(sDef, 165, 366, 205, "also the yardstick for whether the system succeeds", { anchor: "middle", size: 14, fill: C.muted });
+    const comps = ["answer a question", "open a ticket", "change access", "hand off to a person"].map((s, i) => chip(sDef, 350, 190 + i * 50, 210, s, { h: 36, size: 14 }));
+    const feed = el("path", { d: "M165 476 V508 H745 V482 M455 476 V508", fill: "none", stroke: C.yellow, "stroke-width": 2 }, sDef);
+    const feedHead = el("polygon", { points: "745,472 739,484 751,484", fill: C.yellow }, sDef);
+    const feedLabel = txt(sDef, 600, 530, "these two drive the choice", { anchor: "middle", fill: C.yellow, size: 13 });
+    const style = chip(sDef, 640, 190, 210, "layered", { h: 36, size: 14, stroke: C.yellow });
+    const styleWhy = para(sDef, 745, 262, 205, "picked as the easiest way to build what 1 and 2 ask for", { anchor: "middle", size: 14, fill: C.muted });
+    const ruleText = para(sDef, 1035, 206, 210, "The assistant reaches accounts only through the access service.", { anchor: "middle", size: 15 });
+    const allowed = g(sDef);
+    rect(allowed, 930, 292, 210, 54, { fill: C.greenBg, stroke: C.green });
+    txt(allowed, 1035, 314, "✓ allowed", { anchor: "middle", fill: C.green, weight: 600, size: 14 });
+    txt(allowed, 1035, 334, "assistant → access service", { anchor: "middle", size: 13 });
+    const banned = g(sDef);
+    rect(banned, 930, 360, 210, 54, { fill: C.redBg, stroke: C.red });
+    txt(banned, 1035, 382, "✕ not allowed", { anchor: "middle", fill: C.red, weight: 600, size: 14 });
+    txt(banned, 1035, 402, "assistant → directory", { anchor: "middle", size: 13 });
+    hide(head1, cols, quals, yard, comps, feedHead, feedLabel, style, styleWhy, ruleText, allowed, banned);
+    prepDraw(feed);
+
+    /* ---------- scene 2: gains and costs of one rule ---------- */
+    const sTrade = g();
+    const tRule = chip(sTrade, 300, 92, 600, "rule: account changes go only through the access service", { h: 44, size: 15, stroke: C.yellow });
+    const getHead = txt(sTrade, 335, 186, "what you get", { anchor: "middle", fill: C.green, weight: 600, size: 18 });
+    const payHead = txt(sTrade, 865, 186, "what you pay", { anchor: "middle", fill: C.red, weight: 600, size: 18 });
+    function stack(x, items, color, fill) {
+      return items.map((s, i) => {
+        const o = g(sTrade), y = 206 + i * 66;
+        rect(o, x, y, 450, 54, { stroke: color, fill });
+        txt(o, x + 225, y + 32, s, { anchor: "middle" });
+        return o;
+      });
+    }
+    const gains = stack(110, ["one place that checks who may change what", "every change lands in one log", "the directory can be swapped behind it"], C.green, C.greenBg);
+    const none = g(sTrade);
+    const noneBox = rect(none, 640, 206, 450, 186, { fill: "none" });
+    noneBox.setAttribute("stroke-dasharray", "8 6");
+    txt(none, 865, 306, "no downside?", { anchor: "middle", fill: C.muted, size: 20 });
+    const costs = stack(640, ["one more network call on each change", "one more service that must stay up", "more code to build and run"], C.red, C.redBg);
+    const hunt = txt(sTrade, 600, 462, "no cost in sight usually means you have not found it yet", { anchor: "middle", fill: C.yellow, size: 17 });
+    hide(tRule, getHead, payHead, gains, none, costs, hunt);
+
+    /* ---------- scene 3: one default, two cases ---------- */
+    const sOnce = g();
+    const std = chip(sOnce, 270, 86, 660, "proposed standard: the assistant always waits for the reply", { h: 44, size: 15 });
+    function scenario(x, title, system, verdict, color) {
+      const panel = g(sOnce);
+      rect(panel, x, 152, 520, 340, { fill: "none", rx: 12 });
+      txt(panel, x + 260, 184, title, { anchor: "middle", weight: 600, size: 17 });
+      box(panel, x + 30, 204, 170, 60, "assistant", null, { stroke: C.blue });
+      box(panel, x + 320, 204, 170, 60, system);
+      arrow(panel, x + 206, 234, x + 314, 234);
+      txt(panel, x + 30, 304, "time the person spends waiting", { size: 13, fill: C.muted });
+      rect(panel, x + 30, 316, 460, 18, { fill: "none", rx: 4 });
+      const bar = rect(panel, x + 30, 316, 0, 18, { fill: color, stroke: color, rx: 4, sw: 0 });
+      const out = txt(sOnce, x + 260, 378, verdict, { anchor: "middle", fill: color, weight: 600 });
+      return { panel, bar, out };
+    }
+    const quick = scenario(60, "unlock a locked account", "access service", "reply in 2 seconds: waiting is fine", C.green);
+    const slow = scenario(620, "order a new laptop", "purchasing", "reply in 2 days: the chat just hangs", C.red);
+    const queued = chip(sOnce, 690, 410, 380, "here: queue the order, report back later", { h: 36, size: 14, stroke: C.yellow });
+    const again = txt(sOnce, 600, 526, "same question, different situation, so weigh it again", { anchor: "middle", fill: C.yellow, size: 16 });
+    hide(std, quick.panel, quick.out, slow.panel, slow.out, queued, again);
+
+    /* ---------- scene 4: how is visible, why is not ---------- */
+    const sLaw2 = g();
+    const howHead = txt(sLaw2, 300, 128, "how: readable from the system", { anchor: "middle", weight: 600, size: 17 });
+    const how = g(sLaw2);
+    box(how, 60, 260, 140, 70, "assistant", null, { stroke: C.blue });
+    box(how, 225, 260, 150, 70, "access service");
+    box(how, 400, 260, 140, 70, "directory");
+    arrow(how, 202, 295, 223, 295);
+    arrow(how, 377, 295, 398, 295);
+    const howNote = txt(sLaw2, 300, 380, "an experienced architect can work this out", { anchor: "middle", fill: C.muted });
+    const split = line(sLaw2, 590, 115, 590, 500, { stroke: C.line });
+    const whyHead = txt(sLaw2, 875, 128, "why: not in the diagram", { anchor: "middle", weight: 600, size: 17, fill: C.yellow });
+    const unknown = txt(sLaw2, 875, 340, "?", { anchor: "middle", size: 110, fill: C.muted });
+    const reasons = [["the context", "auditors want one record of every access change"],
+                     ["the trade-off weighed", "an extra call, in return for a single checkpoint"],
+                     ["so we decided", "the assistant goes through the access service"]].map(([a, b], i) => {
+      const o = g(sLaw2), y = 155 + i * 112;
+      rect(o, 640, y, 480, 92, { stroke: C.yellow });
+      txt(o, 660, y + 28, a, { size: 13, fill: C.yellow, weight: 600 });
+      para(o, 660, y + 56, 440, b);
+      return o;
+    });
+    hide(howHead, how, howNote, split, whyHead, unknown, reasons);
+
+    /* ---------- scene 5: not a switch, a range ---------- */
+    const sRange = g();
+    const question = txt(sRange, 600, 118, "may the assistant change access?", { anchor: "middle", weight: 600, size: 20 });
+    const yn = [["yes", 470], ["no", 610]].map(([s, x]) => chip(sRange, x, 140, 120, s, { h: 36, size: 15 }));
+    const strikes = [470, 610].map((x) => {
+      const s = line(sRange, x + 14, 158, x + 106, 158, { stroke: C.red, sw: 2.5 });
+      gsap.set(s, { scaleX: 0, transformOrigin: "0% 50%" });
+      return s;
+    });
+    const axis = g(sRange);
+    line(axis, 150, 300, 1050, 300, { sw: 3 });
+    txt(axis, 150, 260, "one extreme", { anchor: "middle", size: 13, fill: C.muted });
+    txt(axis, 1050, 260, "other extreme", { anchor: "middle", size: 13, fill: C.muted });
+    const stops = ["only explains the steps to the person", "prepares the change and a person approves it",
+                   "makes low-risk changes itself, asks for the rest", "makes any change by itself"].map((s, i) => {
+      const o = g(sRange), x = 150 + i * 300;
+      el("circle", { cx: x, cy: 300, r: 9, fill: C.panel, stroke: C.muted, "stroke-width": 2 }, o);
+      para(o, x, 344, 210, s, { anchor: "middle" });
+      return o;
+    });
+    const pick = el("circle", { cx: 150, cy: 300, r: 14, fill: "none", stroke: C.yellow, "stroke-width": 4 }, sRange);
+    const lands = txt(sRange, 600, 456, "where it should sit depends on the circumstances", { anchor: "middle", fill: C.yellow, size: 17 });
+    hide(question, yn, axis, stops, pick, lands);
+
+    /* ---------- scene 6: expectations 1 and 2 ---------- */
+    const sDecide = g();
+    const h1 = txt(sDecide, 300, 96, "1. make architecture decisions", { anchor: "middle", weight: 600, size: 17 });
+    const pickIt = chip(sDecide, 190, 120, 220, "“use Redis”", { h: 36, size: 14 });
+    const pickStrike = line(sDecide, 214, 138, 386, 138, { stroke: C.red, sw: 2.5 });
+    gsap.set(pickStrike, { scaleX: 0, transformOrigin: "0% 50%" });
+    const picksFor = txt(sDecide, 300, 180, "makes the choice for the team", { anchor: "middle", fill: C.red, size: 13 });
+    const guide = g(sDecide);
+    rect(guide, 80, 202, 440, 70, { stroke: C.green, fill: C.greenBg });
+    txt(guide, 300, 232, "“conversation state lives outside", { anchor: "middle" });
+    txt(guide, 300, 254, "the assistant process”", { anchor: "middle" });
+    const team = g(sDecide);
+    txt(team, 300, 306, "guides: the team picks the product", { anchor: "middle", fill: C.green, size: 13 });
+    ["Redis", "Postgres", "another store"].forEach((s, i) => chip(team, 90 + i * 145, 320, 130, s));
+    const except = para(sDecide, 300, 400, 440, "Exception: name the technology when a characteristic, such as performance, depends on it.", { anchor: "middle", size: 14, fill: C.muted });
+    const mid = line(sDecide, 590, 90, 590, 500, { stroke: C.line });
+    const h2 = txt(sDecide, 890, 96, "2. ensure compliance", { anchor: "middle", weight: 600, size: 17 });
+    const rule2 = para(sDecide, 890, 136, 440, "Rule: accounts are reached only through the access service.", { anchor: "middle", fill: C.muted });
+    const code = box(sDecide, 640, 220, 170, 70, "assistant code", null, { stroke: C.blue });
+    const dir = box(sDecide, 970, 220, 170, 70, "directory");
+    const cut = g(sDecide);
+    arrow(cut, 816, 255, 964, 255, C.red);
+    txt(cut, 890, 240, "a shortcut", { anchor: "middle", fill: C.red, size: 13 });
+    const caught = chip(sDecide, 750, 330, 280, "✕ build check fails", { h: 40, size: 15, stroke: C.red, fill: C.redBg });
+    const keep = para(sDecide, 890, 410, 440, "Keep verifying. A rule nobody checks can be broken without anyone noticing.", { anchor: "middle", size: 14, fill: C.muted });
+    hide(h1, pickIt, picksFor, guide, team, except, mid, h2, rule2, code, dir, cut, caught, keep);
+
+    /* ---------- scene 7: expectations 3, 4 and 5 ---------- */
+    const sFresh = g();
+    const h3 = txt(sFresh, 60, 96, "3. keep analysing: is a design from three years ago still sound?", { weight: 600, size: 17 });
+    const pipe = [["edit the code", "1 hour", C.green], ["test it", "3 weeks", C.red], ["release it", "2 months", C.red]].map(([a, b, c], i) => {
+      const o = g(sFresh), x = 60 + i * 250;
+      box(o, x, 116, 200, 64, a, b, { stroke: c });
+      if (i) arrow(o, x - 46, 148, x - 5, 148);
+      return o;
+    });
+    const agile = para(sFresh, 830, 140, 310, "Quick edits, slow delivery: the architecture is still not agile.", { fill: C.red });
+    const h5 = txt(sFresh, 60, 250, "5. know diverse technologies", { weight: 600, size: 17 });
+    const base = line(sFresh, 60, 480, 660, 480, { stroke: C.line });
+    const broad = [130, 50, 45, 90, 40, 55, 60, 45, 40, 50].map((hh, i) => rect(sFresh, 70 + i * 52, 480 - hh, 38, hh, { rx: 3, fill: C.greenBg, stroke: C.green }));
+    const broadLabel = txt(sFresh, 328, 510, "breadth: the pros and cons of many", { anchor: "middle", fill: C.green });
+    const deep = g(sFresh);
+    rect(deep, 900, 280, 38, 200, { rx: 3 });
+    line(deep, 780, 480, 1060, 480, { stroke: C.line });
+    txt(deep, 919, 510, "expert in only one", { anchor: "middle", fill: C.muted });
+    const trend = g(sFresh);
+    rect(trend, 590, 400, 38, 80, { rx: 3, stroke: C.yellow, sw: 2.5 });
+    txt(trend, 609, 362, "4. new trend:", { anchor: "middle", fill: C.yellow, size: 13 });
+    txt(trend, 609, 382, "generative AI", { anchor: "middle", fill: C.yellow, size: 13 });
+    hide(h3, pipe, agile, h5, base, broad, broadLabel, deep, trend);
+    gsap.set(trend, { y: -40 });
+
+    /* ---------- scene 8: expectations 6, 7 and 8 ---------- */
+    const sPeople = g();
+    const solo = chip(sPeople, 370, 88, 460, "a developer picks a design pattern: no sign-off", { h: 36, size: 14, stroke: C.green });
+    const decision = box(sPeople, 440, 250, 320, 84, "architect's decision", "one path to the accounts", { stroke: C.yellow, size: 17, subSize: 14 });
+    const objections = [[60, 150, "service desk lead: that is one more queue for us"],
+                        [890, 150, "finance: who pays to run another service?"],
+                        [60, 360, "team lead: our script calls the directory today"],
+                        [890, 360, "developer: my way is simpler"]].map(([x, y, s], i) => note(sPeople, x, y, s, { w: 250, h: 70, tilt: i % 2 ? 1 : -1 }));
+    const push = [arrow(sPeople, 318, 196, 434, 262, C.red), arrow(sPeople, 882, 196, 766, 262, C.red),
+                  arrow(sPeople, 318, 388, 434, 322, C.red), arrow(sPeople, 882, 388, 766, 322, C.red)];
+    const skills = [["6. know the business", "joiners, leavers, access reviews"],
+                    ["7. lead and work with people", "coach, explain, facilitate"],
+                    ["8. navigate politics", "justify it, then negotiate"]].map(([a, b], i) => box(sPeople, 150 + i * 310, 456, 280, 66, a, b, { stroke: C.teal }));
+    hide(solo, decision, objections, push, skills);
+
+    /* ---------- scene 9: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["architecture is", "characteristics · components", "style · decisions", C.line],
+                   ["the three laws", "trade-offs everywhere · why over how", "mostly a spectrum", C.yellow],
+                   ["eight expectations", "decide · check · analyse · trends", "breadth · domain · people · politics", C.line]].map(([a, b, c, stroke], i) => {
+      const o = g(sRecap), x = 60 + i * 367;
+      rect(o, x, 80, 346, 108, { stroke });
+      txt(o, x + 173, 112, a, { anchor: "middle", weight: 600, size: 17 });
+      txt(o, x + 173, 144, b, { anchor: "middle", size: 14 });
+      txt(o, x + 173, 168, c, { anchor: "middle", size: 14 });
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to(head0, { autoAlpha: 1 }, "<")
+      .to([chain[0], links[0], chain[1], links[1], chain[2], links[2], chain[3]], { autoAlpha: 1, duration: 0.25, stagger: 0.18 })
+      .to(asks, { autoAlpha: 1 }, "+=0.4")
+      .to([direct, directLabel], { autoAlpha: 1 }, "+=0.4")
+      .to(silent, { autoAlpha: 1 }, "+=0.5");
+
+    step();
+    tl.to(sWhy, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(head1, { autoAlpha: 1 })
+      .to(cols, { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(cols[0]._rect, { stroke: C.yellow, duration: 0.2 })
+      .to(quals, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(yard, { autoAlpha: 1 })
+      .to(cols[0]._rect, { stroke: C.line, duration: 0.2 }, "+=0.3")
+      .to(cols[1]._rect, { stroke: C.yellow, duration: 0.2 }, "<")
+      .to(comps, { autoAlpha: 1, duration: 0.3, stagger: 0.2 });
+
+    step();
+    tl.to(cols[1]._rect, { stroke: C.line, duration: 0.2 })
+      .to(feed, { strokeDashoffset: 0, duration: 0.9 })
+      .to([feedHead, feedLabel], { autoAlpha: 1, duration: 0.3 })
+      .to(cols[2]._rect, { stroke: C.yellow, duration: 0.2 }, "<")
+      .to(style, { autoAlpha: 1 })
+      .to(styleWhy, { autoAlpha: 1 })
+      .to(cols[2]._rect, { stroke: C.line, duration: 0.2 }, "+=0.4")
+      .to(cols[3]._rect, { stroke: C.yellow, duration: 0.2 }, "<")
+      .to(ruleText, { autoAlpha: 1 })
+      .to(allowed, { autoAlpha: 1 }, "+=0.3")
+      .to(banned, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sDef, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(tRule, { autoAlpha: 1 })
+      .to(getHead, { autoAlpha: 1, duration: 0.3 })
+      .to(gains, { autoAlpha: 1, duration: 0.3, stagger: 0.3 })
+      .to([payHead, none], { autoAlpha: 1 }, "+=0.2")
+      .to(none, { autoAlpha: 0, duration: 0.3 }, "+=0.8")
+      .to(costs, { autoAlpha: 1, duration: 0.3, stagger: 0.3 })
+      .to(hunt, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sTrade, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(std, { autoAlpha: 1 })
+      .to(quick.panel, { autoAlpha: 1 })
+      .to(quick.bar, { attr: { width: 30 }, duration: 0.3 })
+      .to(quick.out, { autoAlpha: 1, duration: 0.3 })
+      .to(slow.panel, { autoAlpha: 1 }, "+=0.3")
+      .to(slow.bar, { attr: { width: 460 }, duration: 1.4, ease: "none" })
+      .to(slow.out, { autoAlpha: 1, duration: 0.3 })
+      .to(std._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "<")
+      .to(queued, { autoAlpha: 1 }, "+=0.4")
+      .to(again, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sOnce, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([howHead, how], { autoAlpha: 1, stagger: 0.2 })
+      .to(howNote, { autoAlpha: 1 })
+      .to([split, whyHead, unknown], { autoAlpha: 1 }, "+=0.4")
+      .to(unknown, { autoAlpha: 0, duration: 0.3 }, "+=0.9")
+      .to(reasons, { autoAlpha: 1, stagger: 0.55 });
+
+    step();
+    tl.to(sLaw2, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([question, ...yn], { autoAlpha: 1, stagger: 0.12 })
+      .to(strikes, { scaleX: 1, duration: 0.3, stagger: 0.15 }, "+=0.5")
+      .to(axis, { autoAlpha: 1 })
+      .to(stops, { autoAlpha: 1, duration: 0.3, stagger: 0.25 })
+      .to(pick, { autoAlpha: 1, duration: 0.3 })
+      .to(pick, { attr: { cx: 750 }, duration: 0.9, ease: "power2.inOut" })
+      .to(pick, { attr: { cx: 450 }, duration: 0.6, ease: "power2.inOut" }, "+=0.3")
+      .to(lands, { autoAlpha: 1 });
+
+    step();
+    tl.to(sRange, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([h1, pickIt], { autoAlpha: 1, stagger: 0.1 })
+      .to(pickStrike, { scaleX: 1, duration: 0.3 }, "+=0.3")
+      .to(picksFor, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(guide, { autoAlpha: 1 })
+      .to(team, { autoAlpha: 1 })
+      .to(except, { autoAlpha: 1, duration: 0.3 })
+      .to([mid, h2, rule2, code, dir], { autoAlpha: 1, duration: 0.3, stagger: 0.08 }, "+=0.3")
+      .to(cut, { autoAlpha: 1 }, "+=0.3")
+      .to(caught, { autoAlpha: 1 }, "+=0.3")
+      .to(keep, { autoAlpha: 1 });
+
+    step();
+    tl.to(sDecide, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(h3, { autoAlpha: 1 })
+      .to(pipe, { autoAlpha: 1, duration: 0.3, stagger: 0.35 })
+      .to(agile, { autoAlpha: 1 })
+      .to([h5, base], { autoAlpha: 1 }, "+=0.3")
+      .to(broad, { autoAlpha: 1, duration: 0.2, stagger: 0.07 })
+      .to(broadLabel, { autoAlpha: 1, duration: 0.3 })
+      .to(deep, { autoAlpha: 1 })
+      .to(trend, { autoAlpha: 1, y: 0, duration: 0.7 }, "+=0.4");
+
+    step();
+    tl.to(sFresh, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(solo, { autoAlpha: 1 })
+      .to(decision, { autoAlpha: 1 }, "+=0.3")
+      .to(objections.flatMap((o, i) => [o, push[i]]), { autoAlpha: 1, duration: 0.25, stagger: 0.2 })
+      .to(skills, { autoAlpha: 1, duration: 0.4, stagger: 0.35 }, "+=0.5");
+
+    step();
+    tl.to(sPeople, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 });
+  },
+});
+</script>
+</body>
+</html>

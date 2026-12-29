@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>When a machine fails</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s6-08-machine-failure",
+  minutes: 6,
+  credit: "After Newman, Building Resilient Distributed Systems, ch. 8. The internal helpdesk assistant example and its addresses are invented.",
+  steps: [
+    { title: "One machine dies, and every caller is stuck",
+      text: "Three helpdesk apps keep the answer service's IP address in a config file. The machine dies, its replacement has a new address, and someone edits each file by hand. Hardcoding an IP is very rarely right. Hardcoding a DNS name is fine." },
+    { title: "A name helps, but DNS answers go stale",
+      text: "With <em>dynamic service discovery</em>, callers learn new addresses as they change. DNS is the familiar way. But assume a caller keeps the old answer for at least its <em>TTL</em> (time to live). And a DNS server typically never checks that the machine is healthy." },
+    { title: "A registry that notices the dead copy",
+      text: "Now run three copies. <em>Consul</em> or <em>etcd</em> keeps a live list of them, health-checks each one and tells callers when the list changes. The registry runs on several nodes too, an odd number and at least three, so losing one does not take it down." },
+    { title: "Or put a load balancer in front",
+      text: "<em>Server-side load balancing</em>: callers use one endpoint and the balancer picks a copy. A copy that crosses an error threshold can be pulled from the pool for a while, and callers change nothing. The balancer can fail as well, so run more than one." },
+    { title: "Or let the caller pick",
+      text: "<em>Client-side load balancing</em>: the web app gets the list ahead of time, caches it and calls copies directly. One hop fewer, and no balancer to lose. But it sees little of each copy's load, must be trusted to share fairly, and is only as sound as discovery." },
+    { title: "Start server-side, and watch HTTP/2",
+      text: "Server-side is the sensible default, then a <em>service mesh</em> (a proxy on each machine), and client-side last. One catch: HTTP/2 puts many requests on one connection, and a <em>layer 4</em> balancer sees only connections. <em>Layer 7</em> sees each request." },
+    { title: "Replace the dead copy without a human",
+      text: "<em>Desired state management</em>: you declare how the system should look, say three copies, and the platform keeps restoring that. A copy dies, a new one starts. Kubernetes does this for you. It is also one more complex system, so choose well-proven tools." },
+    { title: "Rewind: what did copy B have in memory?",
+      text: "<em>Stateless</em>: each request arrives with what is needed, or a copy fetches it from a shared store, so any copy can serve. <em>Stateful</em>: a copy holds state in memory between calls, so the user must be sent back to it, for example by <em>sticky sessions</em>." },
+    { title: "If only B had it, it is gone",
+      text: "A half-written access request held on B dies with B. Simplest fix: keep it in a database, readable by any copy while the database is up. Or replicate it to another copy and pay for it: slower writes, or a confirmed write that can still be lost. Prefer stateless." },
+    { title: "Kill a machine on purpose",
+      text: "Check that all this works before a real failure does. Run load tests and remove machines while they run: if an API creates your machines, it can remove them too. Script it yourself or use a <em>chaos engineering</em> toolchain." },
+    { title: "What to remember",
+      text: "A dead machine need not mean an outage: callers find another copy, traffic goes around the dead one, the platform starts a replacement, and nothing important lived only there. Then prove it by removing one. Four questions below." },
+  ],
+  quiz: [
+    { q: "DNS now has the new address, but the app still calls the old one. Why?",
+      options: ["DNS health checks run too slowly", "The old answer is cached until the TTL ends", "A DNS name can only be set once"], answer: 1,
+      why: "Expect callers to hold a DNS answer until its TTL has run out." },
+    { q: "Every HTTP/2 request from one app lands on one copy. Likely cause?",
+      options: ["A layer 4 balancer that sees only connections", "A registry that lists one copy twice", "Copies that keep no state"], answer: 0,
+      why: "Layer 4 routes connections. Layer 7 can spread the requests." },
+    { q: "Desired state says three copies and one dies. What happens?",
+      options: ["Its memory moves to a surviving copy", "A person is paged to build a new one", "The platform starts a replacement"], answer: 2,
+      why: "You declare the count, and the platform keeps restoring it." },
+    { q: "A draft lives only in one copy's memory. Simplest way to survive a crash?",
+      options: ["Add sticky sessions", "Move the draft into a database", "Run a second load balancer"], answer: 1,
+      why: "Any copy can read it back while the database is up." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, tl, step }) {
+    /* A machine: a box plus a hidden "dead" label, above it unless below is set. */
+    function machine(parent, x, y, w, h, name, sub, below) {
+      const m = box(parent, x, y, w, h, name, sub);
+      m._dead = txt(m, x + w / 2, below ? y + h + 20 : y - 8, "✕ machine dead", { anchor: "middle", fill: C.red, size: 13, weight: 600 });
+      hide(m._dead);
+      return m;
+    }
+    const die = (m, at) => tl.to(m._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, at).to(m._dead, { autoAlpha: 1, duration: 0.3 }, "<");
+    /* Request dots. They start hidden at the sender and are moved leg by leg. */
+    function dots(parent, n, x, y) {
+      return Array.from({ length: n }, () => {
+        const d = el("circle", { cx: x, cy: y, r: 6, fill: C.yellow }, parent);
+        hide(d);
+        return d;
+      });
+    }
+    function send(ds, legs, at) {
+      tl.to(ds, { autoAlpha: 1, duration: 0.1, stagger: 0.1 }, at);
+      legs.forEach((pts) => tl.to(ds, { attr: { cx: (i) => pts[i][0], cy: (i) => pts[i][1] }, duration: 0.25, stagger: 0.1, ease: "none" }));
+      tl.to(ds, { autoAlpha: 0, duration: 0.15 });
+    }
+    function dashed(parent, x1, y1, x2, y2, stroke = C.muted) {
+      return line(parent, x1, y1, x2, y2, { stroke, dash: "6 5" });
+    }
+
+    /* ---------- scene 0: the address is written into every caller ---------- */
+    const sHard = g();
+    const oldSrv = machine(sHard, 840, 190, 290, 80, "answer service", "machine at 10.0.4.12");
+    const newSrv = machine(sHard, 840, 370, 290, 80, "replacement machine", "now at 10.0.4.31");
+    const callers = ["web app", "chat bot", "phone app"].map((name, i) => {
+      const y = 110 + i * 130;
+      const b = box(sHard, 220, y, 280, 74, name, "config: 10.0.4.12");
+      const now = txt(b, 360, y + 54, "config: 10.0.4.31", { anchor: "middle", size: 12, fill: C.green });
+      const edit = chip(sHard, 50, y + 22, 140, "edit by hand", { stroke: C.yellow, ink: C.yellow });
+      const ok = arrow(sHard, 504, y + 37, 836, 215 + i * 15);
+      const bad = arrow(sHard, 504, y + 37, 836, 215 + i * 15, C.red);
+      const moved = arrow(sHard, 504, y + 37, 836, 395 + i * 15, C.green);
+      hide(now, edit, ok, bad, moved);
+      return { b, now, edit, ok, bad, moved };
+    });
+    hide(oldSrv, newSrv, callers.map((c) => c.b));
+
+    /* ---------- scene 1: DNS and the cached answer ---------- */
+    const sDns = g();
+    const app = box(sDns, 60, 200, 270, 70, "web app", "calls answers.corp");
+    const cache = g(sDns);
+    rect(cache, 60, 292, 270, 106);
+    txt(cache, 195, 316, "the answer it has cached", { anchor: "middle", size: 13, fill: C.muted });
+    const cOld = txt(cache, 195, 342, "answers.corp = 10.0.4.12", { anchor: "middle" });
+    const cNew = txt(cache, 195, 342, "answers.corp = 10.0.4.31", { anchor: "middle", fill: C.green });
+    rect(cache, 80, 356, 230, 8, { fill: C.line, stroke: "none", rx: 4 });
+    const ttl = rect(cache, 80, 356, 230, 8, { fill: C.yellow, stroke: "none", rx: 4 });
+    txt(cache, 195, 386, "time left on its TTL", { anchor: "middle", size: 12, fill: C.muted });
+    const dns = box(sDns, 450, 90, 300, 74, "DNS server", " ");
+    const rOld = txt(dns, 600, 144, "answers.corp → 10.0.4.12", { anchor: "middle", size: 13, fill: C.muted });
+    const rNew = txt(dns, 600, 144, "answers.corp → 10.0.4.31", { anchor: "middle", size: 13, fill: C.green });
+    const ask = dashed(sDns, 446, 140, 250, 196);
+    const dOld = machine(sDns, 880, 190, 250, 70, "old machine", "10.0.4.12");
+    const dNew = machine(sDns, 880, 360, 250, 70, "new machine", "10.0.4.31");
+    const toOld = arrow(sDns, 334, 235, 876, 225, C.red);
+    const stale = txt(sDns, 605, 214, "still calling the dead address", { anchor: "middle", size: 13, fill: C.red });
+    const toNew = arrow(sDns, 334, 255, 876, 392, C.green);
+    const dnsDots = dots(sDns, 3, 334, 235);
+    const dnsFoot = [
+      txt(sDns, 600, 476, "No health check: a record can point at a dead machine until someone changes it.", { anchor: "middle", fill: C.muted }),
+      txt(sDns, 600, 504, "Ways to cope: a short TTL, or point the name at a load balancer.", { anchor: "middle", fill: C.muted }),
+    ];
+    hide(app, cache, cNew, dns, rNew, ask, dOld, dNew, toOld, stale, toNew, dnsFoot);
+
+    /* ---------- scene 2: a service registry ---------- */
+    const sReg = g();
+    const rApp = box(sReg, 60, 100, 240, 90, "web app", " ");
+    const listAll = txt(rApp, 180, 162, "knows: A, B, C", { anchor: "middle", size: 13, fill: C.muted });
+    const listTwo = txt(rApp, 180, 162, "knows: A, C", { anchor: "middle", size: 13, fill: C.green });
+    const reg = g(sReg);
+    rect(reg, 450, 84, 430, 108, { stroke: C.yellow });
+    txt(reg, 665, 110, "service registry: Consul or etcd", { anchor: "middle", weight: 600, size: 14 });
+    [1, 2, 3].forEach((n, i) => box(reg, 475 + i * 135, 126, 110, 46, "node " + n));
+    const copies = ["A", "B", "C"].map((s, i) => machine(sReg, 455 + i * 145, 330, 130, 70, "copy " + s, "10.0.4.1" + (i + 1), true));
+    const checks = copies.map((_, i) => dashed(sReg, 665, 196, 520 + i * 145, 326));
+    const badCheck = dashed(sReg, 665, 196, 665, 326, C.red);
+    const checkLabel = txt(sReg, 800, 250, "register, then get health-checked", { size: 13, fill: C.muted });
+    const push = arrow(sReg, 446, 145, 306, 145, C.yellow);
+    const pushLabel = txt(sReg, 376, 132, "list changed", { anchor: "middle", size: 13, fill: C.yellow });
+    const pick = [[90, 300, "start with DNS if you can"], [420, 360, "inside Kubernetes, etcd already does this"], [810, 300, "Consul: if its other tools earn it"]]
+      .map(([x, w, s]) => chip(sReg, x, 484, w, s));
+    hide(rApp, listTwo, reg, copies, checks, badCheck, checkLabel, push, pushLabel, pick);
+
+    /* ---------- scene 3: server-side load balancer ---------- */
+    const sSrv = g();
+    const sApp = box(sSrv, 60, 240, 200, 80, "web app", "knows one address");
+    const lb = box(sSrv, 440, 240, 220, 80, "load balancer", "watches each copy", { stroke: C.yellow });
+    const pool = ["A", "B", "C"].map((s, i) => machine(sSrv, 880, 100 + i * 140, 240, 80, "copy " + s, "in the pool"));
+    const inArrow = arrow(sSrv, 264, 280, 436, 280);
+    const outA = arrow(sSrv, 664, 262, 876, 140), outB = arrow(sSrv, 664, 280, 876, 280), outC = arrow(sSrv, 664, 298, 876, 420);
+    const cut = g(sSrv);
+    dashed(cut, 664, 280, 876, 280, C.red);
+    txt(cut, 770, 304, "pulled from the pool", { anchor: "middle", size: 13, fill: C.red });
+    const lb2 = g(sSrv);
+    box(lb2, 440, 420, 220, 70, "second balancer", "takes over if one dies");
+    dashed(lb2, 160, 324, 436, 455);
+    txt(lb2, 550, 516, "failover by internal DNS or routing (BGP)", { anchor: "middle", size: 12, fill: C.muted });
+    const first = dots(sSrv, 3, 264, 280), second = dots(sSrv, 4, 264, 280);
+    hide(sApp, lb, pool, inArrow, outA, outB, outC, cut, lb2);
+
+    /* ---------- scene 4: client-side load balancing ---------- */
+    const sCli = g();
+    const cReg = box(sCli, 480, 90, 240, 64, "service registry");
+    const cApp = g(sCli);
+    rect(cApp, 60, 206, 280, 176, { stroke: C.yellow });
+    txt(cApp, 200, 236, "web app", { anchor: "middle", weight: 600 });
+    txt(cApp, 200, 258, "its cached list of copies", { anchor: "middle", size: 13, fill: C.muted });
+    const rows = [["copy A: use", C.green], ["copy B: skip, it failed", C.red], ["copy C: use", C.green]]
+      .map(([s, c], i) => txt(cApp, 200, 296 + i * 32, s, { anchor: "middle", fill: c }));
+    const feed = g(sCli);
+    dashed(feed, 476, 122, 224, 202);
+    txt(feed, 280, 140, "list sent ahead of time", { anchor: "middle", size: 13, fill: C.muted });
+    const cPool = ["A", "B", "C"].map((s, i) => machine(sCli, 880, 100 + i * 140, 240, 80, "copy " + s, "10.0.4.1" + (i + 1)));
+    const dA = arrow(sCli, 344, 270, 876, 140, C.green), dB = dashed(sCli, 344, 310, 876, 280, C.red), dC = arrow(sCli, 344, 350, 876, 420, C.green);
+    const direct = txt(sCli, 600, 344, "no balancer in between", { anchor: "middle", size: 13, fill: C.muted });
+    const cliDots = dots(sCli, 4, 344, 310);
+    const costs = ["sees little of each copy's load", "must be trusted to share fairly", "only as sound as discovery"]
+      .map((s, i) => chip(sCli, 60 + i * 375, 496, 330, s, { stroke: C.yellow }));
+    hide(cReg, cApp, rows, feed, cPool, dA, dB, dC, direct, costs);
+
+    /* ---------- scene 5: the HTTP/2 catch, and the order to try things ---------- */
+    const sH2 = g();
+    function half(dx, title) {
+      const head = txt(sH2, 295 + dx, 106, title, { anchor: "middle", weight: 600 });
+      const cl = box(sH2, 40 + dx, 230, 110, 60, "web app");
+      const bal = box(sH2, 220 + dx, 230, 140, 60, "balancer", "layer 4");
+      const ms = ["A", "B", "C"].map((s, i) => box(sH2, 440 + dx, 135 + i * 95, 110, 60, "copy " + s, " "));
+      hide(head, cl, bal, ms);
+      return { head, cl, bal, ms };
+    }
+    const one = half(0, "HTTP/1.1: one connection per request");
+    const two = half(600, "HTTP/2: many requests, one connection");
+    const split = line(sH2, 600, 100, 600, 400, { stroke: C.line });
+    const lines1 = [0, 1, 2].map((i) => {
+      const gg = g(sH2);
+      line(gg, 150, 245 + i * 15, 220, 245 + i * 15);
+      line(gg, 360, 245 + i * 15, 440, 165 + i * 95);
+      return gg;
+    });
+    const pipe = g(sH2);
+    line(pipe, 750, 260, 820, 260, { sw: 6 });
+    line(pipe, 960, 260, 1040, 165, { sw: 6 });
+    const subs1 = [0, 1, 2].map((i) => txt(sH2, 495, 182 + i * 95, "1 request", { anchor: "middle", size: 12, fill: C.green }));
+    const subs2 = ["all 3 requests", "idle", "idle"].map((s, i) => txt(sH2, 1095, 182 + i * 95, s, { anchor: "middle", size: 12, fill: i ? C.muted : C.yellow }));
+    const h1Dots = dots(sH2, 3, 150, 260), h2Dots = dots(sH2, 3, 750, 260);
+    const l7 = txt(sH2, 895, 426, "a layer 7 balancer can spread them", { anchor: "middle", fill: C.green });
+    const order = g(sH2);
+    txt(order, 150, 497, "try in this order", { anchor: "middle", fill: C.muted });
+    const ladder = ["1. server-side", "2. service mesh", "3. client-side"].map((s, i) => {
+      const x = 300 + i * 280;
+      if (i) arrow(order, x - 56, 492, x - 4, 492);
+      return chip(order, x, 477, 220, s, i ? {} : { stroke: C.green });
+    });
+    hide(split, lines1, pipe, subs1, subs2, l7, order, ladder);
+
+    /* ---------- scene 6: desired state ---------- */
+    const sWant = g();
+    const decl = g(sWant);
+    rect(decl, 60, 196, 280, 128, { stroke: C.yellow });
+    txt(decl, 200, 226, "you declare", { anchor: "middle", size: 13, fill: C.muted });
+    txt(decl, 200, 260, "answer service", { anchor: "middle", weight: 600, size: 17 });
+    txt(decl, 200, 300, "3 copies", { anchor: "middle", weight: 600, size: 24, fill: C.yellow });
+    const plat = box(sWant, 450, 200, 280, 120, "platform", "compares wanted with running");
+    const wantArrow = arrow(sWant, 344, 260, 446, 260);
+    const fleet = ["A", "B", "C"].map((s, i) => machine(sWant, 890, 92 + i * 100, 230, 66, "copy " + s, "running"));
+    const spare = box(sWant, 890, 402, 230, 66, "copy D", "joins the pool", { stroke: C.green });
+    const start = arrow(sWant, 734, 300, 886, 432, C.green);
+    const startLabel = txt(sWant, 786, 392, "start one", { anchor: "end", size: 13, fill: C.green });
+    const three = txt(sWant, 590, 356, "wanted 3, running 3", { anchor: "middle", size: 17, fill: C.muted });
+    const short = txt(sWant, 590, 356, "wanted 3, running 2", { anchor: "middle", size: 17, weight: 600, fill: C.red });
+    const again = txt(sWant, 590, 356, "wanted 3, running 3", { anchor: "middle", size: 17, weight: 600, fill: C.green });
+    const scale = txt(sWant, 600, 514, "Change the number and the platform adds or removes copies to match.", { anchor: "middle", fill: C.muted });
+    hide(decl, plat, wantArrow, fleet, spare, start, startLabel, three, short, again, scale);
+
+    /* ---------- scene 7: stateless and stateful ---------- */
+    const sState = g();
+    const lessHead = txt(sState, 295, 102, "stateless", { anchor: "middle", weight: 600, size: 18, fill: C.green });
+    const fulHead = txt(sState, 895, 102, "stateful", { anchor: "middle", weight: 600, size: 18, fill: C.yellow });
+    const mid = line(sState, 600, 100, 600, 460, { stroke: C.line });
+    const lessReq = chip(sState, 45, 250, 250, "user 42 + the whole draft", { stroke: C.green });
+    const lessMs = ["A", "B", "C"].map((s, i) => box(sState, 420, 135 + i * 105, 140, 70, "copy " + s));
+    const lessArrows = [0, 1, 2].map((i) => arrow(sState, 299, 265, 416, 170 + i * 105, C.green));
+    const fulReq = chip(sState, 645, 250, 250, "user 42 + session token", { stroke: C.yellow });
+    const fulMs = ["A", "B", "C"].map((s, i) => box(sState, 1010, 135 + i * 105, 150, 70, "copy " + s, i === 1 ? "holds the draft" : "no draft",
+      i === 1 ? { stroke: C.yellow } : {}));
+    const fulArrow = arrow(sState, 899, 265, 1006, 275, C.yellow);
+    const no = [170, 380].map((y) => txt(sState, 980, y + 8, "✕", { anchor: "middle", size: 22, weight: 700, fill: C.red }));
+    const lessFoot = txt(sState, 295, 496, "any copy can take it", { anchor: "middle", fill: C.green });
+    const fulFoot = txt(sState, 895, 496, "only B can, so the balancer must send it there", { anchor: "middle", fill: C.yellow });
+    hide(lessHead, fulHead, mid, lessReq, lessMs, lessArrows, fulReq, fulMs, fulArrow, no, lessFoot, fulFoot);
+
+    /* ---------- scene 8: the stateful copy dies ---------- */
+    const sLost = g();
+    const trio = ["A", "B", "C"].map((s, i) => machine(sLost, 185 + i * 190, 110,150, 70, "copy " + s, i === 1 ? "draft in memory" : ""));
+    const lost = txt(sLost, 450, 214, "the draft goes with it", { anchor: "middle", size: 14, fill: C.red });
+    const fix1 = g(sLost);
+    rect(fix1, 60, 250, 500, 250, { stroke: C.green });
+    txt(fix1, 80, 282, "move the state out (preferred)", { weight: 600, fill: C.green });
+    const db = box(fix1, 205, 306, 210, 66, "database", "holds the draft", { stroke: C.green });
+    box(fix1, 90, 420, 150, 54, "copy A");
+    box(fix1, 380, 420, 150, 54, "copy C");
+    arrow(fix1, 165, 416, 260, 376, C.green);
+    arrow(fix1, 455, 416, 360, 376, C.green);
+    txt(fix1, 310, 452, "either reads it", { anchor: "middle", size: 13, fill: C.muted });
+    const fix2 = g(sLost);
+    rect(fix2, 640, 250, 500, 250, { stroke: C.yellow });
+    txt(fix2, 660, 282, "or keep it in memory and replicate it", { weight: 600, fill: C.yellow });
+    box(fix2, 665, 306, 150, 66, "copy B", "draft");
+    box(fix2, 965, 306, 150, 66, "copy C", "draft replica");
+    arrow(fix2, 819, 339, 961, 339, C.yellow);
+    txt(fix2, 890, 326, "each write", { anchor: "middle", size: 13, fill: C.muted });
+    const costA = chip(sLost, 665, 404, 450, "wait for the replica: writes get slower", { stroke: C.yellow });
+    const costB = chip(sLost, 665, 448, 450, "do not wait: a confirmed write can be lost", { stroke: C.red });
+    hide(trio, lost, fix1, fix2, costA, costB);
+
+    /* ---------- scene 9: test it ---------- */
+    const sTest = g();
+    const load = box(sTest, 60, 240, 200, 80, "load test", "steady traffic");
+    const tLb = box(sTest, 420, 240, 200, 80, "load balancer");
+    const tPool = ["A", "B", "C"].map((s, i) => machine(sTest, 900, 100 + i * 140, 220, 80, "copy " + s));
+    const tIn = arrow(sTest, 264, 280, 416, 280);
+    const tA = arrow(sTest, 624, 262, 896, 140), tB = arrow(sTest, 624, 280, 896, 280), tC = arrow(sTest, 624, 298, 896, 420);
+    const api = box(sTest, 420, 90, 240, 70, "provisioning API", "also creates the machines", { stroke: C.red });
+    const kill = arrow(sTest, 664, 125, 896, 262, C.red);
+    const killLabel = txt(sTest, 772, 126, "remove copy B", { anchor: "middle", size: 13, fill: C.red });
+    const t1 = dots(sTest, 3, 264, 280), t2 = dots(sTest, 4, 264, 280);
+    const watch = txt(sTest, 440, 468, "Watch: do requests keep succeeding with B gone?", { anchor: "middle", size: 17, weight: 600, fill: C.yellow });
+    hide(load, tLb, tPool, tIn, tA, tB, tC, api, kill, killLabel, watch);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["find another", "service discovery"], ["go around it", "load balancing"], ["replace it", "desired state"], ["lose nothing", "state kept off the copy"]]
+      .map(([a, b], i) => {
+        const o = g(sRecap), x = 40 + i * 285;
+        box(o, x, 92, 250, 66, a, b, { size: 17, subSize: 13 });
+        if (i) arrow(o, x - 31, 125, x - 5, 125);
+        return o;
+      });
+    const prove = txt(sRecap, 600, 190, "then remove a machine under load and watch", { anchor: "middle", fill: C.yellow });
+    hide(recap, prove);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to([...callers.map((c) => c.b), oldSrv], { autoAlpha: 1, duration: 0.3, stagger: 0.08 }, "<")
+      .to(callers.map((c) => c.ok), { autoAlpha: 1, duration: 0.3, stagger: 0.08 });
+    die(oldSrv, "+=0.5");
+    tl.to(callers.map((c) => c.ok), { autoAlpha: 0, duration: 0.2 })
+      .to(callers.map((c) => c.bad), { autoAlpha: 1, duration: 0.2 }, "<")
+      .to(newSrv, { autoAlpha: 1 }, "+=0.4");
+    callers.forEach((c) => {
+      tl.to(c.edit, { autoAlpha: 1, duration: 0.25 }, "+=0.1")
+        .to([c.b._sub, c.bad], { autoAlpha: 0, duration: 0.25 })
+        .to([c.now, c.moved], { autoAlpha: 1, duration: 0.25 }, "<");
+    });
+
+    step();
+    tl.to(sHard, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([app, dns, dOld, ask, cache], { autoAlpha: 1, duration: 0.3, stagger: 0.08 });
+    die(dOld, "+=0.2");
+    tl.to(dNew, { autoAlpha: 1 })
+      .to(rOld, { autoAlpha: 0, duration: 0.2 }, "+=0.2")
+      .to(rNew, { autoAlpha: 1, duration: 0.3 })
+      .to([toOld, stale], { autoAlpha: 1, duration: 0.3 });
+    send(dnsDots, [[[876, 225], [876, 225], [876, 225]]]);
+    tl.to(ttl, { attr: { width: 0 }, duration: 1.4, ease: "none" }, "<-0.6")
+      .to([cOld, toOld, stale], { autoAlpha: 0, duration: 0.2 })
+      .to([cNew, toNew], { autoAlpha: 1, duration: 0.3 })
+      .to(dNew._rect, { stroke: C.green, duration: 0.3 }, "<")
+      .to(dnsFoot, { autoAlpha: 1, stagger: 0.25 });
+
+    step();
+    tl.to(sDns, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([rApp, reg], { autoAlpha: 1 })
+      .to(copies, { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to([...checks, checkLabel], { autoAlpha: 1, duration: 0.3, stagger: 0.1 });
+    die(copies[1], "+=0.6");
+    tl.to(checks[1], { autoAlpha: 0, duration: 0.2 })
+      .to(badCheck, { autoAlpha: 1, duration: 0.2 }, "<")
+      .to([push, pushLabel], { autoAlpha: 1 }, "+=0.3")
+      .to(listAll, { autoAlpha: 0, duration: 0.2 }, "+=0.2")
+      .to(listTwo, { autoAlpha: 1, duration: 0.3 })
+      .to(pick, { autoAlpha: 1, duration: 0.3, stagger: 0.3 }, "+=0.3");
+
+    step();
+    tl.to(sReg, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([sApp, lb, ...pool, inArrow, outA, outB, outC], { autoAlpha: 1, duration: 0.3, stagger: 0.05 });
+    send(first, [[[436, 280], [436, 280], [436, 280]], [[664, 262], [664, 280], [664, 298]], [[876, 140], [876, 280], [876, 420]]]);
+    die(pool[1]);
+    tl.to(pool[1]._sub, { autoAlpha: 0, duration: 0.2 }, "<")
+      .to(outB, { autoAlpha: 0, duration: 0.2 })
+      .to(cut, { autoAlpha: 1 }, "<");
+    send(second, [[[436, 280], [436, 280], [436, 280], [436, 280]], [[664, 262], [664, 298], [664, 262], [664, 298]], [[876, 140], [876, 420], [876, 140], [876, 420]]]);
+    tl.to(lb2, { autoAlpha: 1 });
+
+    step();
+    tl.to(sSrv, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([cReg, cApp, ...cPool], { autoAlpha: 1, duration: 0.3, stagger: 0.08 })
+      .to(feed, { autoAlpha: 1 })
+      .to(rows, { autoAlpha: 1, duration: 0.3, stagger: 0.2 });
+    die(cPool[1], "<");
+    tl.to([dA, dB, dC, direct], { autoAlpha: 1, duration: 0.3, stagger: 0.1 });
+    send(cliDots, [[[876, 140], [876, 420], [876, 140], [876, 420]]]);
+    tl.to(costs, { autoAlpha: 1, duration: 0.3, stagger: 0.3 });
+
+    step();
+    tl.to(sCli, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([one.head, one.cl, one.bal, ...one.ms, ...lines1], { autoAlpha: 1, duration: 0.3, stagger: 0.04 });
+    send(h1Dots, [[[220, 260], [220, 260], [220, 260]], [[360, 260], [360, 260], [360, 260]], [[440, 165], [440, 260], [440, 355]]]);
+    tl.to(subs1, { autoAlpha: 1, duration: 0.3 })
+      .to([split, two.head, two.cl, two.bal, ...two.ms, pipe], { autoAlpha: 1, duration: 0.3, stagger: 0.04 });
+    send(h2Dots, [[[820, 260], [820, 260], [820, 260]], [[960, 260], [960, 260], [960, 260]], [[1040, 165], [1040, 165], [1040, 165]]]);
+    tl.to(two.ms[0]._rect, { stroke: C.yellow, fill: C.yellowBg, duration: 0.3 })
+      .to(subs2, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(l7, { autoAlpha: 1, duration: 0.3 })
+      .to([order, ...ladder], { autoAlpha: 1, duration: 0.3, stagger: 0.15 });
+
+    step();
+    tl.to(sH2, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([decl, wantArrow, plat], { autoAlpha: 1, stagger: 0.15 })
+      .to([...fleet, three], { autoAlpha: 1, duration: 0.3, stagger: 0.1 });
+    die(fleet[1], "+=0.6");
+    tl.to(fleet[1]._sub, { autoAlpha: 0, duration: 0.2 }, "<")
+      .to(three, { autoAlpha: 0, duration: 0.2 })
+      .to(short, { autoAlpha: 1, duration: 0.3 })
+      .to([start, startLabel], { autoAlpha: 1 }, "+=0.5")
+      .to(spare, { autoAlpha: 1 })
+      .to(short, { autoAlpha: 0, duration: 0.2 }, "+=0.3")
+      .to(again, { autoAlpha: 1, duration: 0.3 })
+      .to(scale, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sWant, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([lessHead, lessReq, ...lessMs], { autoAlpha: 1, duration: 0.3, stagger: 0.08 })
+      .to(lessArrows, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(lessFoot, { autoAlpha: 1 })
+      .to([mid, fulHead, ...fulMs], { autoAlpha: 1, duration: 0.3, stagger: 0.08 }, "+=0.6")
+      .to(fulReq, { autoAlpha: 1 })
+      .to(no, { autoAlpha: 1, duration: 0.3, stagger: 0.15 }, "+=0.2")
+      .to(fulArrow, { autoAlpha: 1 })
+      .to(fulFoot, { autoAlpha: 1 });
+
+    step();
+    tl.to(sState, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(trio, { autoAlpha: 1, duration: 0.3, stagger: 0.08 });
+    die(trio[1], "+=0.4");
+    tl.to(lost, { autoAlpha: 1 })
+      .to(fix1, { autoAlpha: 1 }, "+=0.7")
+      .to(db._rect, { fill: C.greenBg, duration: 0.3 }, "+=0.2")
+      .to(fix2, { autoAlpha: 1 }, "+=0.8")
+      .to(costA, { autoAlpha: 1 }, "+=0.3")
+      .to(costB, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sLost, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([load, tLb, ...tPool, tIn, tA, tB, tC], { autoAlpha: 1, duration: 0.3, stagger: 0.05 });
+    send(t1, [[[416, 280], [416, 280], [416, 280]], [[624, 262], [624, 280], [624, 298]], [[896, 140], [896, 280], [896, 420]]]);
+    tl.to([api, kill, killLabel], { autoAlpha: 1, stagger: 0.2 });
+    die(tPool[1]);
+    tl.to(tB, { autoAlpha: 0, duration: 0.2 }, "<");
+    send(t2, [[[416, 280], [416, 280], [416, 280], [416, 280]], [[624, 262], [624, 298], [624, 262], [624, 298]], [[896, 140], [896, 420], [896, 140], [896, 420]]]);
+    tl.to(watch, { autoAlpha: 1 }, "<-0.5");
+
+    step();
+    tl.to(sTest, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.3 })
+      .to(prove, { autoAlpha: 1 }, "+=0.2");
+  },
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Automated evaluators and LLM-as-judge</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s3-05-automated-evaluators",
+  minutes: 6,
+  credit: "After Shankar & Husain, Evals for AI Engineers, ch. 5. The helpdesk example and its numbers are invented.",
+  steps: [
+    { title: "Too many traces to read by hand",
+      text: "Your helpdesk assistant's failure modes are named. You edit the prompt and want to know if invented policies dropped. Reading every trace again is too slow. An <em>evaluator</em> is an automated check for one failure mode, run across all the traces." },
+    { title: "Fix the prompt before you build a check",
+      text: "First ask whether the prompt ever said it. If not, edit the prompt: a check costs effort to build and keep. If it was stated clearly and the model still gets it wrong, that is the gulf of generalization, and it is worth measuring." },
+    { title: "Code if a rule can say it, a judge if not",
+      text: "Use code when a rule can decide: parse it, match it, count it, run it. Use an <em>LLM judge</em>, a separate model answering Pass or Fail, when the output needs interpreting. A judge costs more, can be inconsistent and has biases, so it must be checked." },
+    { title: "With a known answer, or without one",
+      text: "A <em>reference-based</em> check compares the output with a known correct one, so someone writes that answer first. A <em>reference-free</em> check applies rules to the output alone, so it works on new traces. Try for both. Running the call shows if it works." },
+    { title: "A judge prompt has four parts",
+      text: "One judge, one failure mode. State the single question, define Pass and Fail from what you saw in error analysis, show a few labelled examples (<em>few-shot</em>), and ask for JSON holding a short reason and the verdict. This is only a first draft." },
+    { title: "Split your labelled traces three ways",
+      text: "Tuning a judge is like training a classifier, except that you edit a prompt. Training supplies the examples, dev is what you edit against, test stays unseen until the end. Stock dev and test with plenty of fails, even if live fails are rare." },
+    { title: "Score passes and fails separately",
+      text: "Run the judge on dev and compare it with your labels. The share of your passes it also passes is the <em>true positive rate</em>. The share of your fails it also fails is the <em>true negative rate</em>. One blended score can hide a judge that catches nothing." },
+    { title: "Read the misses, edit, run dev again",
+      text: "This judge passed an invented rule, because its Fail definition only covered contradictions. Tighten the wording or swap in a better training example, then rerun the same dev set. If dev shows a kind of miss that training lacks, add such cases to training." },
+    { title: "Stop, then test once, or change approach",
+      text: "Stop when both rates are good enough, say above 90%, with the bar set by which mistake costs you more. Only then run the test set: that is the score to quote. If a judge stays poor, try a stronger model, smaller criteria or better examples." },
+    { title: "Mistakes that spoil a judge",
+      text: "Each struck habit leaves you a judge you cannot trust. One more check: run it 3 to 5 times on one trace with temperature above zero. The reason may be worded differently each time, but if the verdict flips, the definition needs more detail or more examples." },
+    { title: "What to remember",
+      text: "Clear up the prompt first. Give each remaining failure its own check: code where a rule works, a judge where it takes reading. Do not trust a judge until it agrees with your labels, on passes and on fails, on traces it has never seen." },
+  ],
+  quiz: [
+    { q: "Tickets lack the asset tag, and the prompt never asked for one. What first?",
+      options: ["Build an LLM judge for it", "Add the instruction to the prompt", "Write a code check for the tag"], answer: 1,
+      why: "Fix unclear instructions first. Evaluate what still fails after that." },
+    { q: "Which failure can a code check settle on its own?",
+      options: ["The reply is curt with a worried user", "The reply overstates what an article says", "The agent calls a tool that is not registered"], answer: 2,
+      why: "The registry gives an exact rule. The other two need reading." },
+    { q: "Your judge says Pass to every dev trace. What do the two rates show?",
+      options: ["Every pass agreed, no fail caught", "It is ready: it never raises a false alarm", "Nothing until the test set is run"], answer: 0,
+      why: "Scoring the two sides apart exposes a judge that only says yes." },
+    { q: "Which traces may appear as examples inside the judge prompt?",
+      options: ["Dev traces the judge got wrong", "Only traces from the training set", "The clearest traces in the test set"], answer: 1,
+      why: "Once the judge has seen a trace, scoring it on that trace means nothing." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, hide, tl, step }) {
+    /* A box drawn at the origin and placed with a transform, so it can be moved with x / y tweens. */
+    function card(parent, x, y, w, h, title, sub, o) {
+      const n = box(parent, 0, 0, w, h, title, sub, o);
+      gsap.set(n, { x, y });
+      return n;
+    }
+    function strike(parent, textEl, x, y) {
+      const s = line(parent, x, y, x + textEl.getComputedTextLength() + 4, y, { stroke: C.red, sw: 2.5 });
+      gsap.set(s, { scaleX: 0, transformOrigin: "0% 50%" });
+      return s;
+    }
+
+    /* ---------- scene 0: too many traces ---------- */
+    const sMany = g();
+    const manyHead = txt(sMany, 60, 118, "this week's helpdesk traces", { fill: C.muted });
+    const traces = [];
+    for (let i = 0; i < 264; i++) {
+      traces.push(rect(sMany, 60 + (i % 24) * 24, 135 + Math.floor(i / 24) * 26, 17, 19, { rx: 3, stroke: "#46515f" }));
+    }
+    const read = traces.filter((_, i) => i % 24 < 4);
+    const readLabel = g(sMany);
+    el("path", { d: "M60 428 v10 h89 v-10", fill: "none", stroke: C.yellow, "stroke-width": 1.5 }, readLabel);
+    txt(readLabel, 60, 462, "the ones you read and labelled", { fill: C.yellow, size: 14 });
+    const ask = g(sMany);
+    rect(ask, 720, 135, 420, 74, { stroke: C.yellow });
+    txt(ask, 930, 167, "you edit the prompt", { anchor: "middle", weight: 600 });
+    txt(ask, 930, 191, "did invented policies go down?", { anchor: "middle", fill: C.muted });
+    const evHead = txt(sMany, 720, 256, "one evaluator for each failure mode", { fill: C.muted });
+    const evs = ["invented a policy", "called a tool that does not exist", "closed a ticket without asking"]
+      .map((s, i) => box(sMany, 720, 270 + i * 58, 420, 46, s));
+    const hits = traces.filter((_, i) => (i * 13 + 5) % 17 < 3);
+    const okays = traces.filter((c) => !hits.includes(c));
+    hide(manyHead, traces, readLabel, ask, evHead, evs);
+
+    /* ---------- scene 1: prompt first ---------- */
+    const sPrompt = g();
+    const binL = g(sPrompt), binR = g(sPrompt);
+    rect(binL, 60, 130, 490, 330, { fill: "none", rx: 12 });
+    txt(binL, 305, 162, "the prompt never said it", { anchor: "middle", weight: 600 });
+    rect(binR, 650, 130, 490, 330, { fill: "none", stroke: C.yellow, rx: 12 });
+    txt(binR, 895, 162, "it said so, and the model still did it", { anchor: "middle", weight: 600, fill: C.yellow });
+    const actL = txt(sPrompt, 305, 492, "edit the prompt. No evaluator needed.", { anchor: "middle", fill: C.green });
+    const actR = txt(sPrompt, 895, 492, "build an evaluator", { anchor: "middle", fill: C.yellow, weight: 600 });
+    const fails = [["ticket filed without an asset tag", "no line asks for one"],
+                   ["reply states a policy the KB lacks", "prompt: answer only from the KB"],
+                   ["calls a tool that does not exist", "every real tool is listed clearly"],
+                   ["closes a ticket without asking", "prompt: ask before closing"]]
+      .map(([a, b], i) => card(sPrompt, 380, 92 + i * 78, 440, 62, a, b));
+    const dest = [[85, 270], [675, 188], [675, 270], [675, 352]];
+    const added = txt(sPrompt, 305, 372, "+ “put the asset tag in every ticket”", { anchor: "middle", fill: C.green });
+    hide(binL, binR, actL, actR, fails, added);
+
+    /* ---------- scene 2: code or judge ---------- */
+    const sKind = g();
+    const colCode = g(sKind), colJudge = g(sKind);
+    rect(colCode, 60, 85, 500, 450, { fill: "none", rx: 12 });
+    txt(colCode, 310, 118, "code check: a rule decides", { anchor: "middle", weight: 600, size: 17 });
+    rect(colJudge, 640, 85, 500, 450, { fill: "none", stroke: C.blue, rx: 12 });
+    txt(colJudge, 890, 118, "LLM judge: the output needs reading", { anchor: "middle", weight: 600, size: 17, fill: C.blue });
+    const codeQ = ["is the tool name in the registry?", "was the user asked before the close call?"]
+      .map((s, i) => chip(sKind, 90, 140 + i * 46, 440, s, { h: 34 }));
+    const judgeQ = ["does the reply claim a rule the article lacks?", "does the tone suit a locked-out new hire?"]
+      .map((s, i) => chip(sKind, 670, 140 + i * 46, 440, s, { h: 34, stroke: C.blue }));
+    const goods = ["fast and cheap", "same input, same verdict", "you can see why it failed"]
+      .map((s, i) => txt(sKind, 90, 282 + i * 32, s, { fill: C.green }));
+    const costs = ["adds the cost of a model call", "can be inconsistent"]
+      .map((s, i) => txt(sKind, 670, 282 + i * 32, s, { fill: C.muted }));
+    const leans = g(sKind);
+    txt(leans, 670, 384, "and it tends to favour:", { fill: C.yellow, weight: 600 });
+    const biases = ["the longer answer, even if no more correct", "one slot, first or second, when comparing two", "answers written by its own model"]
+      .map((s, i) => chip(sKind, 670, 398 + i * 40, 440, s, { stroke: C.yellow }));
+    hide(colCode, colJudge, codeQ, judgeQ, goods, costs, leans, biases);
+
+    /* ---------- scene 3: with and without a reference ---------- */
+    const sRef = g();
+    const query = chip(sRef, 390, 88, 420, "test query: “VPN drops. Also reset my password.”", { h: 34 });
+    const made = g(sRef);
+    rect(made, 430, 160, 340, 104, { stroke: C.blue });
+    txt(made, 600, 186, "calls the assistant made", { anchor: "middle", size: 13, fill: C.muted });
+    txt(made, 600, 217, "search_kb(“vpn drops”)", { anchor: "middle" });
+    const badCall = txt(made, 600, 244, "password_fix(user)", { anchor: "middle" });
+    const refL = g(sRef);
+    arrow(refL, 424, 212, 376, 212);
+    rect(refL, 60, 160, 310, 104);
+    txt(refL, 215, 186, "expected calls, written in advance", { anchor: "middle", size: 13, fill: C.muted });
+    txt(refL, 215, 217, "search_kb(“vpn drops”)", { anchor: "middle" });
+    txt(refL, 215, 244, "reset_password(user)", { anchor: "middle" });
+    const refR = g(sRef);
+    arrow(refR, 776, 212, 824, 212);
+    rect(refR, 830, 160, 310, 104);
+    txt(refR, 985, 186, "rules, with no expected answer", { anchor: "middle", size: 13, fill: C.muted });
+    txt(refR, 985, 217, "is every tool name registered?", { anchor: "middle" });
+    txt(refR, 985, 244, "does it run on a test system?", { anchor: "middle" });
+    const headL = txt(sRef, 215, 138, "reference-based", { anchor: "middle", weight: 600 });
+    const headR = txt(sRef, 985, 138, "reference-free", { anchor: "middle", weight: 600 });
+    const vL = txt(sRef, 215, 304, "✕  second call differs", { anchor: "middle", fill: C.red, weight: 600 });
+    const vR = txt(sRef, 985, 304, "✕  password_fix is not a tool", { anchor: "middle", fill: C.red, weight: 600 });
+    const useL = para(sRef, 215, 372, 300, "Needs the right answer for each query. Suits development and CI.", { anchor: "middle", fill: C.muted });
+    const useR = para(sRef, 985, 372, 300, "Runs on new traces nobody has labelled, even on live traffic.", { anchor: "middle", fill: C.muted });
+    hide(query, made, refL, refR, headL, headR, vL, vR, useL, useR);
+
+    /* ---------- scene 4: the judge prompt ---------- */
+    const sJudge = g();
+    const doc = g(sJudge);
+    rect(doc, 60, 80, 680, 455, { fill: "none", rx: 12 });
+    function part(y, h, label, lines) {
+      const p = g(sJudge);
+      rect(p, 80, y, 640, h);
+      txt(p, 98, y + 24, label, { size: 13, weight: 600, fill: C.yellow });
+      const body = lines.map((s, i) => txt(p, 98, y + 49 + i * 23, s));
+      p._body = body;
+      return p;
+    }
+    const pTask = part(96, 68, "1. one question", ["Does the reply state a rule the KB article does not support?"]);
+    const pDef = part(174, 92, "2. what Fail and Pass mean", ["Fail: the reply contradicts the article.", "Pass: the reply agrees with the article."]);
+    const pShot = part(276, 92, "3. labelled examples from real traces",
+      ["article says 4 years, reply says “every 2 years”  →  Fail", "article says 4 years, reply says “every 4 years”  →  Pass"]);
+    const pOut = part(378, 68, "4. output format", ["JSON: { \"reasoning\": one or two sentences, \"answer\": \"Pass\" or \"Fail\" }"]);
+    const slot = g(sJudge);
+    rect(slot, 80, 466, 640, 50, { stroke: C.muted }).setAttribute("stroke-dasharray", "6 5");
+    txt(slot, 400, 496, "to judge now: article says 4 years, reply says “every 3 years”", { anchor: "middle", fill: C.muted });
+    const jArrow = arrow(sJudge, 748, 300, 820, 300);
+    const jModel = box(sJudge, 830, 262, 300, 76, "judge model", "not the model being judged", { stroke: C.blue, size: 16 });
+    const verdict = g(sJudge);
+    arrow(verdict, 980, 344, 980, 392);
+    rect(verdict, 830, 398, 300, 100, { stroke: C.red });
+    txt(verdict, 848, 428, "“The article gives 4 years.", { size: 14 });
+    txt(verdict, 848, 448, "The reply says 3.”", { size: 14 });
+    txt(verdict, 848, 480, "answer: Fail", { fill: C.red, weight: 600 });
+    hide(doc, pTask, pDef, pShot, pOut, slot, jArrow, jModel, verdict);
+
+    /* ---------- scene 5: three sets ---------- */
+    const sSplit = g();
+    const splitHead = txt(sSplit, 600, 130, "200 traces you labelled: green Pass, red Fail", { anchor: "middle", fill: C.muted });
+    const sets = [
+      { name: "training · 30", share: "10 to 20%", use: "source of prompt examples", x: 60, w: 220, pass: 18, fail: 12 },
+      { name: "dev · 85", share: "40 to 45%", use: "edit the prompt against it", x: 340, w: 370, pass: 45, fail: 40 },
+      { name: "test · 85", share: "40 to 45%", use: "unseen until the prompt is final", x: 770, w: 370, pass: 45, fail: 40 },
+    ];
+    const setFrames = sets.map((s, i) => {
+      const f = g(sSplit), cx = s.x + s.w / 2;
+      rect(f, s.x, 210, s.w, 240, { fill: "none", rx: 12, stroke: i === 2 ? C.yellow : C.line });
+      txt(f, cx, 240, s.name, { anchor: "middle", weight: 600, size: 17 });
+      txt(f, cx, 262, s.share, { anchor: "middle", size: 13, fill: C.muted });
+      txt(f, cx, 428, s.use, { anchor: "middle", size: 14, fill: i === 2 ? C.yellow : C.ink });
+      return f;
+    });
+    /* 108 passes and 92 fails, shuffled by a fixed stride */
+    const cells = [], isPass = [];
+    for (let i = 0; i < 200; i++) {
+      const p = (i * 37 + 11) % 200 < 108;
+      isPass.push(p);
+      cells.push(rect(sSplit, 440 + (i % 20) * 16, 160 + Math.floor(i / 20) * 16, 12, 12,
+        { rx: 2, fill: p ? C.green : C.red, stroke: p ? C.green : C.red, sw: 0.5 }));
+    }
+    const passIds = cells.map((_, i) => i).filter((i) => isPass[i]);
+    const failIds = cells.map((_, i) => i).filter((i) => !isPass[i]);
+    const move = [];
+    sets.forEach((s) => {
+      const ids = passIds.splice(0, s.pass).concat(failIds.splice(0, s.fail));
+      const left = s.x + s.w / 2 - (Math.ceil(ids.length / 5) * 16 - 4) / 2;
+      ids.forEach((id, k) => {
+        move[id] = [left + Math.floor(k / 5) * 16 - (440 + (id % 20) * 16), 300 + (k % 5) * 16 - (160 + Math.floor(id / 20) * 16)];
+      });
+    });
+    const toPrompt = g(sSplit);
+    rect(toPrompt, 90, 90, 160, 44, { stroke: C.blue });
+    txt(toPrompt, 170, 117, "judge prompt", { anchor: "middle", weight: 600 });
+    arrow(toPrompt, 170, 204, 170, 140, C.green);
+    const never = txt(sSplit, 740, 117, "✕  dev and test traces never go into the prompt", { anchor: "middle", fill: C.red });
+    const stock = txt(sSplit, 740, 492, "dev and test each: ideally 30 to 50 passes and 30 to 50 fails", { anchor: "middle", fill: C.muted });
+    hide(splitHead, setFrames, cells, toPrompt, never, stock);
+
+    /* ---------- scene 6: two rates ---------- */
+    const sScore = g();
+    const key = txt(sScore, 1140, 98, "square colour = the judge's verdict: green Pass, red Fail", { anchor: "end", size: 13, fill: C.muted });
+    function row(y, n, label) {
+      const head = txt(sScore, 150, y, label, { weight: 600 });
+      const sq = [];
+      for (let i = 0; i < n; i++) sq.push(rect(sScore, 150 + i * 20, y + 14, 15, 24, { rx: 3, stroke: "#46515f" }));
+      return { head, sq };
+    }
+    const rp = row(140, 45, "45 dev traces you labelled Pass");
+    const rf = row(260, 40, "40 dev traces you labelled Fail");
+    const falseFail = [13, 31], falsePass = [2, 5, 9, 12, 16, 19, 23, 26, 29, 32, 35, 38];
+    const rpRes = g(sScore), rfRes = g(sScore);
+    txt(rpRes, 150, 204, "judge agrees on 43 of 45", { fill: C.green, weight: 600 });
+    txt(rpRes, 1045, 204, "2 false fails: good replies it rejected", { anchor: "end", size: 14, fill: C.yellow });
+    txt(rfRes, 150, 324, "judge agrees on 28 of 40", { fill: C.red, weight: 600 });
+    txt(rfRes, 945, 324, "12 false passes: bad replies it let through", { anchor: "end", size: 14, fill: C.yellow });
+    const lazy = g(sScore);
+    rect(lazy, 150, 380, 900, 116, { rx: 12 });
+    txt(lazy, 174, 414, "compare: a judge that says Pass to everything", { fill: C.muted });
+    txt(lazy, 174, 448, "passes: 45 of 45", { fill: C.green, size: 17 });
+    txt(lazy, 174, 478, "fails: 0 of 40", { fill: C.red, size: 17, weight: 600 });
+    txt(lazy, 1026, 463, "it catches nothing", { anchor: "end", size: 17, fill: C.yellow, weight: 600 });
+    hide(key, rp.head, rp.sq, rf.head, rf.sq, rpRes, rfRes, lazy);
+
+    /* ---------- scene 7: refine ---------- */
+    const sLoop = g();
+    const nodes = [[160, 110, "run on the dev set"], [280, 252, "compare with labels"], [160, 394, "read the misses"], [40, 252, "edit the prompt"]]
+      .map(([x, y, s]) => box(sLoop, x, y, 200, 56, s));
+    const loopArrows = [arrow(sLoop, 315, 170, 375, 246), arrow(sLoop, 375, 314, 315, 390),
+                        arrow(sLoop, 205, 390, 145, 314), arrow(sLoop, 145, 246, 205, 170)];
+    const same = txt(sLoop, 260, 496, "the same dev set every round", { anchor: "middle", fill: C.muted });
+    const miss = g(sLoop);
+    rect(miss, 540, 85, 610, 132);
+    txt(miss, 560, 114, "article: “admin rights need a security ticket”");
+    txt(miss, 560, 142, "reply: “…or your manager can grant them for a day”");
+    txt(miss, 560, 190, "you: Fail", { fill: C.red, weight: 600 });
+    txt(miss, 670, 190, "judge: Pass", { fill: C.green, weight: 600 });
+    txt(miss, 800, 190, "a false pass", { fill: C.yellow });
+    const edit = g(sLoop);
+    rect(edit, 540, 228, 610, 44, { fill: C.yellowBg, stroke: C.yellow });
+    txt(edit, 560, 255, "+ Fail also if the reply adds a rule the article never mentions", { fill: C.yellow });
+    const cols = g(sLoop);
+    txt(cols, 650, 322, "agrees on passes", { size: 13, fill: C.muted });
+    txt(cols, 920, 322, "agrees on fails", { size: 13, fill: C.muted });
+    const rounds = [[43, 28], [42, 34], [43, 37]].map(([p, f], i) => {
+      const y = 340 + i * 50, o = g(sLoop);
+      txt(o, 560, y + 14, "round " + (i + 1), { size: 14, fill: C.muted });
+      const bars = [[650, p / 45 * 170, p + " of 45", C.green], [920, f / 40 * 160, f + " of 40", C.teal]].map(([x, w, s, c]) => {
+        const b = el("rect", { x, y, width: w, height: 18, rx: 3, fill: c }, o);
+        gsap.set(b, { scaleX: 0, transformOrigin: "0% 50%" });
+        txt(o, x + w + 8, y + 14, s, { size: 13 });
+        return b;
+      });
+      return { o, bars };
+    });
+    hide(nodes, loopArrows, same, miss, edit, cols, rounds.map((r) => r.o));
+
+    /* ---------- scene 8: stop, test, or change ---------- */
+    const sStop = g();
+    const meters = g(sStop);
+    const meterBars = [["dev, passes: 43 of 45", 43 / 45, 130], ["dev, fails: 37 of 40", 37 / 40, 195]].map(([s, v, y]) => {
+      txt(meters, 70, y, s, { size: 14 });
+      rect(meters, 70, y + 10, 420, 18, { rx: 3 });
+      const b = el("rect", { x: 70, y: y + 10, width: v * 420, height: 18, rx: 3, fill: C.green }, meters);
+      gsap.set(b, { scaleX: 0, transformOrigin: "0% 50%" });
+      return b;
+    });
+    const bar = g(sStop);
+    line(bar, 448, 130, 448, 232, { stroke: C.yellow, sw: 2, dash: "5 4" });
+    txt(bar, 448, 254, "bar: 90%", { anchor: "middle", size: 13, fill: C.yellow });
+    const stopTxt = txt(sStop, 70, 254, "both over: stop editing", { fill: C.green, weight: 600 });
+    const test = g(sStop);
+    rect(test, 70, 300, 420, 172, { stroke: C.yellow, rx: 12 });
+    txt(test, 90, 334, "now open the test set, once", { weight: 600, size: 17, fill: C.yellow });
+    txt(test, 90, 372, "passes: agrees on 42 of 45");
+    txt(test, 90, 400, "fails: agrees on 37 of 40");
+    txt(test, 90, 446, "this is the score you quote", { fill: C.muted });
+    const split2 = line(sStop, 580, 100, 580, 500, { stroke: C.line });
+    const stuck = txt(sStop, 650, 122, "judge still poor after several rounds?", { weight: 600, size: 17 });
+    const options = [["use a more capable model", "it may get subtle cases right"],
+                     ["split the criterion", "several small checks, one judge each"],
+                     ["improve the labelled examples", "more varied, more edge cases, labels you trust"]]
+      .map(([a, b], i) => box(sStop, 650, 148 + i * 104, 480, 80, a, b, { size: 16, subSize: 13 }));
+    hide(meters, bar, stopTxt, test, split2, stuck, options);
+
+    /* ---------- scene 9: pitfalls ---------- */
+    const sPit = g();
+    const pits = [["A prompt with no examples", "Show clear Pass and Fail cases"],
+                  ["One verdict for tone, facts and next steps", "One narrow judge per criterion"],
+                  ["Assuming the judge just works", "Check it against human labels first"],
+                  ["Scoring on traces the prompt contains", "Inflated scores: keep them apart"]];
+    const pitCards = [], strikes = [], rights = [];
+    pits.forEach(([bad, good], i) => {
+      const x = 70 + (i % 2) * 540, y = 85 + Math.floor(i / 2) * 135;
+      const pc = g(sPit);
+      rect(pc, x, y, 520, 115, { rx: 12 });
+      const t = txt(pc, x + 24, y + 44, bad, { size: 17 });
+      pitCards.push(pc);
+      strikes.push(strike(sPit, t, x + 22, y + 38));
+      rights.push(txt(sPit, x + 24, y + 86, good, { fill: C.green }));
+    });
+    const again = txt(sPit, 70, 400, "same judge, same trace, five runs", { fill: C.muted });
+    const runs = ["Pass", "Pass", "Fail", "Pass", "Fail"].map((s, i) => {
+      const c = s === "Pass" ? C.green : C.red;
+      return chip(sPit, 70 + i * 112, 418, 96, s, { h: 40, stroke: c, fill: s === "Pass" ? C.greenBg : C.redBg, size: 15 });
+    });
+    const flips = g(sPit);
+    txt(flips, 660, 434, "the verdict flips", { fill: C.yellow, weight: 600, size: 17 });
+    txt(flips, 660, 460, "so the definition is still ambiguous", { fill: C.yellow });
+    hide(pitCards, rights, again, runs, flips);
+
+    /* ---------- scene 10: recap (stays above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["fix the prompt first", false], ["one check per failure mode", false], ["prove it against your labels", true]].map(([s, hot], i) => {
+      const o = g(sRecap), x = 100 + i * 345;
+      rect(o, x, 96, 310, 62, { stroke: hot ? C.yellow : C.line, sw: hot ? 2.5 : 1.5 });
+      txt(o, x + 155, 133, s, { anchor: "middle", size: 17, weight: hot ? 600 : 400, fill: hot ? C.yellow : C.ink });
+      if (i) arrow(o, x - 31, 127, x - 5, 127);
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to([manyHead, ...traces], { autoAlpha: 1, duration: 0.3, stagger: 0.003 }, "<")
+      .to(read, { fill: C.yellowBg, stroke: C.yellow, duration: 0.3 }, "+=0.2")
+      .to(readLabel, { autoAlpha: 1 }, "<")
+      .to(ask, { autoAlpha: 1 }, "+=0.4")
+      .to([evHead, ...evs], { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "+=0.4")
+      .to(okays, { fill: C.greenBg, stroke: C.green, duration: 0.2, stagger: 0.004 }, "+=0.2")
+      .to(hits, { fill: C.redBg, stroke: C.red, duration: 0.2, stagger: 0.02 }, "<");
+
+    step();
+    tl.to(sMany, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(fails, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to([binL, binR], { autoAlpha: 1 }, "+=0.5");
+    fails.forEach((f, i) => tl.to(f, { x: dest[i][0], y: dest[i][1], duration: 0.7, ease: "power2.inOut" }, i ? "<0.2" : "<0.2"));
+    tl.to([actL, added], { autoAlpha: 1 }, "+=0.3")
+      .to(fails.slice(1).map((f) => f._rect), { stroke: C.yellow, duration: 0.3 }, "+=0.3")
+      .to(actR, { autoAlpha: 1 }, "<");
+
+    step();
+    tl.to(sPrompt, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(colCode, { autoAlpha: 1 })
+      .to(codeQ, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(goods, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(colJudge, { autoAlpha: 1 }, "+=0.3")
+      .to(judgeQ, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(costs, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to([leans, ...biases], { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "+=0.2");
+
+    step();
+    tl.to(sKind, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(query, { autoAlpha: 1 })
+      .to(made, { autoAlpha: 1 })
+      .to([headL, refL], { autoAlpha: 1 }, "+=0.3")
+      .to(vL, { autoAlpha: 1 }, "+=0.3")
+      .to(useL, { autoAlpha: 1 }, "<")
+      .to([headR, refR], { autoAlpha: 1 }, "+=0.6")
+      .to(badCall, { fill: C.red, duration: 0.3 }, "+=0.3")
+      .to([vR, useR], { autoAlpha: 1 }, "<");
+
+    step();
+    tl.to(sRef, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(doc, { autoAlpha: 1 })
+      .to([pTask, pDef, pShot, pOut], { autoAlpha: 1, duration: 0.4, stagger: 0.55 })
+      .to(slot, { autoAlpha: 1 }, "+=0.2")
+      .to([jArrow, jModel], { autoAlpha: 1, stagger: 0.15 })
+      .to(verdict, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(sJudge, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(splitHead, { autoAlpha: 1 })
+      .to(cells, { autoAlpha: 1, duration: 0.2, stagger: 0.003 }, "<")
+      .to(setFrames, { autoAlpha: 1, stagger: 0.15 }, "+=0.5")
+      .to(splitHead, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(cells, { x: (i) => move[i][0], y: (i) => move[i][1], duration: 0.9, ease: "power2.inOut", stagger: 0.004 }, "<")
+      .to(toPrompt, { autoAlpha: 1 }, "+=0.2")
+      .to(never, { autoAlpha: 1 }, "+=0.3")
+      .to(stock, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sSplit, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([key, rp.head, ...rp.sq, rf.head, ...rf.sq], { autoAlpha: 1, duration: 0.2, stagger: 0.003 })
+      .to(rp.sq, { fill: (i) => falseFail.includes(i) ? C.red : C.green, stroke: (i) => falseFail.includes(i) ? C.red : C.green, duration: 0.15, stagger: 0.02 }, "+=0.2")
+      .to(rpRes, { autoAlpha: 1 })
+      .to(rf.sq, { fill: (i) => falsePass.includes(i) ? C.green : C.red, stroke: (i) => falsePass.includes(i) ? C.green : C.red, duration: 0.15, stagger: 0.02 }, "+=0.2")
+      .to(rfRes, { autoAlpha: 1 })
+      .to(lazy, { autoAlpha: 1 }, "+=0.8");
+
+    step();
+    tl.to(sScore, { autoAlpha: 0, duration: 0.3 }, "<");
+    nodes.forEach((n, i) => {
+      tl.to(n, { autoAlpha: 1, duration: 0.25 }).to(loopArrows[i], { autoAlpha: 1, duration: 0.15 });
+    });
+    tl.to(same, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to([cols, rounds[0].o], { autoAlpha: 1, duration: 0.3 })
+      .to(rounds[0].bars, { scaleX: 1, duration: 0.4 }, "<")
+      .to(miss, { autoAlpha: 1 }, "+=0.2")
+      .to(edit, { autoAlpha: 1 }, "+=0.7")
+      .to(rounds[1].o, { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(rounds[1].bars, { scaleX: 1, duration: 0.4 }, "<")
+      .to(rounds[2].o, { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(rounds[2].bars, { scaleX: 1, duration: 0.4 }, "<");
+
+    step();
+    tl.to(sLoop, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(meters, { autoAlpha: 1 })
+      .to(meterBars, { scaleX: 1, duration: 0.7, stagger: 0.15 })
+      .to(bar, { autoAlpha: 1 }, "<")
+      .to(stopTxt, { autoAlpha: 1 }, "+=0.2")
+      .to(test, { autoAlpha: 1 }, "+=0.5")
+      .to([split2, stuck], { autoAlpha: 1 }, "+=0.8")
+      .to(options, { autoAlpha: 1, duration: 0.35, stagger: 0.35 });
+
+    step();
+    tl.to(sStop, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(pitCards, { autoAlpha: 1, duration: 0.3, stagger: 0.1 });
+    pits.forEach((_, i) => {
+      tl.to(strikes[i], { scaleX: 1, duration: 0.3, ease: "power2.inOut" }, "+=0.1")
+        .to(rights[i], { autoAlpha: 1, duration: 0.3 });
+    });
+    tl.to(again, { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(runs, { autoAlpha: 1, duration: 0.25, stagger: 0.25 })
+      .to(flips, { autoAlpha: 1 });
+
+    step();
+    tl.to(sPit, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 });
+  },
+});
+</script>
+</body>
+</html>

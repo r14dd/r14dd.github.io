@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>System calls, permissions and capabilities</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s7-02-syscalls-permissions-capabilities",
+  minutes: 6,
+  credit: "After Rice, Container Security, 2nd ed., ch. 2. The bank's code-running platform and its files are invented.",
+  steps: [
+    { title: "What can this script actually do?",
+      text: "A bank's internal platform runs model-written Python in containers, as a non-root user called <code>runner</code>. A containerized process is a Linux process, visible from the host, so ordinary Linux mechanisms decide what it may do." },
+    { title: "Every request goes to one shared kernel",
+      text: "Code in user space cannot open a file or use the network itself. It asks the kernel through a <em>system call</em>, one of 400+. All containers on a host ask the same kernel. Least privilege says: let each program make only the calls it needs." },
+    { title: "Nine bits decide who touches a file",
+      text: "In Linux nearly everything is a file. Each has read, write and execute bits for three audiences: owner, group and everyone else. A dash means not granted. This is <em>discretionary access control</em>, and here it keeps <code>runner</code> out of the ledger." },
+    { title: "setuid: take the file owner's identity",
+      text: "A process normally gets your user ID. With the <em>setuid</em> bit, an <code>s</code> in the permissions, it gets the file owner's; <em>setgid</em> can add permissions too. The image ships <code>fixperms</code>, a root-owned helper with that bit, so it runs as root for anyone." },
+    { title: "ping: all of root for one kind of socket",
+      text: "<code>ping</code> needs a raw network socket. Admins wanted users to run ping, not open raw sockets at will, yet setuid root handed it everything. Most distributions now give it just <code>CAP_NET_RAW</code>. Kernel 5.6 ICMP sockets need no privilege, but few use them yet." },
+    { title: "A few programs hand root straight back",
+      text: "A root-owned setuid copy of <code>bash</code> still runs as you. Modern bash, and interpreters such as <code>python</code>, <code>node</code> and <code>ruby</code>, reset the user ID. Very few programs do this. The normal behaviour, as with <code>fixperms</code>, is to keep the owner's ID." },
+    { title: "setuid is a route to escalation",
+      text: "So some image scanners report setuid files. <code>--security-opt no-new-privileges</code> on <code>docker run</code> stops setuid being used inside the container. It does not stop an attacker writing a root-owned setuid file into a mounted directory on the host." },
+    { title: "Capabilities cut root into pieces",
+      text: "setuid dates from when a process had root or nothing. Kernel 2.2 added <em>capabilities</em>, now over 40, assigned to threads and to files. If the job must serve a preview on port 80, grant <code>CAP_NET_BIND_SERVICE</code>, the one for ports below 1024." },
+    { title: "ping holds its capability only briefly",
+      text: "The <code>ping</code> file carries <code>CAP_NET_RAW</code>, yet <code>getpcaps</code> on a running ping lists nothing. Tracing its calls shows why: ping makes the permitted capability <em>effective</em>, opens its sockets, then takes it out of the effective set." },
+    { title: "Escalation: more than you were given",
+      text: "Attackers use a vulnerability or poor setup to gain privilege. Containers run as root by default, so a process that escapes is already root on the host. Non-root helps, but setuid files in the image or added capabilities can still lift it." },
+    { title: "What to check before you sign off",
+      text: "Which system calls does the code need? Which files can its user reach? Does the image hold setuid files? Which capabilities are added? Run as non-root, grant the least that does the job, then try the four questions." },
+  ],
+  quiz: [
+    { q: "runner starts a setuid, root-owned copy of an ordinary tool. It runs as?",
+      options: ["runner, who started it", "root, the file's owner", "runner, with one extra group"], answer: 1,
+      why: "setuid gives the owner's user ID. Only a few programs reset it." },
+    { q: "getpcaps on a running ping lists nothing. Why?",
+      options: ["It removed the capability once its sockets were open", "Raw sockets never need any privilege", "The ping file has no capability set"], answer: 0,
+      why: "CAP_NET_RAW had left the effective set before anyone looked." },
+    { q: "The container has no-new-privileges. What can still happen?",
+      options: ["A setuid file in the image makes runner root", "bash keeps root when started setuid", "A setuid file is written to a mounted host directory"], answer: 2,
+      why: "The option governs use inside the container, not files left on the host." },
+    { q: "The preview server must listen on port 80. Least privilege says?",
+      options: ["Run the container as root", "Add only CAP_NET_BIND_SERVICE", "Make the server setuid root"], answer: 1,
+      why: "One capability covers low ports. Root hands over far more." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, hide, tl, step }) {
+    const mono = "ui-monospace, Menlo, monospace";
+    const code = (parent, x, y, s, o) => {
+      const t = txt(parent, x, y, s, o);
+      t.setAttribute("font-family", mono);
+      return t;
+    };
+    const dashed = (parent, x, y, w, h, stroke) => {
+      const r = rect(parent, x, y, w, h, { fill: "none", stroke, rx: 14 });
+      r.setAttribute("stroke-dasharray", "8 6");
+      return r;
+    };
+
+    /* ---------- scene 0: the problem ---------- */
+    const sAsk = g();
+    const host = g(sAsk);
+    rect(host, 80, 100, 600, 400, { fill: "none", rx: 14 });
+    txt(host, 100, 130, "host running Linux", { fill: C.muted, weight: 600 });
+    txt(host, 380, 476, "the host sees the script as one more process", { anchor: "middle", size: 13, fill: C.muted });
+    const cont = g(sAsk);
+    dashed(cont, 160, 170, 440, 270, C.muted);
+    txt(cont, 180, 198, "container", { fill: C.muted });
+    const script = box(sAsk, 230, 255, 300, 90, "model-written script", "runs as runner, not root", { stroke: C.blue, size: 17, subSize: 13 });
+    const asks = [["what may it ask the kernel for?", 190], ["which files may it touch?", 285], ["what extra power can it pick up?", 380]].map(([s, y]) =>
+      chip(sAsk, 760, y, 360, s, { stroke: C.yellow, h: 42, size: 15 }));
+    hide(host, cont, script, asks);
+
+    /* ---------- scene 1: system calls into one kernel ---------- */
+    const sCall = g();
+    const jobs = [["report job", "model-written script", C.blue], ["payments API", "another container", C.line], ["batch export", "another container", C.line]]
+      .map(([a, b, c], i) => box(sCall, 100 + i * 350, 90, 300, 66, a, b, { stroke: c }));
+    const iface = g(sCall);
+    line(iface, 80, 305, 1120, 305, { stroke: C.yellow, dash: "8 6" });
+    txt(iface, 1120, 294, "system call interface", { anchor: "end", size: 13, fill: C.yellow });
+    txt(iface, 1120, 328, "below: the kernel's side", { anchor: "end", size: 12, fill: C.muted });
+    txt(iface, 1120, 264, "above: user space, less privilege", { anchor: "end", size: 12, fill: C.muted });
+    const kernel = box(sCall, 100, 400, 1000, 80, "Linux kernel: one per host", "400+ system calls", { size: 18, subSize: 13 });
+    const others = [600, 880].map((x) => arrow(sCall, x, 162, x, 394));
+    const calls = ["open", "read", "execve", "chown"].map((s, i) => chip(sCall, 102 + i * 76, 172, 68, s, { stroke: C.blue }));
+    const denied = txt(sCall, 102, 276, "chown refused: a report job changes no owners", { size: 13, fill: C.red });
+    hide(jobs, iface, kernel, others, calls, denied);
+
+    /* ---------- scene 2: permission bits ---------- */
+    const sPerm = g();
+    const fileName = g(sPerm);
+    code(fileName, 600, 110, "ledger.csv", { anchor: "middle", size: 20, weight: 600 });
+    txt(fileName, 600, 138, "owner etl, group analysts", { anchor: "middle", fill: C.muted });
+    const groups = [["owner", "rw-"], ["group", "r--"], ["everyone else", "---"]].map(([who, bits], i) => {
+      const gg = g(sPerm), x = 165 + i * 325;
+      txt(gg, x + 110, 188, who, { anchor: "middle", weight: 600 });
+      [...bits].forEach((b, k) => {
+        const on = b !== "-";
+        rect(gg, x + k * 76, 202, 68, 62, { stroke: on ? C.green : C.line, fill: on ? C.greenBg : C.panel });
+        code(gg, x + k * 76 + 34, 242, b, { anchor: "middle", size: 26, fill: on ? C.green : C.muted });
+        txt(gg, x + k * 76 + 34, 284, ["read", "write", "execute"][k], { anchor: "middle", size: 12, fill: C.muted });
+      });
+      return gg;
+    });
+    const actors = [["the etl loader", "reads and changes it", C.green], ["an analyst", "reads it, cannot change it", C.green], ["runner, our script", "gets nothing", C.red]]
+      .map(([a, b, c], i) => {
+        const gg = g(sPerm), x = 165 + i * 325;
+        box(gg, x, 330, 220, 66, a, b, { stroke: c });
+        return gg;
+      });
+    hide(fileName, groups, actors);
+
+    /* ---------- scene 3: setuid ---------- */
+    const sUid = g();
+    function uidRow(y, label, bits, result, color) {
+      const head = txt(sUid, 420, y - 14, label, { fill: color === C.red ? C.yellow : C.muted, weight: 600 });
+      const who = box(sUid, 80, y, 190, 72, "runner", "starts the program");
+      const a1 = arrow(sUid, 276, y + 36, 414, y + 36);
+      const file = g(sUid);
+      rect(file, 420, y, 360, 72, { stroke: color === C.red ? C.yellow : C.line });
+      const t = code(file, 600, y + 31, "", { anchor: "middle", size: 18 });
+      [...bits].forEach((b) => el("tspan", b === "s" ? { fill: C.yellow, "font-weight": 700 } : {}, t, b));
+      txt(file, 600, y + 56, "fixperms, owned by root", { anchor: "middle", size: 12, fill: C.muted });
+      const a2 = arrow(sUid, 786, y + 36, 894, y + 36, color);
+      const proc = box(sUid, 900, y, 220, 72, result, "user ID of the process", { stroke: color, ink: color, size: 16 });
+      return [head, who, a1, file, a2, proc];
+    }
+    const plain = uidRow(140, "without setuid", "-rwxr-xr-x", "runner", C.green);
+    const setuid = uidRow(340, "with setuid", "-rwsr-xr-x", "root", C.red);
+    hide(plain, setuid);
+
+    /* ---------- scene 4: ping ---------- */
+    const sPing = g();
+    function column(x, title, color) {
+      const gg = g(sPing);
+      txt(gg, x + 140, 108, title, { anchor: "middle", weight: 600, fill: color });
+      rect(gg, x, 125, 280, 305, { fill: "none", stroke: color, rx: 12 });
+      return gg;
+    }
+    const colA = column(80, "setuid root: the old way", C.red);
+    txt(colA, 220, 154, "all of root", { anchor: "middle", fill: C.muted, size: 13 });
+    const powers = ["reboot the system", "load kernel modules", "load eBPF programs", "bind ports below 1024", "and everything else"]
+      .map((s, i) => chip(colA, 100, 168 + i * 40, 240, s));
+    chip(colA, 100, 380, 240, "open raw sockets", { stroke: C.yellow, ink: C.yellow });
+    const colB = column(460, "one capability: CAP_NET_RAW", C.yellow);
+    chip(colB, 480, 380, 240, "open raw sockets", { stroke: C.yellow, ink: C.yellow });
+    txt(colB, 600, 280, "nothing else from root", { anchor: "middle", fill: C.muted });
+    const colC = column(840, "ICMP socket: kernel 5.6+", C.green);
+    txt(colC, 980, 270, "no special privilege", { anchor: "middle", size: 17, weight: 600, fill: C.green });
+    txt(colC, 980, 298, "carries ICMP messages only", { anchor: "middle", fill: C.muted, size: 13 });
+    const today = txt(sPing, 600, 468, "at the time of writing, most distributions are in the middle column", { anchor: "middle", size: 14 });
+    const sudo = txt(sPing, 600, 510, "sudo is setuid root too: once running, it checks sudoers to see whether you may use it", { anchor: "middle", size: 13, fill: C.muted });
+    hide(colA, colB, colC, today, sudo);
+
+    /* ---------- scene 5: programs that reset the user ID ---------- */
+    const sReset = g();
+    const runs = [["bash", true], ["python", true], ["fixperms", false]].map(([name, resets], i) => {
+      const x = 130 + i * 340, mid = x + 130;
+      const file = box(sReset, x, 100, 260, 62, name, "setuid, owned by root", { size: 16 });
+      const start = g(sReset);
+      arrow(start, mid, 168, mid, 204);
+      chip(start, mid - 80, 210, 160, "starts as root", { stroke: C.red, h: 36 });
+      const how = g(sReset);
+      arrow(how, mid, 252, mid, 372, resets ? C.green : C.red);
+      txt(how, mid + 12, 316, resets ? "resets its user ID" : "no reset", { size: 13, fill: C.muted });
+      const end = chip(sReset, mid - 100, 378, 200, resets ? "runs as runner" : "stays root",
+        { stroke: resets ? C.green : C.red, fill: resets ? C.greenBg : C.redBg, h: 44, size: 16 });
+      return { file, start, how, end };
+    });
+    const rare = txt(sReset, 600, 484, "very few programs reset like this; do not count on it", { anchor: "middle", fill: C.yellow });
+    hide(runs.map((r) => [r.file, r.start, r.how, r.end]), rare);
+
+    /* ---------- scene 6: what no-new-privileges covers ---------- */
+    const sRoad = g();
+    const inside = g(sRoad);
+    dashed(inside, 60, 140, 540, 320, C.muted);
+    txt(inside, 80, 444, "container, started with no-new-privileges", { fill: C.muted, size: 13 });
+    const helper = box(inside, 100, 190, 240, 60, "fixperms", "setuid root, in the image");
+    const scan = g(sRoad);
+    chip(scan, 100, 80, 320, "image scanner: reports this setuid file", { stroke: C.yellow });
+    arrow(scan, 220, 114, 220, 186, C.yellow);
+    const stopped = txt(sRoad, 358, 226, "✕ setuid cannot be used", { size: 14, fill: C.red, weight: 600 });
+    const outside = g(sRoad);
+    rect(outside, 700, 140, 440, 320, { fill: "none", rx: 14 });
+    txt(outside, 720, 444, "host", { fill: C.muted, size: 13 });
+    rect(outside, 750, 285, 340, 120);
+    txt(outside, 920, 312, "mounted directory", { anchor: "middle", weight: 600 });
+    const bad = box(sRoad, 100, 330, 190, 62, "hijacked code", "in the container", { stroke: C.red });
+    const planted = chip(sRoad, 320, 346, 220, "-rwsr-xr-x  root", { stroke: C.red, fill: C.redBg });
+    planted._text.setAttribute("font-family", mono);
+    const through = txt(sRoad, 920, 432, "the option does not stop this", { anchor: "middle", size: 13, fill: C.red });
+    hide(inside, scan, stopped, outside, bad, planted, through);
+
+    /* ---------- scene 7: capabilities ---------- */
+    const sCap = g();
+    const whole = g(sCap);
+    rect(whole, 60, 100, 1082, 64, { stroke: C.red, fill: C.redBg });
+    txt(whole, 601, 139, "root: every extra privilege at once", { anchor: "middle", size: 18, weight: 600 });
+    const caps = [["CAP_NET_BIND_SERVICE", "ports below 1024"], ["CAP_NET_RAW", "raw network sockets"], ["CAP_SYS_BOOT", "reboot the system"],
+                  ["CAP_SYS_MODULE", "load kernel modules"], ["CAP_BPF", "load eBPF programs"]]
+      .map(([a, b], i) => box(sCap, 60 + i * 219, 215, 206, 72, a, b, { size: 13 }));
+    const splits = caps.map((_, i) => arrow(sCap, 163 + i * 219, 170, 163 + i * 219, 210));
+    const more = txt(sCap, 1142, 320, "five shown, more than 40 exist", { anchor: "end", size: 13, fill: C.muted });
+    const server = g(sCap);
+    rect(server, 60, 390, 340, 110, { stroke: C.blue });
+    txt(server, 230, 420, "preview server, port 80", { anchor: "middle", weight: 600 });
+    txt(server, 230, 442, "runs as runner", { anchor: "middle", size: 12, fill: C.muted });
+    const grant = chip(sCap, 70, 252, 186, "CAP_NET_BIND_SERVICE", { stroke: C.green, fill: C.greenBg, size: 12 });
+    const rest = txt(sCap, 430, 450, "the other pieces stay out of reach", { fill: C.green });
+    hide(whole, caps, splits, more, server, grant, rest);
+
+    /* ---------- scene 8: permitted and effective ---------- */
+    const sSet = g();
+    const moments = [["capget", "is it permitted?"], ["capset", "switch it on"], ["socket", "IPv4 and IPv6"], ["capset", "switch it off"]].map(([a, b], i) => {
+      const gg = g(sSet), x = 300 + i * 200;
+      code(gg, x, 126, a, { anchor: "middle", size: 16, weight: 600 });
+      txt(gg, x, 148, b, { anchor: "middle", size: 13, fill: C.muted });
+      line(gg, x, 164, x, 390, { stroke: C.line, dash: "4 5" });
+      return gg;
+    });
+    const lanes = g(sSet);
+    txt(lanes, 60, 238, "permitted set", { weight: 600 });
+    txt(lanes, 60, 348, "effective set", { weight: 600 });
+    rect(lanes, 200, 212, 940, 40, { fill: "none" });
+    rect(lanes, 200, 322, 940, 40, { fill: "none" });
+    const held = g(sSet);
+    rect(held, 200, 212, 940, 40, { fill: C.yellowBg, stroke: C.yellow });
+    code(held, 600, 237, "CAP_NET_RAW", { anchor: "middle", size: 14 });
+    const on = g(sSet);
+    const onBar = rect(on, 500, 322, 400, 40, { fill: C.greenBg, stroke: C.green });
+    const onText = code(on, 700, 347, "CAP_NET_RAW", { anchor: "middle", size: 14 });
+    const look = g(sSet);
+    line(look, 1060, 190, 1060, 390, { stroke: C.blue, sw: 3 });
+    txt(look, 1060, 416, "getpcaps looks here", { anchor: "middle", fill: C.blue, weight: 600 });
+    txt(look, 1060, 440, "nothing in effect", { anchor: "middle", size: 13, fill: C.muted });
+    const rootToo = txt(sSet, 60, 500, "getpcaps typically lists no capabilities for a root process either", { size: 14, fill: C.muted });
+    hide(moments, lanes, held, on, onText, look, rootToo);
+    gsap.set(onBar, { scaleX: 0, transformOrigin: "0% 50%" });
+
+    /* ---------- scene 9: escalation ---------- */
+    const sEsc = g();
+    const topHead = txt(sEsc, 60, 114, "container runs as root, the default", { fill: C.red, weight: 600 });
+    const top = [["code is hijacked", null], ["already root", "inside the container"], ["escapes the container", "still has to be done"], ["root on the host", "nothing left to gain"]]
+      .map(([a, b], i) => {
+        const gg = g(sEsc), x = 60 + i * 290;
+        if (i) arrow(gg, x - 54, 162, x - 6, 162);
+        box(gg, x, 130, 230, 64, a, b, { stroke: i === 3 ? C.red : C.line });
+        return gg;
+      });
+    const lowHead = txt(sEsc, 60, 272, "container runs as runner", { fill: C.yellow, weight: 600 });
+    const low = g(sEsc);
+    box(low, 60, 350, 230, 64, "code is hijacked", null);
+    arrow(low, 296, 382, 344, 382);
+    box(low, 350, 350, 230, 64, "only runner", "not root yet", { stroke: C.green });
+    const routes = [["setuid file in the image", 305, 372], ["capability added to it", 395, 392]].map(([s, y, from]) => {
+      const gg = g(sEsc);
+      arrow(gg, 586, from, 646, y + 32, C.yellow);
+      box(gg, 652, y, 230, 64, s, null, { stroke: C.yellow });
+      return gg;
+    });
+    const gain = g(sEsc);
+    arrow(gain, 888, 337, 924, 370, C.red);
+    arrow(gain, 888, 427, 924, 394, C.red);
+    box(gain, 930, 350, 210, 64, "more privilege", "than it was given", { stroke: C.red });
+    const flaw = txt(sEsc, 600, 512, "outside containers too: remote code execution in a web server running as root runs as root", { anchor: "middle", size: 14, fill: C.muted });
+    hide(topHead, top, lowHead, low, routes, gain, flaw);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["system calls", "what may it ask the kernel for?"], ["file permissions and setuid", "what can it touch, who can it become?"], ["capabilities", "which pieces of root does it hold?"]]
+      .map(([a, b], i) => box(sRecap, 60 + i * 370, 96, 340, 76, a, b, { size: 16, subSize: 13, stroke: C.yellow }));
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to(host, { autoAlpha: 1 }, "<")
+      .to(cont, { autoAlpha: 1 })
+      .to(script, { autoAlpha: 1 })
+      .to(asks, { autoAlpha: 1, duration: 0.4, stagger: 0.5 }, "+=0.4");
+
+    step();
+    tl.to(sAsk, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([...jobs, kernel, iface], { autoAlpha: 1, duration: 0.3, stagger: 0.08 })
+      .to(others, { autoAlpha: 1 })
+      .to(calls, { autoAlpha: 1, duration: 0.25, stagger: 0.1 })
+      .to(calls.slice(0, 3), { y: 180, duration: 0.8, stagger: 0.25, ease: "power2.inOut" }, "+=0.2")
+      .to(calls[3], { y: 60, duration: 0.6 }, "+=0.2")
+      .to(calls[3]._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 })
+      .to(denied, { autoAlpha: 1 }, "<");
+
+    step();
+    tl.to(sCall, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(fileName, { autoAlpha: 1 })
+      .to(groups, { autoAlpha: 1, stagger: 0.5 })
+      .to(actors, { autoAlpha: 1, stagger: 0.6 }, "+=0.3");
+
+    step();
+    tl.to(sPerm, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(plain, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(setuid.slice(0, 4), { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "+=0.8")
+      .to(setuid.slice(4), { autoAlpha: 1, stagger: 0.3 }, "+=0.5");
+
+    step();
+    tl.to(sUid, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(colA, { autoAlpha: 1 })
+      .to(colB, { autoAlpha: 1 }, "+=1")
+      .to(today, { autoAlpha: 1 })
+      .to(colC, { autoAlpha: 1 }, "+=0.6")
+      .to(sudo, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(sPing, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(runs.map((r) => r.file), { autoAlpha: 1, stagger: 0.15 })
+      .to(runs.map((r) => r.start), { autoAlpha: 1, stagger: 0.15 })
+      .to(runs.map((r) => r.how), { autoAlpha: 1, stagger: 0.4 }, "+=0.5")
+      .to(runs.map((r) => r.end), { autoAlpha: 1, stagger: 0.4 }, "<0.3")
+      .to(rare, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(sReset, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(inside, { autoAlpha: 1 })
+      .to(scan, { autoAlpha: 1 }, "+=0.2")
+      .to(stopped, { autoAlpha: 1 }, "+=0.6")
+      .to(outside, { autoAlpha: 1 }, "+=0.5")
+      .to([bad, planted], { autoAlpha: 1, stagger: 0.3 })
+      .to(planted, { x: 490, duration: 1.2, ease: "power2.inOut" }, "+=0.2")
+      .to(through, { autoAlpha: 1 });
+
+    step();
+    tl.to(sRoad, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(whole, { autoAlpha: 1 })
+      .to(splits, { autoAlpha: 1, duration: 0.25, stagger: 0.1 }, "+=0.5")
+      .to(caps, { autoAlpha: 1, duration: 0.3, stagger: 0.15 }, "<")
+      .to(more, { autoAlpha: 1 })
+      .to([server, grant], { autoAlpha: 1 }, "+=0.3")
+      .to(grant, { y: 212, x: 67, duration: 1, ease: "power2.inOut" })
+      .to(rest, { autoAlpha: 1 });
+
+    step();
+    tl.to(sCap, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([lanes, held], { autoAlpha: 1 })
+      .to(moments[0], { autoAlpha: 1 })
+      .to(moments[1], { autoAlpha: 1 }, "+=0.3")
+      .to(on, { autoAlpha: 1, duration: 0.1 })
+      .to(onBar, { scaleX: 0.5, duration: 0.5, ease: "none" })
+      .to(moments[2], { autoAlpha: 1 }, "<")
+      .to(onBar, { scaleX: 1, duration: 0.5, ease: "none" })
+      .to(onText, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(moments[3], { autoAlpha: 1 })
+      .to(look, { autoAlpha: 1 }, "+=0.4")
+      .to(rootToo, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sSet, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(topHead, { autoAlpha: 1 })
+      .to(top, { autoAlpha: 1, duration: 0.3, stagger: 0.35 })
+      .to([lowHead, low], { autoAlpha: 1 }, "+=0.4")
+      .to(routes, { autoAlpha: 1, stagger: 0.3 }, "+=0.3")
+      .to(gain, { autoAlpha: 1 })
+      .to(flaw, { autoAlpha: 1 });
+
+    step();
+    tl.to(sEsc, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.4 });
+  },
+});
+</script>
+</body>
+</html>

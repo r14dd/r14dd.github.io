@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Supply chain security</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s7-08-supply-chain",
+  minutes: 6,
+  credit: "After Rice, Container Security, 2nd ed., ch. 7. The bank's code-runner platform is invented.",
+  steps: [
+    { title: "Six places to slip something in",
+      text: "A bank platform runs model-written code in containers. Supply chain security means what runs there is what you expected: trusted source, built by a trusted system. An attacker only needs one weak point between the source and the running container." },
+    { title: "A loose name can fetch the wrong package",
+      text: "Dependency confusion: the build gets an unexpected version, or gets it from the wrong registry, because nobody said which. Name the version and the location: <code>--index-url</code> for pip, and <code>--require-hashes</code> so nothing is upgraded on the quiet." },
+    { title: "The model invents a package name",
+      text: "LLMs tend to hallucinate import names, often in predictable patterns. A missing package only breaks the build. Once an attacker publishes that name, the build passes, the code seems to work, and a hostile dependency is now inside your image." },
+    { title: "Ship less, so there is less to attack",
+      text: "Distro files, packages and libraries can all hold exploitable code. A multistage build compiles in a full image, then copies only the result into <code>scratch</code>, or a distroless or hardened base. The platform's result collector, written in Go, ships as one binary." },
+    { title: "Whoever edits the Dockerfile runs code",
+      text: "A <code>RUN</code> line executes any command, so edit rights on a Dockerfile are remote code execution. Limit them to trusted people and review every change. Then harden the file itself, so containers started from the image are harder to compromise." },
+    { title: "Treat the build machine as production",
+      text: "It makes the code your cluster runs. Keep builds apart from production, ideally on a fresh VM each time so nothing planted survives. Use rootless builders, cut spare tools and direct logins, and restrict what the machine can reach." },
+    { title: "Write down what the build chose",
+      text: "An SBOM is a machine-readable list of components and versions. Make it during the build, when loose names resolve to exact ones; reading the finished image later misses more. Store it with the image. When a flaw is disclosed, you search instead of guessing." },
+    { title: "Provenance says how it was built",
+      text: "An SBOM says what went in. Provenance says how and by whom, and a build attestation records it: commit, environment, tool versions, trigger. SLSA grades this from level 1, a plain workflow file, to level 3, signed by a hosted builder with isolated runs." },
+    { title: "Sign it, with no keys to rotate",
+      text: "Attach the SBOM and attestation, then sign. In Sigstore, <code>cosign</code> signs, <code>fulcio</code> issues a short-lived certificate from an OIDC login, and <code>rekor</code> logs it immutably. A good signature shows who made the image and that it is unchanged." },
+    { title: "Check at the door, or the rest is optional",
+      text: "A digest names the exact image. Review deployment YAML too: one wrong character in a registry URL can run a malicious image. An admission controller checks each request and refuses failures, so nobody skips the pipeline's scan or signing by naming some other image." },
+    { title: "What to remember",
+      text: "Know what is inside the image, record how it was built, sign it, and verify all of that before it runs. A signature nobody checks protects nothing. Pin every name, especially ones a model wrote, and guard the builder like production." },
+  ],
+  quiz: [
+    { q: "Model-written code imports an unfamiliar package, and the build passes. What now?",
+      options: ["Nothing: a passing build shows it is genuine", "Check it: an attacker may have published an invented name", "Loosen the version so fixes arrive"], answer: 1,
+      why: "A hallucinated name that someone filled looks like working code." },
+    { q: "Why generate the SBOM during the build?",
+      options: ["A finished image cannot be inspected", "It makes signing unnecessary", "That is when exact resolved versions are known"], answer: 2,
+      why: "Reverse-engineering the image later is less complete and accurate." },
+    { q: "An image's signature verifies. What does that tell you?",
+      options: ["A trusted party made it and it has not changed", "It has no known vulnerabilities", "Every expected build step ran in order"], answer: 0,
+      why: "Build steps need attestations. Flaws need a scan." },
+    { q: "CI scans every image, yet an unscanned one reached the cluster. What closes this?",
+      options: ["Run the CI scan twice", "Admission control that refuses unscanned images", "Refer to images by tag"], answer: 1,
+      why: "Deployment instructions can name any image unless the cluster checks." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, tl, step }) {
+    const red = (p, x, y, s, size = 14) => txt(p, x, y, s, { anchor: "middle", fill: C.red, size });
+
+    /* ---------- scene 0: the chain and its weak points ---------- */
+    const sChain = g();
+    const ask = txt(sChain, 600, 100, "An analyst asks for a cash-flow report. The model writes Python. The platform builds a container and runs it.", { anchor: "middle", fill: C.muted });
+    const chain = [
+      box(sChain, 50, 170, 190, 60, "source code", "the app"),
+      box(sChain, 50, 310, 190, 60, "Dockerfile", "build instructions"),
+      box(sChain, 340, 235, 220, 70, "build machine", "makes the image"),
+      box(sChain, 700, 235, 190, 70, "registry", "stores the image"),
+      box(sChain, 1010, 235, 150, 70, "cluster", "runs it", { stroke: C.blue }),
+    ];
+    const links = [arrow(sChain, 246, 200, 334, 255), arrow(sChain, 246, 340, 334, 285), arrow(sChain, 566, 270, 694, 270), arrow(sChain, 896, 270, 1004, 270)];
+    const weak = [[145, 155, "✕ code tampered with"], [145, 398, "✕ Dockerfile edited"], [450, 218, "✕ machine breached"],
+      [450, 334, "✕ image altered mid-build"], [795, 218, "✕ stored image swapped"], [950, 334, "✕ pull intercepted"]].map(([x, y, s]) => red(sChain, x, y, s));
+    const goal = txt(sChain, 600, 472, "Goal: every component traced and verified, from creation to delivery", { anchor: "middle", fill: C.yellow, weight: 600, size: 17 });
+    hide(ask, chain, links, weak, goal);
+
+    /* ---------- scene 1: dependency confusion ---------- */
+    const sConf = g();
+    const pub = box(sConf, 760, 140, 340, 80, "public registry", "“ledgerkit”, uploaded by a stranger", { stroke: C.red });
+    const priv = box(sConf, 760, 360, 340, 80, "the bank's private index", "“ledgerkit”, written by your team", { stroke: C.green });
+    const loose = g(sConf);
+    chip(loose, 60, 260, 300, "pip install ledgerkit", { h: 44, size: 15, stroke: C.yellow });
+    txt(loose, 210, 330, "no version, no location", { anchor: "middle", fill: C.muted, size: 13 });
+    const wrong = g(sConf);
+    arrow(wrong, 366, 272, 754, 182, C.red);
+    red(wrong, 520, 196, "the build pulls the stranger's");
+    const pinned = g(sConf);
+    box(pinned, 60, 250, 300, 74, "ledgerkit==2.3.1", "private index, hash checked", { stroke: C.green });
+    txt(pinned, 210, 350, "version and location named", { anchor: "middle", fill: C.muted, size: 13 });
+    const right = g(sConf);
+    arrow(right, 366, 296, 754, 396, C.green);
+    txt(right, 520, 388, "the build pulls yours", { anchor: "middle", fill: C.green, size: 14 });
+    hide(pub, priv, loose, wrong, pinned, right);
+
+    /* ---------- scene 2: package hallucination ---------- */
+    const sHall = g();
+    const code = box(sHall, 60, 230, 300, 90, "import fxrate_tools", "a line the model wrote", { stroke: C.blue, size: 16 });
+    const reg = box(sHall, 470, 230, 260, 90, "public registry", "serves whatever is published");
+    const h1 = arrow(sHall, 366, 275, 464, 275), h2 = arrow(sHall, 736, 275, 834, 275);
+    const fails = box(sHall, 840, 230, 300, 90, "build fails", "no such package: you notice", { stroke: C.yellow, size: 16 });
+    const squat = g(sHall);
+    box(squat, 470, 420, 260, 66, "a stranger publishes", "fxrate_tools, with exploits", { stroke: C.red });
+    arrow(squat, 600, 414, 600, 326, C.red);
+    const passes = box(sHall, 840, 230, 300, 90, "build passes", "the code seems to work", { stroke: C.green, size: 16 });
+    const inside = red(sHall, 990, 354, "with the stranger's code inside", 15);
+    hide(code, reg, h1, h2, fails, squat, passes, inside);
+
+    /* ---------- scene 3: multistage build ---------- */
+    const sStage = g();
+    const full = g(sStage);
+    rect(full, 50, 100, 580, 400, { fill: "none" });
+    txt(full, 70, 128, "build stage: everything needed to compile", { fill: C.muted, weight: 600 });
+    const stuff = ["distribution filesystem", "OS packages (apt, yum)", "compiler and toolchain", "language libraries", "source code", "config and data files"]
+      .map((s, i) => chip(sStage, i % 2 ? 350 : 70, 150 + Math.floor(i / 2) * 50, 260, s));
+    const risk = txt(sStage, 340, 330, "any component can hold exploitable code", { anchor: "middle", fill: C.muted, size: 13 });
+    const slim = g(sStage);
+    rect(slim, 780, 100, 370, 400, { fill: "none", stroke: C.green });
+    txt(slim, 800, 128, "final stage: FROM scratch (empty)", { fill: C.green, weight: 600 });
+    const copy = g(sStage);
+    arrow(copy, 644, 285, 766, 285);
+    txt(copy, 705, 268, "copy one file", { anchor: "middle", fill: C.muted, size: 13 });
+    const bin = chip(sStage, 215, 380, 250, "collector binary", { h: 40, size: 15, stroke: C.yellow });
+    const stays = red(sStage, 340, 470, "everything else stays behind, never deployed");
+    const gain = para(sStage, 965, 390, 320, "Smaller attack surface, quicker to pull. The Go compiler never reaches production.", { anchor: "middle" });
+    hide(full, stuff, risk, slim, copy, bin, stays, gain);
+
+    /* ---------- scene 4: the Dockerfile ---------- */
+    const sDock = g();
+    const canLabel = txt(sDock, 60, 108, "one edited RUN line can:", { fill: C.red, weight: 600 });
+    const harms = [[260, 150, "add a cryptominer"], [425, 180, "read build secrets"], [620, 210, "map the build network"], [845, 210, "attack the build host"]]
+      .map(([x, w, s]) => chip(sDock, x, 88, w, s, { stroke: C.red }));
+    const headA = txt(sDock, 60, 166, "risky", { fill: C.red, weight: 600 });
+    const headB = txt(sDock, 640, 166, "hardened", { fill: C.green, weight: 600 });
+    const rows = [["FROM python:latest", "FROM your registry, by digest"],
+      ["pip install with no index or hashes", "--index-url and --require-hashes"],
+      ["containers run as root by default", "a non-root USER"],
+      ["a password written into the image", "no secrets baked in"],
+      ["setuid files and spare tools", "no setuid bits, only what is needed"],
+      ["packages installed when it starts", "all installed at build, image immutable"]].map(([a, b], i) => {
+      const y = 180 + i * 54;
+      const bad = g(sDock), good = g(sDock);
+      rect(bad, 60, y, 500, 42);
+      txt(bad, 80, y + 26, a);
+      arrow(good, 568, y + 21, 632, y + 21);
+      rect(good, 640, y, 500, 42, { stroke: C.green });
+      txt(good, 660, y + 26, b);
+      return { bad, good };
+    });
+    hide(canLabel, harms, headA, headB, rows.map((r) => [r.bad, r.good]));
+
+    /* ---------- scene 5: the build machine ---------- */
+    const sHost = g();
+    const zoneA = g(sHost);
+    rect(zoneA, 50, 100, 600, 300, { fill: "none", stroke: C.yellow });
+    txt(zoneA, 70, 128, "build machines, kept apart", { fill: C.yellow, weight: 600 });
+    const zoneB = g(sHost);
+    rect(zoneB, 850, 100, 300, 300, { fill: "none", stroke: C.blue });
+    txt(zoneB, 870, 128, "production cluster", { fill: C.blue, weight: 600 });
+    txt(zoneB, 1000, 255, "runs what was built", { anchor: "middle", fill: C.muted });
+    const vm1 = g(sHost);
+    rect(vm1, 80, 160, 260, 200);
+    txt(vm1, 210, 192, "fresh VM, build 41", { anchor: "middle", weight: 600 });
+    const implant = chip(sHost, 110, 270, 200, "attacker's planted file", { stroke: C.red });
+    const gone = g(sHost);
+    line(gone, 90, 172, 330, 348, { stroke: C.red, sw: 2.5 });
+    const goneText = red(sHost, 210, 386, "destroyed after the build", 13);
+    const vm2 = g(sHost);
+    rect(vm2, 370, 160, 250, 200, { stroke: C.green });
+    txt(vm2, 495, 192, "fresh VM, build 42", { anchor: "middle", weight: 600 });
+    txt(vm2, 495, 285, "nothing carried over", { anchor: "middle", fill: C.green });
+    const wall = g(sHost);
+    line(wall, 656, 250, 844, 250, { stroke: C.red, dash: "6 6" });
+    red(wall, 750, 238, "✕", 18);
+    txt(wall, 750, 278, "limited network and", { anchor: "middle", fill: C.muted, size: 13 });
+    txt(wall, 750, 296, "cloud access", { anchor: "middle", fill: C.muted, size: 13 });
+    const guards = ["rootless builder", "no spare tools", "few direct users", "VPC and firewall"]
+      .map((s, i) => chip(sHost, 100 + i * 260, 440, 220, s, { h: 36 }));
+    hide(zoneA, zoneB, vm1, implant, gone, goneText, vm2, wall, guards);
+
+    /* ---------- scene 6: the SBOM ---------- */
+    const sBom = g();
+    const atBuild = box(sBom, 40, 150, 320, 90, "while building", "records the versions it resolves", { stroke: C.green, size: 16 });
+    const later = box(sBom, 40, 330, 320, 90, "reading the finished image", "misses more, mostly language packages", { size: 16 });
+    const tools1 = txt(sBom, 200, 264, "docker build --sbom=true, CycloneDX plug-ins", { anchor: "middle", fill: C.muted, size: 13 });
+    const tools2 = txt(sBom, 200, 444, "syft, trivy", { anchor: "middle", fill: C.muted, size: 13 });
+    const b1 = arrow(sBom, 366, 195, 444, 244), b2 = arrow(sBom, 366, 375, 444, 326);
+    const card = g(sBom);
+    rect(card, 450, 130, 270, 310);
+    txt(card, 585, 162, "SBOM: runner image", { anchor: "middle", weight: 600 });
+    txt(card, 585, 184, "SPDX or CycloneDX format", { anchor: "middle", fill: C.muted, size: 12 });
+    const hit = rect(card, 462, 280, 246, 34, { stroke: C.line });
+    ["base image packages", "pandas 2.2.2", "ledgerkit 2.3.1", "license of each one"].forEach((s, i) => txt(card, 478, 228 + i * 37, s, { fill: i === 3 ? C.muted : C.ink }));
+    const flaw = red(sBom, 975, 168, "new flaw disclosed in ledgerkit 2.3.1", 15);
+    const b3 = arrow(sBom, 726, 297, 812, 297);
+    const imgs = [["runner", "lists it: rebuild"], ["report-bot", "lists it: rebuild"], ["collector", "does not list it"]]
+      .map(([a, b], i) => box(sBom, 820, 195 + i * 80, 310, 60, a, b));
+    hide(atBuild, later, tools1, tools2, b1, b2, card, flaw, b3, imgs);
+
+    /* ---------- scene 7: provenance, SLSA, in-toto ---------- */
+    const sProv = g();
+    const att = g(sProv);
+    rect(att, 50, 90, 500, 280);
+    txt(att, 72, 122, "build attestation for the runner image", { weight: 600 });
+    const facts = ["which repository and commit it came from", "where the build ran", "which compiler and tool versions", "the settings used and what came out", "who or what started it, and when"]
+      .map((s, i) => txt(sProv, 72, 165 + i * 44, s, { fill: C.ink }));
+    const l1 = box(sProv, 650, 300, 500, 70, "SLSA 1", "a workflow file: unsigned, unformatted provenance");
+    const l2 = box(sProv, 650, 240, 500, 48, "SLSA 2", "", { ink: C.muted });
+    const l3 = g(sProv);
+    rect(l3, 650, 90, 500, 138, { stroke: C.green });
+    txt(l3, 900, 120, "SLSA 3", { anchor: "middle", weight: 600, fill: C.green });
+    ["a hosted platform generates and signs it", "one build run cannot influence another", "and it can be verified as authentic"]
+      .forEach((s, i) => txt(l3, 900, 150 + i * 26, s, { anchor: "middle", size: 13 }));
+    const toto = g(sProv);
+    txt(toto, 60, 445, "in-toto chains the steps:", { weight: 600 });
+    ["fetch source", "test", "build", "package"].forEach((s, i) => {
+      chip(toto, 290 + i * 222, 425, 180, s, { stroke: C.teal });
+      if (i) arrow(toto, 290 + i * 222 - 38, 440, 290 + i * 222 - 4, 440);
+    });
+    txt(toto, 600, 500, "each ran completely, gave the right output for its input, in order, by the right people", { anchor: "middle", fill: C.muted });
+    hide(att, facts, l1, l2, l3, toto);
+
+    /* ---------- scene 8: signing ---------- */
+    const sSign = g();
+    const flow = [box(sSign, 50, 100, 230, 70, "signer", "OIDC login, e.g. GitHub"),
+      box(sSign, 340, 100, 240, 70, "fulcio", "short-lived certificate"),
+      box(sSign, 640, 100, 200, 70, "cosign", "signs the image"),
+      box(sSign, 900, 100, 250, 70, "rekor", "immutable log of signings")];
+    const fl = [arrow(sSign, 286, 135, 334, 135), arrow(sSign, 586, 135, 634, 135), arrow(sSign, 846, 135, 894, 135)];
+    const nokeys = txt(sSign, 600, 222, "no private key infrastructure to run", { anchor: "middle", fill: C.muted });
+    const bundle = g(sSign);
+    rect(bundle, 130, 260, 420, 190);
+    txt(bundle, 340, 436, "signatures and attestations sit in its manifest", { anchor: "middle", fill: C.muted, size: 13 });
+    txt(bundle, 340, 294, "runner image", { anchor: "middle", weight: 600 });
+    const extras = [chip(sSign, 160, 320, 170, "SBOM"), chip(sSign, 350, 320, 170, "attestation")];
+    const sig = chip(sSign, 230, 376, 220, "signature over the image", { stroke: C.green, fill: C.greenBg, h: 38 });
+    const okv = txt(sSign, 340, 478, "cosign verify: passes", { anchor: "middle", fill: C.green, weight: 600 });
+    const bad = g(sSign);
+    rect(bad, 650, 260, 420, 190, { stroke: C.red });
+    txt(bad, 860, 294, "the same image, altered in the registry", { anchor: "middle", weight: 600 });
+    chip(bad, 750, 340, 220, "one file swapped", { stroke: C.red, fill: C.redBg, h: 38 });
+    const nov = red(sSign, 860, 478, "cosign verify: fails", 15);
+    hide(flow, fl, nokeys, bundle, extras, sig, okv, bad, nov);
+
+    /* ---------- scene 9: admission control ---------- */
+    const sGate = g();
+    const gate = g(sGate);
+    rect(gate, 440, 90, 380, 390, { stroke: C.yellow });
+    txt(gate, 630, 122, "admission controller", { anchor: "middle", weight: 600, fill: C.yellow });
+    txt(gate, 630, 144, "Kyverno or OPA Gatekeeper", { anchor: "middle", fill: C.muted, size: 13 });
+    const checks = ["scanned?", "from a trusted registry?", "signature and provenance verify?", "approved?", "runs as non-root?"].map((s, i) => {
+      const o = g(sGate), y = 170 + i * 58;
+      o._rect = rect(o, 460, y, 340, 44);
+      txt(o, 478, y + 27, s);
+      return o;
+    });
+    const mark = (i, s, color) => txt(sGate, 778, 199 + i * 58, s, { anchor: "middle", fill: color, size: 18, weight: 700 });
+    const noMark = mark(1, "✕", C.red);
+    const yes = checks.map((_, i) => mark(i, "✓", C.green));
+    const req1 = chip(sGate, 40, 228, 290, "registry.acme-bamk.io/runner", { h: 40, stroke: C.yellow });
+    const why = red(sGate, 265, 298, "one letter off: refused, does not run", 14);
+    const req2 = chip(sGate, 120, 344, 290, "registry.acme-bank.io/runner", { h: 40, stroke: C.green });
+    const admit = arrow(sGate, 826, 318, 914, 318, C.green);
+    const cluster = box(sGate, 920, 278, 230, 80, "cluster", "runs model-written code", { stroke: C.blue, size: 16 });
+    hide(gate, checks, noMark, yes, req1, why, req2, admit, cluster);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = ["know what is inside", "record how it was built", "sign it", "verify before it runs"].map((s, i) => {
+      const o = g(sRecap), x = 60 + i * 285, hot = i === 3;
+      rect(o, x, 96, 225, 62, { stroke: hot ? C.yellow : C.line, sw: hot ? 2.5 : 1.5 });
+      txt(o, x + 112, 133, s, { anchor: "middle", size: 16, weight: hot ? 600 : 400, fill: hot ? C.yellow : C.ink });
+      if (i) arrow(o, x - 54, 127, x - 6, 127);
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to(ask, { autoAlpha: 1 }, "<")
+      .to(chain, { autoAlpha: 1, duration: 0.3, stagger: 0.12 })
+      .to(links, { autoAlpha: 1, duration: 0.25, stagger: 0.08 })
+      .to(weak, { autoAlpha: 1, duration: 0.3, stagger: 0.35 }, "+=0.3")
+      .to(goal, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sChain, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(loose, { autoAlpha: 1 })
+      .to([pub, priv], { autoAlpha: 1, stagger: 0.2 })
+      .to(wrong, { autoAlpha: 1 }, "+=0.3")
+      .to([loose, wrong], { autoAlpha: 0, duration: 0.3 }, "+=1.4")
+      .to(pinned, { autoAlpha: 1 })
+      .to(right, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sConf, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([code, h1, reg], { autoAlpha: 1, stagger: 0.2 })
+      .to([h2, fails], { autoAlpha: 1 }, "+=0.2")
+      .to(squat, { autoAlpha: 1 }, "+=1.1")
+      .to(fails, { autoAlpha: 0, duration: 0.3 }, "+=0.8")
+      .to(passes, { autoAlpha: 1 })
+      .to(inside, { autoAlpha: 1 }, "+=0.6");
+
+    step();
+    tl.to(sHall, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(full, { autoAlpha: 1 })
+      .to(stuff, { autoAlpha: 1, duration: 0.3, stagger: 0.12 })
+      .to([risk, bin], { autoAlpha: 1, stagger: 0.3 })
+      .to([slim, copy], { autoAlpha: 1 }, "+=0.4")
+      .to(bin, { x: 625, y: -115, duration: 1.1, ease: "power2.inOut" })
+      .to(stuff, { opacity: 0.6, duration: 0.4 })
+      .to([stays, gain], { autoAlpha: 1 }, "<");
+
+    step();
+    tl.to(sStage, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(canLabel, { autoAlpha: 1 })
+      .to(harms, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to([headA, ...rows.map((r) => r.bad)], { autoAlpha: 1, duration: 0.3, stagger: 0.08 }, "+=0.3")
+      .to([headB, ...rows.map((r) => r.good)], { autoAlpha: 1, duration: 0.3, stagger: 0.3 }, "+=0.5");
+
+    step();
+    tl.to(sDock, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([zoneA, zoneB], { autoAlpha: 1, stagger: 0.15 })
+      .to(vm1, { autoAlpha: 1 })
+      .to(implant, { autoAlpha: 1 }, "+=0.3")
+      .to([gone, goneText], { autoAlpha: 1 }, "+=0.7")
+      .to([vm1, implant], { opacity: 0.35 }, "<")
+      .to(vm2, { autoAlpha: 1 }, "+=0.3")
+      .to(wall, { autoAlpha: 1 }, "+=0.5")
+      .to(guards, { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "+=0.3");
+
+    step();
+    tl.to(sHost, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([atBuild, tools1, b1], { autoAlpha: 1 })
+      .to(card, { autoAlpha: 1 })
+      .to([later, tools2, b2], { autoAlpha: 1 }, "+=0.5")
+      .to(b2, { opacity: 0.45, duration: 0.3 })
+      .to(flaw, { autoAlpha: 1 }, "+=0.6")
+      .to(hit, { stroke: C.red, fill: C.redBg, duration: 0.4 })
+      .to([b3, ...imgs], { autoAlpha: 1, duration: 0.3, stagger: 0.12 })
+      .to([imgs[0]._rect, imgs[1]._rect], { stroke: C.yellow, duration: 0.4 }, "+=0.2");
+
+    step();
+    tl.to(sBom, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(att, { autoAlpha: 1 })
+      .to(facts, { autoAlpha: 1, duration: 0.3, stagger: 0.25 })
+      .to(l1, { autoAlpha: 1 }, "+=0.3")
+      .to(l2, { autoAlpha: 1, duration: 0.3 })
+      .to(l3, { autoAlpha: 1 })
+      .to(toto, { autoAlpha: 1 }, "+=0.6");
+
+    step();
+    tl.to(sProv, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([bundle, ...extras], { autoAlpha: 1, stagger: 0.2 })
+      .to([flow[0], fl[0], flow[1], fl[1], flow[2]], { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(sig, { autoAlpha: 1 })
+      .to([fl[2], flow[3], nokeys], { autoAlpha: 1, stagger: 0.15 })
+      .to(okv, { autoAlpha: 1 }, "+=0.2")
+      .to(bad, { autoAlpha: 1 }, "+=0.6")
+      .to(nov, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sSign, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([gate, ...checks, cluster], { autoAlpha: 1, duration: 0.3, stagger: 0.07 })
+      .to(req1, { autoAlpha: 1 })
+      .to(req1, { x: 85, duration: 0.6, ease: "power2.inOut" })
+      .to(noMark, { autoAlpha: 1 })
+      .to([checks[1]._rect, req1._rect], { stroke: C.red, fill: C.redBg, duration: 0.3 }, "<")
+      .to(why, { autoAlpha: 1 })
+      .to(noMark, { autoAlpha: 0, duration: 0.3 }, "+=1")
+      .to(checks[1]._rect, { stroke: C.line, fill: C.panel, duration: 0.3 }, "<")
+      .to(req2, { autoAlpha: 1 })
+      .to(yes, { autoAlpha: 1, duration: 0.25, stagger: 0.18 })
+      .to(admit, { autoAlpha: 1 });
+
+    step();
+    tl.to(sGate, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 });
+  },
+});
+</script>
+</body>
+</html>

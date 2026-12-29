@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Disaster recovery</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s6-10-disaster-recovery",
+  minutes: 6,
+  credit: "After Newman, Building Resilient Distributed Systems, ch. 10. The helpdesk assistant example is invented.",
+  steps: [
+    { title: "The whole region goes dark",
+      text: "Your helpdesk assistant is spread over three availability zones, separate data centres in one cloud region, so losing one is survivable. Then the whole region fails. Coming back from that is disaster recovery (DR), and it needs a second <em>site</em>: here, another region." },
+    { title: "Two targets: data lost and time down",
+      text: "<em>Recovery point objective</em> (RPO): the most data you accept losing, counted as time since the last copy. Hourly backups mean an RPO of an hour. <em>Recovery time objective</em> (RTO): how long you accept being down while data, compute and traffic are brought back." },
+    { title: "You cannot have zero and zero",
+      text: "Zero can never be guaranteed, and cost and complexity climb steeply as the targets shrink. So set them per part, with stakeholders, weighing user needs and regulation against the bill. Make them stricter than any service level agreement (SLA) you signed." },
+    { title: "Backup and restore",
+      text: "Copy the data to another site on a schedule. After the outage, set up infrastructure there, restore the data, then switch traffic. Cheapest and slowest: minutes to hours if automated and the data is small, weeks or longer if you must buy hardware." },
+    { title: "Pilot light: the data is already there",
+      text: "Now data is replicated to the second site continually, and compute starts only after the outage. You lose far less and skip the restore. It saves money on a public cloud, where you pay for what you use. On hardware you pay for anyway, go warm instead." },
+    { title: "Warm failover: critical parts stand ready",
+      text: "Some capacity already runs at site B, enough for what matters most. Unlock requests move as soon as the failure is spotted. The rest is provisioned afterwards, or left down for a while if the system can degrade gracefully. You pay for spare capacity to get a lower RTO." },
+    { title: "Active-active: nothing to fail over",
+      text: "Both sites serve users and take writes, giving the lowest RTO and RPO. The price: two-way replication, each user session pinned to one site, and enough capacity for one site to carry everything. So complex and costly that many organisations rule it out." },
+    { title: "Keep backups an intruder cannot reach",
+      text: "Whatever pattern you pick, keep tested off-site backups. On a public cloud, store them with another vendor or on your own hardware. In 2014 an attacker took over the root cloud account of Code Spaces and deleted everything, backups included. The company went under." },
+    { title: "The capacity may not be there",
+      text: "Some patterns assume you can get infrastructure on the day. When a big region fails, everyone asks at once, and AI demand has already made capacity tight. You can reserve it, give what you get to critical services first, or keep a full spare set running." },
+    { title: "Test it before you need it",
+      text: "RPO and RTO make poor SLOs, since disasters are too rare to measure, so you test. Prove the pieces first: replication, traffic switching, starting compute at site B. Then simulate a site outage, ideally in real production outside busy hours. Active-active needs this too." },
+    { title: "What to remember",
+      text: "Agree how much data and time each part may lose, then pay for only that much recovery. No DR today? Start with backup and restore and build up. Keep backups out of reach, make sure capacity will exist, and test the whole thing." },
+  ],
+  quiz: [
+    { q: "Backups run every six hours. The site burns down. What RPO can you promise?",
+      options: ["Zero, because backups exist", "Six hours", "However long the restore takes"], answer: 1,
+      why: "Everything written since the last backup can be lost." },
+    { q: "What does pilot light take out of a backup and restore recovery?",
+      options: ["Switching the traffic", "Provisioning any compute", "Restoring data from a backup"], answer: 2,
+      why: "Data is already at site B. Compute and traffic still need work." },
+    { q: "Your plan starts compute only after a region fails. What is the main risk?",
+      options: ["The capacity may not be there when you ask", "The replicated data gets wiped", "The RPO grows with each server you start"], answer: 0,
+      why: "Everyone else hit by the failure may be asking for it too." },
+    { q: "An attacker takes over your root cloud account. What can still save you?",
+      options: ["A second site in the same account", "Backups held with a separate vendor", "More availability zones"], answer: 1,
+      why: "A copy outside the account is out of the attacker's reach." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, tl, step }) {
+    const cross = (parent, x, y, r = 12) => {
+      const m = g(parent);
+      line(m, x - r, y - r, x + r, y + r, { stroke: C.red, sw: 3 });
+      line(m, x + r, y - r, x - r, y + r, { stroke: C.red, sw: 3 });
+      return m;
+    };
+
+    /* ---------- scene 0: zones inside a region, then a second site ---------- */
+    const sSite = g();
+    const regA = rect(sSite, 60, 140, 540, 310, { fill: "none", stroke: C.line, rx: 16 });
+    const regALabel = txt(sSite, 60, 126, "site A: one cloud region", { weight: 600 });
+    const zones = [0, 1, 2].map((i) => {
+      const z = g(sSite), x = 80 + i * 175;
+      z._rect = rect(z, x, 165, 150, 230);
+      txt(z, x + 75, 190, `zone ${i + 1}`, { anchor: "middle", fill: C.muted, size: 13 });
+      chip(z, x + 15, 220, 120, "assistant", { stroke: C.blue });
+      chip(z, x + 15, 270, 120, "ticket data");
+      return z;
+    });
+    const zoneLinks = g(sSite);
+    [230, 405].forEach((x) => line(zoneLinks, x, 340, x + 25, 340, { stroke: C.green, sw: 4 }));
+    txt(zoneLinks, 330, 430, "very low delay between zones", { anchor: "middle", fill: C.green, size: 13 });
+    const oneDead = cross(sSite, 155, 345, 16);
+    const oneOk = txt(sSite, 330, 484, "one zone lost: the other two carry on", { anchor: "middle", fill: C.green });
+    const allDead = [cross(sSite, 330, 345, 16), cross(sSite, 505, 345, 16)];
+    const allBad = txt(sSite, 330, 484, "region lost: all three go together", { anchor: "middle", fill: C.red, weight: 600 });
+    const regB = g(sSite);
+    const rb = rect(regB, 850, 140, 290, 310, { fill: "none", stroke: C.yellow, rx: 16 });
+    rb.setAttribute("stroke-dasharray", "8 6");
+    txt(regB, 850, 126, "site B: another region", { weight: 600, fill: C.yellow });
+    para(regB, 995, 275, 240, "What has to be here, and when, is the rest of this lesson.", { anchor: "middle", fill: C.muted });
+    const far = g(sSite);
+    line(far, 604, 295, 846, 295, { stroke: C.muted, dash: "8 8" });
+    txt(far, 725, 270, "much higher delay,", { anchor: "middle", size: 13, fill: C.muted });
+    txt(far, 725, 322, "less predictable network", { anchor: "middle", size: 13, fill: C.muted });
+    const siteDef = txt(sSite, 850, 484, "site: a cloud region, or a data centre", { size: 14, fill: C.muted });
+    hide(regA, regALabel, zones, zoneLinks, oneDead, oneOk, allDead, allBad, regB, far, siteDef);
+
+    /* ---------- scene 1: RPO and RTO on one day ---------- */
+    const sTime = g();
+    const axis = g(sTime);
+    arrow(axis, 60, 300, 1150, 300);
+    const backups = [["09:00", 150], ["10:00", 400]].map(([s, x]) => {
+      const b = g(sTime);
+      el("circle", { cx: x, cy: 300, r: 9, fill: C.green }, b);
+      txt(b, x, 332, s, { anchor: "middle", size: 13 });
+      txt(b, x, 351, "backup", { anchor: "middle", size: 13, fill: C.green });
+      return b;
+    });
+    const boom = g(sTime);
+    line(boom, 567, 170, 567, 345, { stroke: C.red, sw: 3 });
+    txt(boom, 567, 156, "10:40 region fails", { anchor: "middle", fill: C.red, weight: 600 });
+    const lost = g(sTime);
+    rect(lost, 410, 262, 154, 28, { fill: C.redBg, stroke: C.red, rx: 4 });
+    txt(lost, 487, 281, "40 minutes lost", { anchor: "middle", size: 13 });
+    const rpo = g(sTime);
+    line(rpo, 317, 225, 563, 225, { stroke: C.yellow, sw: 3 });
+    line(rpo, 317, 216, 317, 234, { stroke: C.yellow, sw: 3 });
+    txt(rpo, 300, 222, "RPO: 1 hour", { anchor: "end", fill: C.yellow, weight: 600, size: 17 });
+    txt(rpo, 300, 244, "looks back: the most you accept losing", { anchor: "end", fill: C.muted, size: 13 });
+    const down = ["get compute", "restore data", "redirect traffic"].map((s, i) => chip(sTime, 575 + i * 166, 261, 158, s, { stroke: C.yellow, rx: 4 }));
+    const up = g(sTime);
+    el("circle", { cx: 1071, cy: 300, r: 9, fill: C.green }, up);
+    txt(up, 1071, 332, "back online", { anchor: "middle", size: 13, fill: C.green });
+    const rto = g(sTime);
+    line(rto, 571, 384, 1071, 384, { stroke: C.yellow, sw: 3 });
+    line(rto, 571, 375, 571, 393, { stroke: C.yellow, sw: 3 });
+    line(rto, 1071, 375, 1071, 393, { stroke: C.yellow, sw: 3 });
+    txt(rto, 821, 418, "RTO: the longest outage you accept", { anchor: "middle", fill: C.yellow, weight: 600, size: 17 });
+    txt(rto, 821, 440, "looks forward: all three pieces of work must fit inside it", { anchor: "middle", fill: C.muted, size: 13 });
+    hide(axis, backups, boom, lost, rpo, down, up, rto);
+
+    /* ---------- scene 2: targets cost money, and differ by part ---------- */
+    const sCost = g();
+    const wish = g(sCost);
+    note(wish, 190, 90, "“lose nothing, never go down”", { w: 220, h: 56, tilt: -1.5 });
+    const strike = cross(sCost, 436, 118, 14);
+    const never = txt(sCost, 466, 123, "cannot be guaranteed", { fill: C.red, weight: 600 });
+    const bars = [["hours", 50], ["minutes", 120], ["seconds", 230]].map(([s, h], i) => {
+      const b = g(sCost), x = 90 + i * 130;
+      rect(b, x, 440 - h, 90, h, { fill: C.panel, stroke: C.yellow, rx: 4 });
+      txt(b, x + 45, 464, s, { anchor: "middle", size: 13 });
+      return b;
+    });
+    const barLabel = g(sCost);
+    txt(barLabel, 90, 192, "cost and complexity", { weight: 600, fill: C.yellow });
+    arrow(barLabel, 90, 488, 440, 488);
+    txt(barLabel, 265, 510, "tighter target", { anchor: "middle", size: 13, fill: C.muted });
+    const parts = [["account unlock requests", "people are locked out: tight RPO and RTO", C.yellow, 195],
+                   ["monthly usage reports", "nobody is stuck: loose RPO and RTO", C.line, 295]]
+      .map(([a, b, c, y]) => box(sCost, 640, y, 500, 74, a, b, { stroke: c, size: 16, subSize: 13 }));
+    const who = g(sCost);
+    txt(who, 640, 180, "one assistant, two sets of targets", { size: 13, fill: C.muted });
+    txt(who, 640, 420, "agreed with stakeholders, weighing:", { size: 13, fill: C.muted });
+    ["user needs", "regulation", "cost to build"].forEach((s, i) => chip(who, 640 + i * 170, 436, 156, s));
+    hide(wish, strike, never, bars, barLabel, parts, who);
+
+    /* ---------- scene 3 to 6: the same outage, four ways back. One picture that grows. ---------- */
+    const sPat = g();
+    const heads = g(sPat);
+    txt(heads, 40, 90, "pattern", { size: 13, fill: C.muted });
+    txt(heads, 250, 90, "at site B before the outage", { size: 13, fill: C.muted });
+    txt(heads, 668, 90, "left to do after it", { size: 13, fill: C.muted });
+    txt(heads, 1000, 90, "what you get", { size: 13, fill: C.muted });
+    const fault = g(sPat);
+    line(fault, 625, 98, 625, 532, { stroke: C.red, dash: "6 6", sw: 2 });
+    txt(fault, 625, 90, "outage", { anchor: "middle", size: 13, fill: C.red, weight: 600 });
+
+    function two(parent, x, y, w, a, b, o = {}) {
+      const n = g(parent);
+      n._rect = rect(n, x, y, w, 58, o);
+      if (o.dash) n._rect.setAttribute("stroke-dasharray", "5 5");
+      txt(n, x + w / 2, y + 25, a, { anchor: "middle", size: 13, fill: o.ink });
+      txt(n, x + w / 2, y + 43, b, { anchor: "middle", size: 13, fill: o.ink });
+      return n;
+    }
+    const ready = { stroke: C.green, fill: C.greenBg }, none = { dash: true, fill: "none", ink: C.muted };
+    function row(i, name, data, compute, todo, result) {
+      const y = 102 + i * 110;
+      const base = g(sPat);
+      const frame = rect(base, 30, y, 1140, 100, { fill: "none" });
+      name.forEach((s, k) => txt(base, 44, y + 55 - (name.length - 1) * 11 + k * 22, s, { weight: 600, size: 16 }));
+      const have = [two(sPat, 250, y + 21, 175, ...data), two(sPat, 435, y + 21, 175, ...compute)];
+      const acts = todo.map(([a, b], k) => two(sPat, 640 + k * 115, y + 21, 108, a, b, { stroke: C.yellow }));
+      const res = g(sPat);
+      result.forEach((s, k) => txt(res, 1000, y + 30 + k * 25, s, { size: 13, fill: k === 2 ? C.muted : C.ink }));
+      hide(base, have, acts, res);
+      return { base, frame, have, acts, res };
+    }
+    const backup = row(0, ["backup and", "restore"],
+      ["a backup, taken", "on a schedule", ready], ["no compute", "running", none],
+      [["1. provision", "infra"], ["2. restore", "data"], ["3. switch", "traffic"]],
+      ["RTO: longest", "RPO: the last backup", "cost: lowest"]);
+    const pilot = row(1, ["pilot light"],
+      ["data replicated", "continually", ready], ["no compute", "running", none],
+      [["1. provision", "compute"], ["2. switch", "traffic"]],
+      ["RTO: shorter", "RPO: much shorter", "cost: + replication"]);
+    const skipped = g(sPat);
+    two(skipped, 870, 233, 108, "restore", "data", none);
+    line(skipped, 884, 262, 964, 262, { stroke: C.red, sw: 2.5 });
+    const warm = row(2, ["warm failover"],
+      ["data replicated", "continually", ready], ["compute for", "critical parts", ready],
+      [["1. move", "critical traffic"], ["2. provision", "the rest"], ["3. move", "the rest"]],
+      ["RTO: lower again", "RPO: as pilot light", "cost: + spare capacity"]);
+    const active = row(3, ["multisite", "active-active"],
+      ["data replicated", "both ways", ready], ["serving users", "and writes", ready],
+      [], ["RTO: lowest", "RPO: lowest", "cost: far the highest"]);
+    const noFail = g(sPat);
+    rect(noFail, 640, 453, 338, 58, { stroke: C.green, fill: C.greenBg });
+    txt(noFail, 809, 478, "no failover: site B is already serving", { anchor: "middle", size: 13 });
+    txt(noFail, 809, 496, "affected users start a new session there", { anchor: "middle", size: 13, fill: C.muted });
+    hide(heads, fault, skipped, noFail);
+
+    /* ---------- scene 7: backups outside the account ---------- */
+    const sSafe = g();
+    const acct = rect(sSafe, 280, 140, 540, 300, { fill: "none", stroke: C.line, rx: 16 });
+    const acctLabel = txt(sSafe, 296, 168, "one cloud account", { weight: 600 });
+    const inside = ["servers at site A", "customer data", "backups in the same account"].map((s, i) => box(sSafe, 360, 190 + i * 80, 380, 58, s));
+    const thief = g(sSafe);
+    txt(thief, 130, 262, "attacker", { anchor: "middle", fill: C.red, weight: 600, size: 17 });
+    txt(thief, 130, 284, "holds the root login", { anchor: "middle", fill: C.muted, size: 13 });
+    arrow(thief, 205, 270, 352, 270, C.red);
+    const wiped = [0, 1, 2].map((i) => cross(sSafe, 780, 219 + i * 80, 14));
+    const gone = txt(sSafe, 550, 472, "what the account can delete, the attacker can delete", { anchor: "middle", fill: C.red });
+    const off = g(sSafe);
+    box(off, 900, 270, 240, 80, "backup copy", "another vendor, or your own kit", { stroke: C.green, fill: C.greenBg, size: 16 });
+    txt(off, 1020, 248, "outside the account", { anchor: "middle", fill: C.green, weight: 600 });
+    txt(off, 1020, 380, "tested regularly", { anchor: "middle", size: 13, fill: C.muted });
+    hide(acct, acctLabel, inside, thief, wiped, gone, off);
+
+    /* ---------- scene 8: capacity on the day ---------- */
+    const sCap = g();
+    const poolHead = txt(sCap, 60, 120, "free capacity at site B", { weight: 600 });
+    const cells = [];
+    for (let r = 0; r < 5; r++)
+      for (let c = 0; c < 8; c++) cells.push(el("rect", { x: 60 + c * 56, y: 140 + r * 46, width: 46, height: 36, rx: 4, fill: C.panel, stroke: C.muted, "stroke-width": 1.5 }, sCap));
+    const others = cells.slice(0, 37), mine = cells.slice(37);
+    const rush = txt(sCap, 60, 404, "grey: other companies, failing over at the same moment", { fill: C.muted });
+    const short = g(sCap);
+    txt(short, 60, 440, "the helpdesk asks for 12 servers and gets 3", { fill: C.red, weight: 600 });
+    txt(short, 60, 464, "green: what was left for you", { fill: C.green, size: 13 });
+    const ways = [["reserve capacity", "you pay whether you use it, and not every service offers it"],
+                  ["critical services first", "unlock requests get servers before reports do"],
+                  ["a full spare set, always on", "surest and very costly: load test on it, abort when disaster hits"]]
+      .map(([a, b], i) => box(sCap, 640, 130 + i * 110, 500, 82, a, b, { stroke: C.yellow, size: 16, subSize: 13 }));
+    hide(poolHead, cells, rush, short, ways);
+
+    /* ---------- scene 9: testing, smallest first ---------- */
+    const sTest = g();
+    const stairs = [
+      [60, 320, "1. the pieces, one at a time", ["is data replicating?", "switch the routing", "start compute at B"]],
+      [430, 245, "2. a full mock-up", ["stand-in sites A and B", "simulated traffic", "shut one site down"]],
+      [800, 170, "3. real production", ["trigger a site outage", "outside busy hours", "the real proof"]],
+    ].map(([x, y, title, items], i) => {
+      const s = g(sTest);
+      rect(s, x, y, 340, 170, { stroke: i === 2 ? C.yellow : C.line, sw: i === 2 ? 2.5 : 1.5 });
+      txt(s, x + 20, y + 34, title, { weight: 600, size: 16, fill: i === 2 ? C.yellow : C.ink });
+      items.forEach((t, k) => txt(s, x + 20, y + 70 + k * 32, t, { size: 15 }));
+      return s;
+    });
+    const climb = [arrow(sTest, 230, 315, 424, 270), arrow(sTest, 600, 240, 794, 195)];
+    const first = txt(sTest, 60, 120, "do every cheap, safe test before you switch anything off", { fill: C.green, size: 17, weight: 600 });
+    const cost = txt(sTest, 600, 445, "a lot of work and expense to set up", { anchor: "middle", size: 13, fill: C.muted });
+    hide(stairs, climb, first, cost);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["targets per part", "RPO and RTO"], ["pattern to match", "start with backup"], ["backups out of reach", "and capacity you can get"], ["test it", "pieces, then a site"]].map(([a, b], i) => {
+      const o = g(sRecap), x = 45 + i * 290;
+      box(o, x, 96, 240, 70, a, b, { size: 16, subSize: 13 });
+      if (i) arrow(o, x - 45, 131, x - 5, 131);
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to([regA, regALabel, ...zones], { autoAlpha: 1, stagger: 0.12 }, "<")
+      .to(zoneLinks, { autoAlpha: 1 })
+      .to(oneDead, { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(zones[0]._rect, { stroke: C.red, fill: C.redBg }, "<")
+      .to(oneOk, { autoAlpha: 1 }, "<")
+      .to(oneOk, { autoAlpha: 0, duration: 0.3 }, "+=1")
+      .to(allDead, { autoAlpha: 1, duration: 0.3 })
+      .to([zones[1]._rect, zones[2]._rect], { stroke: C.red, fill: C.redBg }, "<")
+      .to(regA, { stroke: C.red }, "<")
+      .to(zoneLinks, { autoAlpha: 0 }, "<")
+      .to(allBad, { autoAlpha: 1 }, "<")
+      .to([far, regB, siteDef], { autoAlpha: 1, stagger: 0.25 }, "+=0.5");
+
+    step();
+    tl.to(sSite, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(axis, { autoAlpha: 1 })
+      .to(backups, { autoAlpha: 1, stagger: 0.3 })
+      .to(boom, { autoAlpha: 1 }, "+=0.3")
+      .to(lost, { autoAlpha: 1 }, "+=0.2")
+      .to(rpo, { autoAlpha: 1 })
+      .to(down, { autoAlpha: 1, stagger: 0.35 }, "+=0.5")
+      .to(up, { autoAlpha: 1 })
+      .to(rto, { autoAlpha: 1 });
+
+    step();
+    tl.to(sTime, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(wish, { autoAlpha: 1 })
+      .to([strike, never], { autoAlpha: 1 }, "+=0.5")
+      .to(barLabel, { autoAlpha: 1 }, "+=0.3")
+      .to(bars, { autoAlpha: 1, stagger: 0.4 })
+      .to(who, { autoAlpha: 1 }, "+=0.3")
+      .to(parts, { autoAlpha: 1, stagger: 0.35 });
+
+    step();
+    tl.to(sCost, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([heads, backup.base], { autoAlpha: 1 })
+      .to(backup.have, { autoAlpha: 1, stagger: 0.25 })
+      .to(fault, { autoAlpha: 1 }, "+=0.5")
+      .to(backup.acts, { autoAlpha: 1, stagger: 0.6 }, "+=0.2")
+      .to(backup.res, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(pilot.base, { autoAlpha: 1 }, "<")
+      .to(pilot.have, { autoAlpha: 1, stagger: 0.25 })
+      .to(pilot.have[0]._rect, { stroke: C.yellow, duration: 0.4 })
+      .to(pilot.acts, { autoAlpha: 1, stagger: 0.6 }, "+=0.3")
+      .to(skipped, { autoAlpha: 1 }, "+=0.3")
+      .to(pilot.res, { autoAlpha: 1 }, "+=0.3")
+      .to(pilot.have[0]._rect, { stroke: C.green, duration: 0.4 }, "<");
+
+    step();
+    tl.to(warm.base, { autoAlpha: 1 }, "<")
+      .to(skipped, { autoAlpha: 0.45 }, "<")
+      .to(warm.have, { autoAlpha: 1, stagger: 0.3 })
+      .to(warm.have[1]._rect, { stroke: C.yellow, duration: 0.4 })
+      .to(warm.acts[0], { autoAlpha: 1 }, "+=0.4")
+      .to(warm.acts.slice(1), { autoAlpha: 1, stagger: 0.6 }, "+=0.7")
+      .to(warm.res, { autoAlpha: 1 }, "+=0.3")
+      .to(warm.have[1]._rect, { stroke: C.green, duration: 0.4 }, "<");
+
+    step();
+    tl.to(active.base, { autoAlpha: 1 }, "<")
+      .to(active.have, { autoAlpha: 1, stagger: 0.4 })
+      .to(noFail, { autoAlpha: 1 }, "+=0.6")
+      .to(active.res, { autoAlpha: 1 }, "+=0.5")
+      .to(active.frame, { stroke: C.yellow }, "+=0.3");
+
+    step();
+    tl.to(sPat, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([acct, acctLabel, ...inside], { autoAlpha: 1, stagger: 0.15 })
+      .to(off, { autoAlpha: 1 }, "+=0.3")
+      .to(thief, { autoAlpha: 1 }, "+=0.6")
+      .to(wiped, { autoAlpha: 1, duration: 0.3, stagger: 0.4 }, "+=0.3")
+      .to(inside.map((b) => b._rect), { stroke: C.red, fill: C.redBg, duration: 0.3, stagger: 0.4 }, "<")
+      .to(acct, { stroke: C.red }, "<")
+      .to(gone, { autoAlpha: 1 });
+
+    step();
+    tl.to(sSafe, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([poolHead, ...cells], { autoAlpha: 1, duration: 0.3, stagger: 0.008 })
+      .to(others, { fill: C.muted, duration: 0.2, stagger: 0.04 }, "+=0.3")
+      .to(rush, { autoAlpha: 1 }, "<")
+      .to(mine, { fill: C.greenBg, stroke: C.green, duration: 0.3 })
+      .to(short, { autoAlpha: 1 })
+      .to(ways, { autoAlpha: 1, stagger: 0.5 }, "+=0.4");
+
+    step();
+    tl.to(sCap, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(first, { autoAlpha: 1 })
+      .to(stairs[0], { autoAlpha: 1 }, "+=0.2")
+      .to([climb[0], stairs[1], cost], { autoAlpha: 1, stagger: 0.2 }, "+=0.9")
+      .to([climb[1], stairs[2]], { autoAlpha: 1, stagger: 0.2 }, "+=0.9");
+
+    step();
+    tl.to(sTest, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.3 });
+  },
+});
+</script>
+</body>
+</html>

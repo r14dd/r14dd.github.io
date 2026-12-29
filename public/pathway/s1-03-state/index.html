@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How state moves through the harness</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s1-03-state",
+  minutes: 7,
+  credit: "After Koenigstein, Harness Engineering, ch. 2. The expense-claim example is invented.",
+  steps: [
+    { title: "The agent dies halfway through a payment",
+      text: "A finance helpdesk agent is reimbursing claim 318. The payment request goes out, then the process crashes before writing down the result. A new process starts, and the model remembers nothing. Was the money sent, and is it safe to send it again?" },
+    { title: "Four kinds of state, four lifetimes",
+      text: "<em>Model context</em> lasts one call. <em>Workflow state</em> is where the task stands. <em>Operational state</em> is the world outside: files, services, approvals. <em>Durable state</em> is what you deliberately keep beyond the run, so you can resume or audit it." },
+    { title: "The model decides only on what it is shown",
+      text: "It cannot know where the task is, what already happened or what awaits approval unless the harness shows it. The harness decides what exists, what persists and which moves are allowed. What one call gets to see is a <em>projection</em> of that state." },
+    { title: "A run id finds the task. It grants nothing",
+      text: "The client sends a task and a login token, never trusted state. The server creates the run and returns its id. Each later request is authenticated and matched to the run's tenant (the owning unit), so another tenant holding the right id is refused." },
+    { title: "An approval names one exact action",
+      text: "Paying has a <em>side effect</em>: it changes something outside. So the harness stores the proposal as a pending action with its own id, arguments and run, and tells the model approval is required. The record then says who approved what." },
+    { title: "The task outlives the process",
+      text: "Rewind, and let the crash come early, before any payment. Process 2 rebuilds the position from stored data and stops to wait for the manager. Later, process 3 picks it up. Only data crosses between them, and each builds a fresh model context." },
+    { title: "Claim the key before you touch the money",
+      text: "Retries and resumes can deliver one call twice. So the harness first reserves a unique <em>idempotency key</em> for the effect. New: execute. In flight: do not execute again. Committed: return the recorded result. Our crashed payment is in flight." },
+    { title: "Three records, three write rules",
+      text: "A <em>checkpoint</em> says where to continue, so a newer one replaces it. <em>History</em> says what happened, so it is only appended to. <em>Commitments</em> hold what must not happen twice, like an approval or a claimed key, and are never simply overwritten." },
+    { title: "Snapshot long histories, keep the log",
+      text: "Replaying thousands of events on every resume gets slow and costly. Save a snapshot of the state now and then, and replay only what came after it. The log stays: if a snapshot is corrupt, start from an earlier trusted one and replay from there." },
+    { title: "Agents hand off through the harness",
+      text: "Give receipt checking to a subagent. The two share no context: the harness hands each a scoped slice. The subagent's finding is written to the run's shared state, tagged with who produced it, and shows up in the lead's next call." },
+    { title: "What to remember",
+      text: "The model works from a projection; the harness owns the real state. To resume: authenticate the caller, rebuild where the task stands from stored data, check what is already committed, and only then build the context. That order stops a second payment." },
+  ],
+  quiz: [
+    { q: "A caller sends a valid run id. What lets them reach the run?",
+      options: ["The id alone, since it is hard to guess", "Saying which user created it", "Authenticating within the owning tenant"], answer: 2,
+      why: "The id locates the run. It does not authorize anyone." },
+    { q: "A resumed run finds its payment marked in flight. What happens?",
+      options: ["The harness does not execute it again", "The harness sends it once more", "The model recalls whether it was sent"], answer: 0,
+      why: "That effect is already claimed, so it must not run a second time." },
+    { q: "Which record is meant to be replaced by a newer value?",
+      options: ["The event history", "The checkpoint", "The claimed idempotency key"], answer: 1,
+      why: "A checkpoint only answers where to continue now." },
+    { q: "How does the lead agent learn what a subagent found?",
+      options: ["It reads the subagent's context", "The two models share memory", "From shared state the harness controls"], answer: 2,
+      why: "A handoff is a state change that the harness performs." },
+  ],
+  build({ C, el, g, txt, para, rect, line, arrow, box, chip, hide, tl, step }) {
+    /* A line that is drawn from the left by tweening scaleX to 1. */
+    const sweep = (parent, x1, x2, y, color, o = {}) => {
+      const s = line(parent, x1, y, x2, y, Object.assign({ stroke: color, sw: 2.5 }, o));
+      gsap.set(s, { scaleX: 0, transformOrigin: "0% 50%" });
+      return s;
+    };
+
+    /* ---------- scene 0: the crash ---------- */
+    const sCrash = g();
+    const p1Label = txt(sCrash, 60, 175, "process 1", { fill: C.muted });
+    const run1 = [[190, "read claim 318"], [420, "manager approved"], [650, "send 640"]].map(([x, s]) => chip(sCrash, x, 155, 180, s));
+    const runArrows = [arrow(sCrash, 374, 170, 416, 170), arrow(sCrash, 604, 170, 646, 170), arrow(sCrash, 834, 170, 896, 170, C.red)];
+    const crash = box(sCrash, 900, 140, 160, 60, "crash", "result never recorded", { stroke: C.red, fill: C.redBg });
+    const pay = g(sCrash);
+    arrow(pay, 740, 190, 740, 246);
+    box(pay, 650, 250, 180, 62, "payments system", "outside the agent");
+    const arrived = txt(sCrash, 848, 286, "did it arrive?", { fill: C.yellow, weight: 600 });
+    const p2 = g(sCrash);
+    line(p2, 60, 356, 1140, 356, { stroke: C.line });
+    txt(p2, 60, 435, "process 2", { fill: C.muted });
+    box(p2, 190, 395, 260, 70, "model context", "empty: it remembers nothing", { stroke: C.blue });
+    const again = g(sCrash);
+    arrow(again, 456, 430, 644, 430);
+    box(again, 650, 395, 180, 70, "send 640?", "safe, or paid twice?", { stroke: C.yellow });
+    hide(p1Label, run1, runArrows, crash, pay, arrived, p2, again);
+
+    /* ---------- scene 1: four lifetimes ---------- */
+    const sLife = g();
+    const marks = [[450, "run starts"], [900, "run ends"]].map(([x, s]) => {
+      const m = g(sLife);
+      line(m, x, 108, x, 470, { stroke: C.muted, dash: "4 5" });
+      txt(m, x, 96, s, { anchor: "middle", size: 13, fill: C.muted });
+      return m;
+    });
+    const names = [["model context", "what the model sees now"], ["workflow state", "where the task stands"],
+                   ["operational state", "the world outside"], ["durable state", "kept on purpose"]].map(([a, b], i) => {
+      const o = g(sLife), y = 158 + i * 88;
+      txt(o, 60, y, a, { weight: 600, fill: i === 0 ? C.blue : i === 3 ? C.yellow : C.ink });
+      txt(o, 60, y + 20, b, { size: 13, fill: C.muted });
+      return o;
+    });
+    const bar = (x, y, w, o) => {
+      const r = rect(sLife, x, y, w, 36, o);
+      gsap.set(r, { scaleX: 0, transformOrigin: "0% 50%" });
+      return r;
+    };
+    const calls = [465, 575, 685, 795].map((x) => bar(x, 148, 80, { stroke: C.blue, fill: C.blueBg }));
+    const callText = calls.map((_, i) => txt(sLife, 505 + i * 110, 171, `call ${i + 1}`, { anchor: "middle", size: 12 }));
+    const wf = bar(450, 236, 450, { stroke: C.ink });
+    const op = bar(300, 324, 850, { stroke: C.muted });
+    const du = bar(530, 412, 620, { stroke: C.yellow, fill: C.yellowBg });
+    const inBar = [[675, 259, "step, retries, pending actions"], [725, 347, "payments system: lives outside the process"], [840, 435, "records that stay after the run"]]
+      .map(([x, y, s]) => txt(sLife, x, y, s, { anchor: "middle", size: 13 }));
+    const time = g(sLife);
+    arrow(time, 300, 500, 1150, 500);
+    txt(time, 1150, 524, "time", { anchor: "end", size: 13, fill: C.muted });
+    hide(marks, names, callText, inBar, time);
+
+    /* ---------- scene 2: the projection ---------- */
+    const sView = g();
+    const vault = g(sView);
+    rect(vault, 70, 95, 500, 440, { stroke: C.yellow });
+    txt(vault, 90, 125, "what the harness holds", { fill: C.yellow, weight: 600 });
+    const items = ["claim 318: 640 to Leyla", "other employees' claims", "next step: send the payment", "retry count: 1",
+                   "approval: the manager said yes", "full event history", "runs of other tenants"];
+    const held = items.map((s, i) => chip(vault, 150, 150 + i * 52, 340, s));
+    const view = g(sView);
+    rect(view, 760, 150, 380, 270, { stroke: C.blue });
+    txt(view, 950, 182, "what the model sees on this call", { anchor: "middle", fill: C.blue, weight: 600 });
+    const proj = g(sView);
+    arrow(proj, 582, 285, 748, 285);
+    txt(proj, 665, 270, "projection", { anchor: "middle", fill: C.muted });
+    const picked = [0, 2, 4];
+    const copies = picked.map((i) => chip(sView, 150, 150 + i * 52, 340, items[i], { stroke: C.blue, fill: C.blueBg }));
+    hide(vault, view, proj, copies);
+
+    /* ---------- scene 3: identity ---------- */
+    const sId = g();
+    const opA = box(sId, 60, 130, 300, 80, "retail banking operator", "tenant: retail");
+    const gate = box(sId, 480, 250, 260, 100, "harness", "authenticates, matches tenant", { stroke: C.yellow });
+    const req = g(sId);
+    arrow(req, 366, 180, 488, 246);
+    txt(req, 440, 196, "task + token", { size: 13, fill: C.muted });
+    const theRun = g(sId);
+    arrow(theRun, 746, 300, 864, 300);
+    txt(theRun, 805, 286, "creates", { anchor: "middle", size: 13, fill: C.muted });
+    box(theRun, 870, 250, 270, 100, "run for claim 318", "owned by tenant: retail");
+    const idA = chip(sId, 510, 210, 150, "run id: r-318", { stroke: C.yellow });
+    const okA = txt(sId, 300, 236, "allowed", { fill: C.green, weight: 600 });
+    const other = box(sId, 60, 390, 300, 80, "caller from another unit", "tenant: treasury");
+    const idB = chip(sId, 135, 348, 150, "run id: r-318", { stroke: C.red });
+    const no = g(sId);
+    arrow(no, 366, 415, 488, 354, C.red);
+    txt(no, 450, 415, "right id, wrong tenant: refused", { fill: C.red, weight: 600 });
+    const role = txt(sId, 610, 484, "approving the payment needs its own role check", { anchor: "middle", size: 13, fill: C.muted });
+    hide(opA, gate, req, theRun, idA, okA, other, idB, no, role);
+
+    /* ---------- scene 4: a stored pending action ---------- */
+    const sAct = g();
+    const M = box(sAct, 60, 190, 230, 90, "model", "proposes: pay 640", { stroke: C.blue });
+    const Hn = box(sAct, 400, 190, 250, 90, "harness", "this tool has a side effect", { stroke: C.yellow });
+    const ask = arrow(sAct, 296, 220, 394, 220);
+    const card = g(sAct);
+    arrow(card, 656, 235, 752, 225);
+    const cardRect = rect(card, 760, 110, 380, 220, { stroke: C.yellow });
+    txt(card, 785, 145, "pending action A-7", { weight: 600, size: 17 });
+    [["tool", "send_payment"], ["arguments", "Leyla, 640"], ["run", "claim 318"], ["status", ""]].forEach(([a, b], i) => {
+      txt(card, 785, 186 + i * 36, a, { fill: C.muted });
+      txt(card, 890, 186 + i * 36, b);
+    });
+    const waiting = txt(card, 890, 294, "waiting for approval", { fill: C.yellow });
+    const approved = txt(sAct, 890, 294, "approved by the manager", { fill: C.green, weight: 600 });
+    const reply = g(sAct);
+    arrow(reply, 394, 255, 296, 255);
+    txt(reply, 345, 308, "“approval required”", { anchor: "middle", size: 13, fill: C.muted });
+    const waits = txt(sAct, 60, 372, "The model carries on. The action waits outside the run.", { fill: C.muted });
+    const boss = g(sAct);
+    box(boss, 760, 420, 380, 70, "manager", "approves action A-7, and only that", { stroke: C.green });
+    arrow(boss, 950, 414, 950, 338, C.green);
+    hide(M, Hn, ask, card, approved, reply, waits, boss);
+
+    /* ---------- scene 5: three processes ---------- */
+    const sProc = g();
+    const procs = [90, 465, 840].map((x, i) => box(sProc, x, 110, 270, 110, `process ${i + 1}`, "builds its own model context"));
+    const fates = [[225, "dies early", C.red], [600, "stops and waits", C.yellow], [975, "finishes the task", C.green]]
+      .map(([x, s, c]) => txt(sProc, x, 96, s, { anchor: "middle", fill: c, weight: 600 }));
+    const store = g(sProc);
+    rect(store, 90, 380, 1020, 140, { stroke: C.yellow });
+    txt(store, 110, 408, "stored outside every process", { fill: C.yellow, weight: 600 });
+    const flow = (x, up, label, side) => {
+      const o = g(sProc);
+      if (up) arrow(o, x, 374, x, 228); else arrow(o, x, 228, x, 374);
+      txt(o, x + side * 10, 300, label, { size: 13, fill: C.muted, anchor: side < 0 ? "end" : "start" });
+      return o;
+    };
+    const save1 = flow(225, false, "saves", 1), load2 = flow(540, true, "loads", -1),
+          save2 = flow(660, false, "saves", 1), load3 = flow(975, true, "loads", 1);
+    const kept1 = [chip(sProc, 110, 428, 250, "checkpoint: next is step 2"), chip(sProc, 110, 472, 250, "the messages so far")];
+    const kept2 = chip(sProc, 485, 450, 250, "status: waiting for approval", { stroke: C.yellow });
+    const yes = g(sProc);
+    chip(yes, 735, 320, 170, "manager says yes", { stroke: C.green });
+    arrow(yes, 832, 354, 898, 444, C.green);
+    const kept3 = chip(sProc, 860, 450, 230, "approval for A-7", { stroke: C.green });
+    hide(procs, fates, store, save1, load2, save2, load3, kept1, kept2, yes, kept3);
+
+    /* ---------- scene 6: idempotency ---------- */
+    const sKey = g();
+    const key = chip(sKey, 420, 110, 360, "idempotency key: pay-claim-318", { stroke: C.yellow, h: 36, size: 15 });
+    const states = [["new", "reserve it, then execute"], ["in flight", "do not execute again"], ["committed", "hand back the saved result"]]
+      .map(([a, b], i) => box(sKey, 90 + i * 375, 210, 270, 90, a, b, { size: 17, subSize: 13 }));
+    const moves = [[366, 459, "reserved"], [741, 834, "result saved"]].map(([x1, x2, s]) => {
+      const o = g(sKey);
+      arrow(o, x1, 255, x2, 255);
+      txt(o, (x1 + x2) / 2 - 3, 243, s, { anchor: "middle", size: 12, fill: C.muted });
+      return o;
+    });
+    const callers = [["first call: pays", C.green], ["retry: turned away", C.red], ["retry: gets the result", C.green]]
+      .map(([s, c], i) => chip(sKey, 115 + i * 375, 332, 220, s, { stroke: c }));
+    const ours = g(sKey);
+    arrow(ours, 600, 420, 600, 372, C.yellow);
+    txt(ours, 600, 442, "the payment that crashed at the start sits here", { anchor: "middle", fill: C.yellow, weight: 600 });
+    const carries = txt(sKey, 600, 500, "The payment call itself is sent with the same key.", { anchor: "middle", fill: C.muted });
+    hide(key, states, moves, callers, ours, carries);
+
+    /* ---------- scene 7: three write rules ---------- */
+    const sWrite = g();
+    const cols = [["checkpoint", "replaced", "where do I continue?"], ["event history", "appended", "how did we get here?"],
+                  ["commitments", "inserted once", "may this still run?"]].map(([a, b, c], i) => {
+      const o = g(sWrite), x = 240 + i * 360;
+      txt(o, x, 112, a, { anchor: "middle", weight: 600, size: 17 });
+      txt(o, x, 136, b, { anchor: "middle", fill: C.yellow });
+      txt(o, x, 500, c, { anchor: "middle", fill: C.muted });
+      return o;
+    });
+    const slot = rect(sWrite, 80, 170, 320, 56);
+    const next = ["next: check policy", "next: wait for approval", "next: send payment"]
+      .map((s) => txt(sWrite, 240, 203, s, { anchor: "middle" }));
+    const log = ["claim 318 read", "policy checked", "approval requested", "manager approved", "payment reserved"]
+      .map((s, i) => chip(sWrite, 440, 170 + i * 46, 320, s));
+    const facts = ["approval for A-7", "key pay-claim-318 claimed"].map((s, i) => chip(sWrite, 800, 170 + i * 46, 320, s, { stroke: C.green }));
+    const dupe = chip(sWrite, 800, 376, 320, "claim key pay-claim-318 again", { stroke: C.red, fill: C.redBg });
+    const rejected = txt(sWrite, 960, 332, "rejected: it is already there", { anchor: "middle", fill: C.red, size: 13 });
+    hide(cols, slot, next, log, facts, dupe, rejected);
+
+    /* ---------- scene 8: snapshots ---------- */
+    const sSnap = g();
+    const logLabel = txt(sSnap, 120, 134, "event log, only ever appended to", { fill: C.muted });
+    const events = Array.from({ length: 30 }, (_, i) => rect(sSnap, 120 + i * 32, 240, 22, 44, { rx: 3, stroke: C.muted }));
+    const snaps = [[435, "snapshot A"], [755, "snapshot B"]].map(([x, s]) => {
+      const o = g(sSnap);
+      o._chip = chip(o, x - 60, 172, 120, s, { stroke: C.teal });
+      line(o, x, 202, x, 292, { stroke: C.teal, dash: "4 4" });
+      return o;
+    });
+    const spans = [[120, 330, C.red, "no snapshot: replay everything, slower as the log grows"],
+                   [755, 390, C.green, "load B, replay only what came after"],
+                   [435, 450, C.yellow, "B is corrupt: load A, replay from there"]].map(([x, y, c, s]) => {
+      const sw = sweep(sSnap, x, 1070, y, c);
+      const label = txt(sSnap, (x + 1070) / 2, y + 24, s, { anchor: "middle", fill: c, size: 14 });
+      return { sw, label };
+    });
+    const broken = sweep(sSnap, 701, 809, 187, C.red);
+    hide(logLabel, events, snaps, spans.map((s) => s.label));
+
+    /* ---------- scene 9: lead and subagent ---------- */
+    const sTeam = g();
+    const agents = [[60, "lead agent", "claim 318: 640"], [820, "receipt subagent", "the receipt for 318"]].map(([x, a, b]) => {
+      const o = g(sTeam);
+      rect(o, x, 110, 320, 200, { stroke: C.blue });
+      txt(o, x + 160, 142, a, { anchor: "middle", fill: C.blue, weight: 600 });
+      chip(o, x + 10, 170, 300, b);
+      return o;
+    });
+    const noLink = g(sTeam);
+    line(noLink, 390, 160, 810, 160, { stroke: C.red, dash: "6 6" });
+    txt(noLink, 600, 145, "no shared memory between the two", { anchor: "middle", fill: C.red, size: 13 });
+    const shared = g(sTeam);
+    rect(shared, 380, 360, 440, 160, { stroke: C.yellow });
+    txt(shared, 600, 388, "the run's shared state, held by the harness", { anchor: "middle", fill: C.yellow, weight: 600 });
+    chip(shared, 450, 404, 300, "task: claim 318");
+    const slices = [[376, 396, 300, 318, 268, "end"], [824, 396, 900, 318, 932, "start"]].map(([x1, y1, x2, y2, tx, anchor]) => {
+      const o = g(sTeam);
+      arrow(o, x1, y1, x2, y2);
+      txt(o, tx, 368, "scoped slice", { anchor, size: 13, fill: C.muted });
+      return o;
+    });
+    const finding = chip(sTeam, 830, 230, 300, "receipt matches, by subagent", { stroke: C.green, fill: C.greenBg });
+    const seen = chip(sTeam, 450, 450, 300, "receipt matches, by subagent", { stroke: C.green, fill: C.greenBg });
+    hide(agents, noLink, shared, slices, finding, seen);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = ["authenticate the caller", "rebuild the task state", "check what is committed", "then build the context"].map((s, i) => {
+      const o = g(sRecap), x = 60 + i * 280, hot = i === 2;
+      rect(o, x, 100, 240, 62, { stroke: hot ? C.yellow : C.line, sw: hot ? 2.5 : 1.5 });
+      txt(o, x + 120, 137, s, { anchor: "middle", size: 16, weight: hot ? 600 : 400, fill: hot ? C.yellow : C.ink });
+      if (i) arrow(o, x - 36, 131, x - 5, 131);
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to([p1Label, run1[0]], { autoAlpha: 1 }, "<")
+      .to([runArrows[0], run1[1], runArrows[1], run1[2]], { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(pay, { autoAlpha: 1 })
+      .to([runArrows[2], crash], { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(arrived, { autoAlpha: 1 })
+      .to(p2, { autoAlpha: 1 }, "+=0.6")
+      .to(again, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sCrash, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([...marks, names[0]], { autoAlpha: 1, duration: 0.3 })
+      .to(calls, { scaleX: 1, duration: 0.25, stagger: 0.25 })
+      .to(callText, { autoAlpha: 1, duration: 0.25, stagger: 0.25 }, "<0.15")
+      .to(names[1], { autoAlpha: 1, duration: 0.3 })
+      .to(wf, { scaleX: 1, duration: 0.6 })
+      .to(inBar[0], { autoAlpha: 1, duration: 0.25 })
+      .to([names[2], time], { autoAlpha: 1, duration: 0.3 })
+      .to(op, { scaleX: 1, duration: 0.7 })
+      .to(inBar[1], { autoAlpha: 1, duration: 0.25 })
+      .to(names[3], { autoAlpha: 1, duration: 0.3 })
+      .to(du, { scaleX: 1, duration: 0.7 })
+      .to(inBar[2], { autoAlpha: 1, duration: 0.25 });
+
+    step();
+    tl.to(sLife, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(vault, { autoAlpha: 1 })
+      .to([view, proj], { autoAlpha: 1 }, "+=0.4")
+      .to(picked.map((i) => held[i]._rect), { stroke: C.blue, duration: 0.3, stagger: 0.15 }, "+=0.4")
+      .to(copies, { autoAlpha: 1, duration: 0.2 });
+    copies.forEach((c, k) => tl.to(c, { x: 630, y: 205 + k * 58 - (150 + picked[k] * 52), duration: 0.9, ease: "power2.inOut" }, k ? "<0.25" : ">"));
+
+    step();
+    tl.to(sView, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([opA, gate], { autoAlpha: 1 })
+      .to(req, { autoAlpha: 1 })
+      .to(theRun, { autoAlpha: 1 }, "+=0.2")
+      .to(idA, { autoAlpha: 1, duration: 0.3 })
+      .to(idA, { x: -375, y: 12, duration: 0.7, ease: "power2.inOut" })
+      .to(okA, { autoAlpha: 1, duration: 0.3 })
+      .to([other, idB], { autoAlpha: 1 }, "+=0.5")
+      .to(no, { autoAlpha: 1 }, "+=0.3")
+      .to(role, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sId, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([M, Hn], { autoAlpha: 1 })
+      .to(ask, { autoAlpha: 1 })
+      .to(card, { autoAlpha: 1 }, "+=0.3")
+      .to(reply, { autoAlpha: 1 }, "+=0.4")
+      .to(waits, { autoAlpha: 1 }, "+=0.2")
+      .to(boss, { autoAlpha: 1 }, "+=0.7")
+      .to(waiting, { autoAlpha: 0, duration: 0.2 }, "+=0.3")
+      .to(approved, { autoAlpha: 1, duration: 0.3 })
+      .to(cardRect, { stroke: C.green, duration: 0.3 }, "<");
+
+    step();
+    tl.to(sAct, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([store, procs[0]], { autoAlpha: 1 })
+      .to([save1, ...kept1], { autoAlpha: 1, duration: 0.3, stagger: 0.12 })
+      .to(procs[0]._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "+=0.3")
+      .to(fates[0], { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(procs[1], { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(load2, { autoAlpha: 1, duration: 0.3 })
+      .to([save2, kept2, fates[1]], { autoAlpha: 1, duration: 0.3, stagger: 0.15 }, "+=0.3")
+      .to([yes, kept3], { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "+=0.5")
+      .to(procs[2], { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(load3, { autoAlpha: 1, duration: 0.3 })
+      .to(procs[2]._rect, { stroke: C.green, duration: 0.3 })
+      .to(fates[2], { autoAlpha: 1, duration: 0.3 }, "<");
+
+    step();
+    tl.to(sProc, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([key, ...states], { autoAlpha: 1, duration: 0.3, stagger: 0.12 })
+      .to(states[0]._rect, { stroke: C.green, duration: 0.3 })
+      .to(callers[0], { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(moves[0], { autoAlpha: 1, duration: 0.3 }, "+=0.4")
+      .to(states[1]._rect, { stroke: C.yellow, fill: C.yellowBg, duration: 0.3 })
+      .to(callers[1], { autoAlpha: 1, duration: 0.3 }, "+=0.4")
+      .to(moves[1], { autoAlpha: 1, duration: 0.3 }, "+=0.5")
+      .to(states[2]._rect, { stroke: C.green, duration: 0.3 })
+      .to(callers[2], { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(ours, { autoAlpha: 1 }, "+=0.4")
+      .to(carries, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sKey, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([...cols, slot, next[0]], { autoAlpha: 1, duration: 0.3 })
+      .to(log[0], { autoAlpha: 1, duration: 0.3 })
+      .to(log[1], { autoAlpha: 1, duration: 0.3 }, "+=0.2")
+      .to(next[0], { autoAlpha: 0, duration: 0.2 }, "+=0.2")
+      .to(next[1], { autoAlpha: 1, duration: 0.2 })
+      .to(log[2], { autoAlpha: 1, duration: 0.3 }, "<")
+      .to([log[3], facts[0]], { autoAlpha: 1, duration: 0.3 }, "+=0.4")
+      .to(next[1], { autoAlpha: 0, duration: 0.2 }, "+=0.2")
+      .to(next[2], { autoAlpha: 1, duration: 0.2 })
+      .to([log[4], facts[1]], { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(dupe, { autoAlpha: 1, duration: 0.3 }, "+=0.5")
+      .to(dupe, { y: -108, duration: 0.6, ease: "power2.in" })
+      .to(rejected, { autoAlpha: 1, duration: 0.3 })
+      .to(dupe, { y: -20, duration: 0.5 }, "<");
+
+    step();
+    tl.to(sWrite, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(logLabel, { autoAlpha: 1, duration: 0.3 })
+      .to(events, { autoAlpha: 1, duration: 0.1, stagger: 0.025 })
+      .to(spans[0].sw, { scaleX: 1, duration: 1.1, ease: "none" })
+      .to(spans[0].label, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(snaps, { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "+=0.3")
+      .to(spans[1].sw, { scaleX: 1, duration: 0.5 }, "+=0.2")
+      .to(spans[1].label, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(broken, { scaleX: 1, duration: 0.3 }, "+=0.8")
+      .to(snaps[1]._chip._rect, { stroke: C.red, duration: 0.3 }, "<")
+      .to([spans[1].sw, spans[1].label], { opacity: 0.7, duration: 0.3 }, "<")
+      .to(spans[2].sw, { scaleX: 1, duration: 0.7 })
+      .to(spans[2].label, { autoAlpha: 1, duration: 0.3 }, "<");
+
+    step();
+    tl.to(sSnap, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([shared, ...agents], { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to(noLink, { autoAlpha: 1, duration: 0.3 })
+      .to(slices, { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "+=0.3")
+      .to(finding, { autoAlpha: 1, duration: 0.3 }, "+=0.5")
+      .to(finding, { x: -380, y: 220, duration: 0.9, ease: "power2.inOut" }, "+=0.3")
+      .to(seen, { autoAlpha: 1, duration: 0.2 }, "+=0.5")
+      .to(seen, { x: -380, y: -220, duration: 0.9, ease: "power2.inOut" });
+
+    step();
+    tl.to(sTeam, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.6 });
+  },
+});
+</script>
+</body>
+</html>

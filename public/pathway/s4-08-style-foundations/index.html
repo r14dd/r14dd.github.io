@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Styles: monolith or distributed</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s4-08-style-foundations",
+  minutes: 7,
+  credit: "After Richards & Ford, Fundamentals of Software Architecture, 2nd ed., ch. 9. The access-request tool is invented.",
+  steps: [
+    { title: "One new rule, and nobody knows what breaks",
+      text: "A bank's access-request tool grew by quick fixes: screens call the database directly and rules live everywhere. Add a second approver and the effects ripple anywhere. A system with no discernible structure is called a <em>Big Ball of Mud</em>." },
+    { title: "A style is a name for a whole shape",
+      text: "An <em>architecture style</em> names many choices at once: how components are arranged, how it deploys and talks, where data lives, and what that makes good or bad. A <em>pattern</em> is narrower: one solution to a problem in its context." },
+    { title: "First cut: frontend from backend",
+      text: "A <em>unitary</em> system is one piece on one machine, now rare outside embedded devices. As features pile up, concerns have to separate. <em>Client/server</em>, or two-tier, splits frontend from backend. <em>Three-tier</em> adds an application server between them." },
+    { title: "Cut by layer, or cut by domain",
+      text: "<em>Top-level partitioning</em> is one of the first decisions. <em>Technical</em>: by capability, so one workflow is smeared across layers. <em>Domain</em>: by workflow, so this change lands in one place. Neither is more correct; the industry has been moving to domain." },
+    { title: "Systems copy the way people talk",
+      text: "<em>Conway's law</em>: a design ends up copying how its builders communicate. Teams split by skill tend to produce layers. The <em>inverse Conway maneuver</em> turns it around: evolve teams and architecture together, toward the structure you want." },
+    { title: "Four kinds of team",
+      text: "That idea is now called <em>team topologies</em>. A <em>stream-aligned</em> team owns one line of business work and should move fast. The other three kinds exist to remove friction for it, each in a different way." },
+    { title: "One deployment unit, or many",
+      text: "A <em>monolith</em> ships all its code as one unit. A <em>distributed</em> system is several units talking over remote protocols. It is much stronger on performance, scale and availability, but it meets the <em>fallacies</em>: things people assume that are false." },
+    { title: "The network is not what you assume",
+      text: "Calls get lost, so services need timeouts. A remote call takes milliseconds, not microseconds. Oversized replies eat bandwidth. Mixed hardware drops packets. And the network is <em>not secure</em>: every endpoint, internal ones too, must reject bad requests." },
+    { title: "It keeps changing, and many people run it",
+      text: "A small overnight network change can break every timing assumption. A large company has dozens of network administrators, not one. And a call that fails between services is very hard to debug without logs, so <em>observability</em> is not optional." },
+    { title: "It costs more, and updates get harder",
+      text: "Remote calls cost money in extra infrastructure. Changing what services send each other means <em>versioning</em>, with old versions to support and retire. A <em>compensating update</em>, which reverses the others when one fails, can fail too." },
+    { title: "What to remember",
+      text: "A style is a named bundle of structure and trade-offs. Cut the top level by layer or by domain, knowing teams and system mirror each other. Go distributed for what it buys, and budget for the network, the attackers, the operators and the data." },
+  ],
+  quiz: [
+    { q: "One workflow change edits screens, rules and storage code. Why?",
+      options: ["The system must be distributed", "The top level is cut by technical capability", "The team skipped versioning"], answer: 1,
+      why: "Technical partitioning smears one domain across the layers." },
+    { q: "Teams are split into UI, backend and database. What does Conway's law predict?",
+      options: ["Components built around domains", "Many independent services", "A system split the same way"], answer: 2,
+      why: "A design copies how its builders communicate." },
+    { q: "You split a monolith into services on the internal network. What must be secured?",
+      options: ["Every endpoint, including service-to-service", "Only the public entry point, as before", "Nothing new, the firewall surrounds them"], answer: 0,
+      why: "Each unit adds endpoints that must refuse unknown or bad requests." },
+    { q: "An approval grants two permissions. The second fails. What should the design assume?",
+      options: ["Undoing the first always works", "Undoing the first can fail too", "The network will not fail twice"], answer: 1,
+      why: "Plan recovery for when the update and its undo both fail." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, hide, tl, step }) {
+    /* a false belief that gets struck through: the text plus the red line over it */
+    function belief(parent, x, y, s) {
+      const t = txt(parent, x, y, s, { weight: 600 });
+      const cut = line(parent, x - 3, y - 5, x + t.getComputedTextLength() + 3, y - 5, { stroke: C.red, sw: 1.5 });
+      gsap.set(cut, { scaleX: 0, transformOrigin: "0% 50%" });
+      return cut;
+    }
+
+    /* ---------- scene 0: the ball of mud ---------- */
+    const sMud = g();
+    const spots = { form: [90, 110, "request form"], rule: [430, 95, "approval rule"], role: [800, 120, "role check"],
+      mail: [140, 270, "email sender"], db: [520, 285, "database calls"], report: [900, 270, "admin report"],
+      script: [260, 390, "provisioning script"], audit: [760, 395, "audit log"] };
+    const wireLayer = g(sMud);
+    const wires = [["form", "db"], ["form", "rule"], ["rule", "db"], ["role", "db"], ["mail", "rule"], ["report", "db"],
+      ["script", "db"], ["audit", "rule"], ["mail", "db"], ["report", "role"], ["script", "role"], ["audit", "mail"],
+      ["form", "role"], ["script", "form"], ["audit", "report"], ["report", "rule"]].map(([a, b]) => {
+      const l = line(wireLayer, spots[a][0] + 95, spots[a][1] + 23, spots[b][0] + 95, spots[b][1] + 23, { stroke: C.muted, sw: 1.3 });
+      l._ends = [a, b];
+      return l;
+    });
+    const mud = {};
+    for (const k in spots) mud[k] = box(sMud, spots[k][0], spots[k][1], 190, 46, spots[k][2]);
+    const change = chip(sMud, 430, 172, 190, "+ second approver", { stroke: C.yellow, ink: C.yellow });
+    const mudAsk = txt(sMud, 600, 485, "what else did that change touch? nobody can say", { anchor: "middle", fill: C.red, size: 17 });
+    const mudName = txt(sMud, 600, 522, "Big Ball of Mud: hard to change, test, deploy and scale, and worse as it grows", { anchor: "middle", fill: C.muted, size: 14 });
+    hide(Object.values(mud), wires, change, mudAsk, mudName);
+
+    /* ---------- scene 1: style versus pattern ---------- */
+    const sStyle = g();
+    const styleName = box(sStyle, 60, 214, 230, 84, "architecture style", "one name", { stroke: C.yellow, size: 17, subSize: 13 });
+    const facets = [["component topology", "how parts and dependencies are organised"],
+                    ["physical architecture", "monolithic or distributed"],
+                    ["deployment", "how often, in how many pieces"],
+                    ["communication", "method calls or network protocols"],
+                    ["data topology", "one database, or data split up"]].map(([a, b], i) => {
+      const gg = g(sStyle), y = 82 + i * 66;
+      line(gg, 290, 256, 400, y + 27, { stroke: C.line });
+      box(gg, 400, y, 390, 54, a, b);
+      return gg;
+    });
+    const traits = g(sStyle);
+    rect(traits, 400, 420, 390, 54, { stroke: C.yellow });
+    txt(traits, 595, 443, "default characteristics", { anchor: "middle", weight: 600, size: 14 });
+    txt(traits, 500, 463, "✓ strengths", { anchor: "middle", fill: C.green, size: 13 });
+    txt(traits, 690, 463, "✕ weaknesses", { anchor: "middle", fill: C.red, size: 13 });
+    const pattern = g(sStyle);
+    rect(pattern, 870, 170, 280, 172);
+    txt(pattern, 890, 204, "pattern", { weight: 600, size: 17 });
+    para(pattern, 890, 232, 245, "A solution to one problem in its context.", { size: 14 });
+    para(pattern, 890, 292, 245, "Example: compensating updates, met later in this lesson.", { size: 13, fill: C.muted });
+    const born = txt(sStyle, 600, 522, "new styles are not decreed: a clever combination gets copied, then named", { anchor: "middle", fill: C.muted, size: 14 });
+    hide(styleName, facets, traits, pattern, born);
+
+    /* ---------- scene 2: unitary, client/server, three-tier ---------- */
+    const sTier = g();
+    const tierNames = [["unitary", 130], ["client/server (two-tier)", 262], ["three-tier", 432]]
+      .map(([s, y]) => txt(sTier, 50, y, s, { weight: 600, size: 16 }));
+    const piece = (parent, x, y, s, color) => chip(parent, x, y, 130, s, { stroke: color });
+    const frame = (parent, x, y, w, label) => {
+      const gg = g(parent);
+      rect(gg, x, y, w, 76, { fill: "none", stroke: C.muted });
+      txt(gg, x + w / 2, y + 96, label, { anchor: "middle", fill: C.muted, size: 13 });
+      return gg;
+    };
+    const one = g(sTier);
+    frame(one, 400, 88, 460, "one machine does everything");
+    piece(one, 420, 111, "screens", C.teal); piece(one, 565, 111, "logic", C.orange); piece(one, 710, 111, "data", C.ink);
+    const two = g(sTier);
+    const twoFrames = [frame(two, 320, 220, 180, "browser"), frame(two, 700, 220, 340, "web and database servers, one tier")];
+    const twoLink = g(two);
+    line(twoLink, 504, 258, 696, 258, { dash: "6 6" });
+    txt(twoLink, 600, 248, "network", { anchor: "middle", fill: C.muted, size: 13 });
+    const twoParts = [piece(two, 345, 243, "screens", C.teal), piece(two, 725, 243, "logic", C.orange), piece(two, 885, 243, "data", C.ink)];
+    const three = g(sTier);
+    const threeFrames = [frame(three, 320, 390, 180, "frontend"), frame(three, 610, 390, 180, "application server"), frame(three, 900, 390, 180, "database server")];
+    const threeLinks = g(three);
+    line(threeLinks, 504, 428, 606, 428, { dash: "6 6" });
+    line(threeLinks, 794, 428, 896, 428, { dash: "6 6" });
+    const threeParts = [piece(three, 345, 413, "screens", C.teal), piece(three, 635, 413, "logic", C.orange), piece(three, 925, 413, "data", C.ink)];
+    hide(tierNames, one, twoFrames, twoLink, twoParts, threeFrames, threeLinks, threeParts);
+    gsap.set([...twoParts, ...threeParts], { y: -130 });
+
+    /* ---------- scene 3: technical versus domain partitioning ---------- */
+    const sCut = g();
+    const techHead = txt(sCut, 310, 96, "technical partitioning", { anchor: "middle", weight: 600, size: 17 });
+    const domHead = txt(sCut, 890, 96, "domain partitioning", { anchor: "middle", weight: 600, size: 17 });
+    const layers = ["screens", "business rules", "persistence"].map((s, i) => box(sCut, 60, 114 + i * 80, 500, 68, s));
+    const domains = ["request", "approval", "provisioning", "audit"].map((s, i) => {
+      const gg = g(sCut), x = 640 + i * 127;
+      gg._rect = rect(gg, x, 114, 119, 228);
+      txt(gg, x + 59.5, 138, s, { anchor: "middle", weight: 600, size: 14 });
+      [160, 220, 280].forEach((y) => rect(gg, x + 12, y, 95, 48, { fill: "none", rx: 5 }));
+      return gg;
+    });
+    const rule = chip(sCut, 440, 360, 320, "change: require a second approver", { stroke: C.yellow, ink: C.yellow });
+    const techEdits = layers.map((_, i) => chip(sCut, 80, 133 + i * 80, 66, "edit", { stroke: C.yellow, fill: C.yellowBg }));
+    const domEdit = chip(sCut, 793, 289, 66, "edit", { stroke: C.yellow, fill: C.yellowBg });
+    const techNotes = g(sCut);
+    txt(techNotes, 60, 430, "✓ all storage code is easy to find", { fill: C.green });
+    txt(techNotes, 60, 462, "✕ one workflow is spread over every layer", { fill: C.red });
+    const domNotes = g(sCut);
+    txt(domNotes, 640, 430, "✓ follows how the business works", { fill: C.green });
+    txt(domNotes, 640, 462, "✓ easier to move to distributed later", { fill: C.green });
+    txt(domNotes, 640, 494, "✕ variations, say per-country rules, repeat", { fill: C.red });
+    hide(techHead, domHead, layers, domains, rule, techEdits, domEdit, techNotes, domNotes);
+
+    /* ---------- scene 4: Conway ---------- */
+    const sCon = g();
+    const orgLabel = txt(sCon, 40, 100, "the organisation", { fill: C.muted });
+    const sysLabel = txt(sCon, 40, 310, "the system it designs", { fill: C.muted });
+    const skills = [["front-end", C.teal], ["back-end", C.orange], ["database", C.ink]];
+    const cols = [130, 475, 820];
+    const teams = cols.map((x) => rect(g(sCon), x, 116, 250, 110));
+    const bySkill = ["front-end team", "back-end team", "database team"].map((s, i) => txt(sCon, cols[i] + 125, 148, s, { anchor: "middle", weight: 600 }));
+    const byDomain = ["request team", "approval team", "provisioning team"].map((s, i) => txt(sCon, cols[i] + 125, 148, s, { anchor: "middle", weight: 600, fill: C.green }));
+    const people = skills.map(([, c], i) => [0, 1, 2].map((j) =>
+      el("circle", { cx: cols[i] + 65 + j * 60, cy: 190, r: 15, fill: c }, sCon)));
+    const mirrors = cols.map((x) => arrow(sCon, x + 125, 236, x + 125, 320));
+    const parts = cols.map((x) => rect(g(sCon), x, 330, 250, 70));
+    const layerNames = ["screen layer", "business rule layer", "persistence layer"].map((s, i) => txt(sCon, cols[i] + 125, 370, s, { anchor: "middle" }));
+    const domainNames = ["request component", "approval component", "provisioning component"].map((s, i) => txt(sCon, cols[i] + 125, 370, s, { anchor: "middle", fill: C.green }));
+    const legend = g(sCon);
+    skills.forEach(([s, c], i) => {
+      el("circle", { cx: 438 + i * 130, cy: 445, r: 7, fill: c }, legend);
+      txt(legend, 452 + i * 130, 450, s, { fill: C.muted, size: 13 });
+    });
+    const flip = txt(sCon, 600, 512, "inverse Conway maneuver: change the teams along with the design", { anchor: "middle", fill: C.yellow, size: 17 });
+    hide(orgLabel, sysLabel, teams, bySkill, byDomain, people, mirrors, parts, layerNames, domainNames, legend, flip);
+
+    /* ---------- scene 5: team types ---------- */
+    const sTeam = g();
+    const stream = box(sTeam, 340, 262, 520, 84, "stream-aligned team", "access requests: one line of business work", { stroke: C.yellow, size: 18, subSize: 14 });
+    const flowIn = g(sTeam);
+    txt(flowIn, 165, 292, "work to do", { anchor: "middle", fill: C.muted });
+    arrow(flowIn, 60, 304, 330, 304, C.yellow);
+    const flowOut = g(sTeam);
+    txt(flowOut, 1010, 292, "value delivered", { anchor: "middle", fill: C.muted });
+    arrow(flowOut, 870, 304, 1150, 304, C.yellow);
+    const helper = (x, y, w, name, a, b, ax, ay, bx, by) => {
+      const gg = g(sTeam);
+      rect(gg, x, y, w, 96);
+      txt(gg, x + w / 2, y + 30, name, { anchor: "middle", weight: 600, size: 16 });
+      txt(gg, x + w / 2, y + 56, a, { anchor: "middle", size: 14 });
+      txt(gg, x + w / 2, y + 78, b, { anchor: "middle", size: 13, fill: C.muted });
+      arrow(gg, ax, ay, bx, by);
+      return gg;
+    };
+    const helpers = [
+      helper(90, 90, 440, "enabling team", "fills a knowledge gap: research, learning", "e.g. works out a new sign-in standard", 390, 190, 460, 256),
+      helper(670, 90, 440, "complicated-subsystem team", "masters a part that needs rare skills", "e.g. the entitlement rules engine", 810, 190, 740, 256),
+      helper(340, 424, 520, "platform team", "self-service APIs, tools and building blocks", "also governs quality and security", 600, 420, 600, 352),
+    ];
+    hide(stream, flowIn, flowOut, helpers);
+
+    /* ---------- scene 6: monolith versus distributed ---------- */
+    const sTwo = g();
+    const monoHead = txt(sTwo, 290, 94, "monolithic: one deployment unit", { anchor: "middle", weight: 600, size: 17 });
+    const distHead = txt(sTwo, 890, 94, "distributed: many units", { anchor: "middle", weight: 600, size: 17 });
+    const names = ["request", "approval", "provisioning", "audit"];
+    const mono = g(sTwo);
+    rect(mono, 70, 112, 440, 300, { fill: "none", stroke: C.ink, rx: 14 });
+    [[100, 135], [330, 135], [100, 245], [330, 245]].forEach(([x, y], i) => box(mono, x, y, 150, 54, names[i]));
+    arrow(mono, 254, 162, 326, 162); arrow(mono, 175, 193, 175, 241); arrow(mono, 254, 272, 326, 272); arrow(mono, 405, 193, 405, 241);
+    txt(mono, 290, 222, "method calls", { anchor: "middle", fill: C.muted, size: 13 });
+    box(mono, 215, 340, 150, 50, "one database");
+    const spread = [[660, 115], [970, 115], [660, 320], [970, 320]];
+    const links = g(sTwo);
+    [[814, 154, 966, 154], [735, 199, 735, 316], [814, 359, 966, 359], [1045, 199, 1045, 316]].forEach(([a, b, c, d]) => line(links, a, b, c, d, { stroke: C.yellow, sw: 2, dash: "6 6" }));
+    txt(links, 890, 260, "REST, message queues", { anchor: "middle", fill: C.yellow, size: 13 });
+    const units = spread.map(([x, y], i) => {
+      const gg = g(sTwo);
+      rect(gg, x, y, 150, 80, { stroke: C.ink });
+      txt(gg, x + 75, y + 32, names[i], { anchor: "middle", weight: 600, size: 14 });
+      txt(gg, x + 75, y + 60, "own deployment", { anchor: "middle", fill: C.muted, size: 12 });
+      return gg;
+    });
+    const dataNote = txt(sTwo, 890, 430, "the data is sometimes split too", { anchor: "middle", fill: C.muted, size: 13 });
+    const gain = txt(sTwo, 890, 460, "✓ performance, scalability, availability", { anchor: "middle", fill: C.green });
+    const next = g(sTwo);
+    txt(next, 600, 498, "styles in the next stage", { anchor: "middle", fill: C.muted, size: 13 });
+    txt(next, 290, 526, "layered · pipeline · microkernel", { anchor: "middle", size: 13 });
+    txt(next, 890, 526, "service-based · event-driven · space-based · SOA · microservices", { anchor: "middle", size: 13 });
+    hide(monoHead, distHead, mono, links, units, dataNote, gain, next);
+
+    /* ---------- scene 7: the network itself ---------- */
+    const sNet = g();
+    const panel = (x, y, claim) => {
+      const gg = g(sNet);
+      rect(gg, x, y, 295, 210);
+      gg._cut = belief(gg, x + 16, y + 30, claim);
+      return gg;
+    };
+    const lost = panel(40, 80, "“it is reliable”");
+    box(lost, 56, 130, 90, 44, "approval");
+    box(lost, 229, 130, 90, 44, "directory");
+    arrow(lost, 146, 152, 180, 152, C.red);
+    txt(lost, 196, 158, "✕", { anchor: "middle", fill: C.red, size: 20, weight: 700 });
+    para(lost, 56, 214, 265, "The directory is healthy, but the call never arrives, or no answer comes back.", { size: 13, fill: C.muted });
+
+    const slow = panel(345, 80, "“latency is zero”");
+    txt(slow, 361, 143, "local", { size: 13 });
+    rect(slow, 415, 132, 5, 14, { fill: C.green, stroke: C.green, rx: 1 });
+    txt(slow, 430, 144, "nano to microseconds", { size: 12, fill: C.muted });
+    txt(slow, 361, 171, "remote", { size: 13 });
+    rect(slow, 415, 160, 205, 14, { fill: C.yellow, stroke: C.yellow, rx: 1 });
+    para(slow, 361, 204, 265, "At 100 ms a call, a long chain of calls adds 1,000 ms. An average of 60 ms can hide a slow tail of 400 ms.", { size: 13, fill: C.muted });
+
+    const heavy = panel(40, 300, "“bandwidth is infinite”");
+    txt(heavy, 56, 357, "asked for a name, got the whole profile", { size: 13 });
+    rect(heavy, 56, 368, 263, 22, { fill: C.redBg, stroke: C.red, rx: 3 });
+    rect(heavy, 56, 368, 8, 22, { fill: C.yellow, stroke: C.yellow, rx: 1 });
+    para(heavy, 56, 420, 265, "This is stamp coupling: far more sent than needed. Send only what the caller uses.", { size: 13, fill: C.muted });
+
+    const mixed = panel(345, 300, "“it is one kind of gear”");
+    ["vendor A", "vendor B", "vendor C"].forEach((s, i) => chip(mixed, 361 + i * 90, 355, 80, s, { size: 12 }));
+    txt(mixed, 446, 376, "✕", { anchor: "middle", fill: C.red, size: 16, weight: 700 });
+    para(mixed, 361, 420, 265, "Hardware from several vendors does not always cooperate. Some packets get lost.", { size: 13, fill: C.muted });
+
+    const secure = g(sNet);
+    rect(secure, 665, 80, 495, 430, { stroke: C.red, sw: 2 });
+    const secureCut = belief(secure, 685, 112, "“the network is secure”");
+    txt(secure, 685, 140, "VPNs, trusted networks and firewalls make this easy to forget", { size: 13, fill: C.muted });
+    const attacks = ["request", "approval", "directory"].map((s, i) => {
+      const gg = g(sNet), y = 168 + i * 74;
+      arrow(gg, 830, y + 25, 908, y + 25, C.red);
+      txt(gg, 685, y + 30, "unknown or bad call", { size: 13, fill: C.red });
+      const lock = chip(gg, 912, y + 10, 66, "check", { stroke: C.green, ink: C.green });
+      box(gg, 990, y, 150, 50, s);
+      return Object.assign(gg, { _lock: lock });
+    });
+    const surface = g(sNet);
+    para(surface, 685, 416, 460, "Every endpoint of every unit needs its own check, service-to-service calls included. The attack surface grows by magnitudes compared with a monolith.", { size: 14 });
+    txt(surface, 685, 486, "The checks also add latency in chatty, synchronous designs.", { size: 13, fill: C.muted });
+    hide(lost, slow, heavy, mixed, secure, attacks, surface);
+
+    /* ---------- scenes 8 and 9: three columns each ---------- */
+    const column = (scene, i, claim) => {
+      const gg = g(scene), x = 45 + i * 378;
+      rect(gg, x, 90, 354, 430);
+      gg._cut = belief(gg, x + 18, 124, claim);
+      gg._x = x;
+      return gg;
+    };
+
+    const sOps = g();
+    const moving = column(sOps, 0, "“the topology never changes”");
+    box(moving, 63, 200, 90, 46, "approval");
+    box(moving, 291, 200, 90, 46, "directory");
+    const oldPath = arrow(moving, 157, 223, 287, 223, C.green);
+    const newPath = g(moving);
+    line(newPath, 108, 250, 108, 311, { stroke: C.red, sw: 2 });
+    line(newPath, 108, 311, 159, 311, { stroke: C.red, sw: 2 });
+    chip(newPath, 159, 296, 126, "new firewall", { stroke: C.red });
+    line(newPath, 285, 311, 336, 311, { stroke: C.red, sw: 2 });
+    arrow(newPath, 336, 311, 336, 250, C.red);
+    txt(newPath, 222, 356, "timeout", { anchor: "middle", fill: C.red, weight: 600 });
+    para(moving, 63, 420, 318, "A “minor” upgrade at 2 a.m., and on Monday calls time out. Ask operations what changes, and when.", { size: 14, fill: C.muted });
+
+    const admins = column(sOps, 1, "“there is one administrator”");
+    const crowd = [];
+    for (let r = 0; r < 4; r++) for (let c = 0; c < 8; c++) crowd.push(el("circle", { cx: 460 + c * 39, cy: 180 + r * 45, r: 12, fill: C.line, stroke: C.muted }, admins));
+    const asked = g(admins);
+    el("circle", { cx: 460, cy: 180, r: 12, fill: C.yellow }, asked);
+    txt(asked, 445, 358, "the one you talked to", { size: 13, fill: C.yellow });
+    para(admins, 441, 420, 318, "Who knows about the latency and the changes? A monolith needs far less of this coordination.", { size: 14, fill: C.muted });
+
+    const logs = column(sOps, 2, "“logs are optional”");
+    const hops = ["request", "approval", "provisioning"].map((s, i) => box(logs, 891, 150 + i * 70, 150, 46, s));
+    const drop = [arrow(logs, 966, 198, 966, 218), arrow(logs, 966, 268, 966, 288, C.red)];
+    const trail = ["received", "approved", "no reply"].map((s, i) => txt(logs, 1058, 178 + i * 70, s, { size: 13, fill: i === 2 ? C.red : C.green }));
+    para(logs, 819, 420, 318, "Remote calls fail in many ways. Interaction logs and monitoring show which hop went wrong.", { size: 14, fill: C.muted });
+    hide(moving, newPath, admins, crowd, asked, logs, trail);
+
+    const sCost = g();
+    const money = column(sCost, 0, "“transport is free”");
+    const bill = ["more servers", "gateways", "firewalls", "new subnets", "proxies"].map((s, i) =>
+      chip(money, 112, 330 - i * 40, 220, s, { stroke: C.orange }));
+    para(money, 63, 420, 318, "The cost is money, not time. Check capacity, bandwidth, latency and security zones before you split.", { size: 14, fill: C.muted });
+
+    const vers = column(sCost, 1, "“versioning is easy”");
+    const contracts = [1, 2, 3, 4].map((v) => chip(vers, 441 + (v - 1) * 22, 146 + (v - 1) * 34, 240, `contract v${v}`));
+    const asks = ["per service, or system wide?", "how many live at once?", "who retires the old ones?"].map((s, i) =>
+      txt(vers, 441, 312 + i * 28, s, { fill: C.yellow, size: 14 }));
+    para(vers, 441, 420, 318, "A contract is what one service passes to another. It changes as the services evolve.", { size: 14, fill: C.muted });
+
+    const undo = column(sCost, 2, "“undo always works”");
+    const acts = [["grant mailbox", "✓", C.green], ["grant VPN access", "✕", C.red], ["undo the mailbox", "✕", C.red]].map(([s, m, c], i) => {
+      const gg = g(undo), y = 150 + i * 56;
+      rect(gg, 819, y, 318, 44, { stroke: c });
+      txt(gg, 837, y + 27, s);
+      txt(gg, 1118, y + 28, m, { anchor: "end", fill: c, size: 18, weight: 700 });
+      return gg;
+    });
+    const stuck = txt(undo, 978, 348, "access stays half granted", { anchor: "middle", fill: C.red, weight: 600 });
+    para(undo, 819, 420, 318, "Design the normal reversal, and also how to recover when the reversal fails.", { size: 14, fill: C.muted });
+    hide(money, bill, vers, contracts, asks, undo, acts, stuck);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["a style", "structure and trade-offs"], ["the top cut", "layer or domain"], ["teams", "mirror the design"], ["distributed", "budget for the fallacies"]].map(([a, b], i) => {
+      const o = g(sRecap), x = 60 + i * 280;
+      box(o, x, 92, 240, 72, a, b, { size: 17, subSize: 14 });
+      if (i) arrow(o, x - 34, 128, x - 6, 128);
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to(Object.values(mud), { autoAlpha: 1, duration: 0.3, stagger: 0.07 }, "<")
+      .to(wires, { autoAlpha: 1, duration: 0.2, stagger: 0.09 })
+      .to(change, { autoAlpha: 1 }, "+=0.2")
+      .to(mud.rule._rect, { stroke: C.yellow, duration: 0.3 }, "<")
+      .to(wires.filter((w) => w._ends.includes("rule")), { stroke: C.red, duration: 0.3, stagger: 0.08 })
+      .to([mud.form, mud.db, mud.mail, mud.audit, mud.report].map((b) => b._rect), { stroke: C.red, duration: 0.3, stagger: 0.12 })
+      .to(wires.filter((w) => w._ends.includes("db")), { stroke: C.red, duration: 0.3, stagger: 0.06 })
+      .to([mudAsk, mudName], { autoAlpha: 1, stagger: 0.3 });
+
+    step();
+    tl.to(sMud, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(styleName, { autoAlpha: 1 })
+      .to(facets, { autoAlpha: 1, duration: 0.35, stagger: 0.3 })
+      .to(traits, { autoAlpha: 1 })
+      .to(pattern, { autoAlpha: 1 }, "+=0.4")
+      .to(born, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sStyle, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([tierNames[0], one], { autoAlpha: 1 })
+      .to([tierNames[1], ...twoFrames, twoLink], { autoAlpha: 1 }, "+=0.5")
+      .to(twoParts, { autoAlpha: 1, y: 0, duration: 0.8, stagger: 0.1 })
+      .to([tierNames[2], ...threeFrames, threeLinks], { autoAlpha: 1 }, "+=0.5")
+      .to(threeParts, { autoAlpha: 1, y: 0, duration: 0.8, stagger: 0.1 });
+
+    step();
+    tl.to(sTier, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([techHead, ...layers], { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to([domHead, ...domains], { autoAlpha: 1, duration: 0.3, stagger: 0.1 }, "+=0.2")
+      .to(rule, { autoAlpha: 1 }, "+=0.4")
+      .to(techEdits, { autoAlpha: 1, duration: 0.3, stagger: 0.25 })
+      .to(layers.map((l) => l._rect), { stroke: C.yellow, duration: 0.3, stagger: 0.25 }, "<")
+      .to(domEdit, { autoAlpha: 1 }, "+=0.3")
+      .to(domains[1]._rect, { stroke: C.yellow, duration: 0.3 }, "<")
+      .to([techNotes, domNotes], { autoAlpha: 1, stagger: 0.4 }, "+=0.3");
+
+    step();
+    tl.to(sCut, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([orgLabel, ...teams, ...bySkill, ...people.flat(), legend], { autoAlpha: 1, duration: 0.3, stagger: 0.03 })
+      .to([sysLabel, ...mirrors, ...parts, ...layerNames], { autoAlpha: 1, duration: 0.3, stagger: 0.07 }, "+=0.3")
+      .to(flip, { autoAlpha: 1 }, "+=0.9")
+      .to(bySkill, { autoAlpha: 0, duration: 0.3 }, "+=0.2");
+    people.forEach((row, i) => row.forEach((dot, j) => {
+      tl.to(dot, { x: cols[j] - cols[i] + (i - j) * 60, duration: 1.1, ease: "power2.inOut" }, i || j ? "<" : ">");
+    }));
+    tl.to(byDomain, { autoAlpha: 1, duration: 0.3 })
+      .to(layerNames, { autoAlpha: 0, duration: 0.3 }, "+=0.2")
+      .to(domainNames, { autoAlpha: 1, duration: 0.3 })
+      .to(parts, { stroke: C.green, duration: 0.3 }, "<");
+
+    step();
+    tl.to(sCon, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(stream, { autoAlpha: 1 })
+      .to([flowIn, flowOut], { autoAlpha: 1, stagger: 0.3 })
+      .to(helpers, { autoAlpha: 1, duration: 0.6, stagger: 0.9 }, "+=0.4");
+
+    step();
+    tl.to(sTeam, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([monoHead, mono], { autoAlpha: 1, stagger: 0.15 })
+      .to([distHead, ...units], { autoAlpha: 1, duration: 0.3, stagger: 0.15 }, "+=0.5")
+      .to(links, { autoAlpha: 1 })
+      .to([dataNote, gain], { autoAlpha: 1, stagger: 0.3 }, "+=0.3")
+      .to(next, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(sTwo, { autoAlpha: 0, duration: 0.3 }, "<");
+    [lost, slow, heavy, mixed].forEach((p) => tl.to(p, { autoAlpha: 1, duration: 0.35 }, "+=0.2").to(p._cut, { scaleX: 1, duration: 0.3 }));
+    tl.to(secure, { autoAlpha: 1 }, "+=0.3")
+      .to(secureCut, { scaleX: 1, duration: 0.3 })
+      .to(attacks, { autoAlpha: 1, duration: 0.3, stagger: 0.25 })
+      .to(surface, { autoAlpha: 1 });
+
+    step();
+    tl.to(sNet, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(moving, { autoAlpha: 1 })
+      .to(moving._cut, { scaleX: 1, duration: 0.3 })
+      .to(oldPath, { autoAlpha: 0.15, duration: 0.3 }, "+=0.3")
+      .to(newPath, { autoAlpha: 1 })
+      .to(admins, { autoAlpha: 1 }, "+=0.3")
+      .to(admins._cut, { scaleX: 1, duration: 0.3 })
+      .to(crowd, { autoAlpha: 1, duration: 0.2, stagger: 0.02 })
+      .to(asked, { autoAlpha: 1, duration: 0.3 })
+      .to(logs, { autoAlpha: 1 }, "+=0.3")
+      .to(logs._cut, { scaleX: 1, duration: 0.3 })
+      .to(trail, { autoAlpha: 1, duration: 0.3, stagger: 0.25 })
+      .to(hops[2]._rect, { stroke: C.red, duration: 0.3 });
+
+    step();
+    tl.to(sOps, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(money, { autoAlpha: 1 })
+      .to(money._cut, { scaleX: 1, duration: 0.3 })
+      .to(bill, { autoAlpha: 1, duration: 0.3, stagger: 0.18 })
+      .to(vers, { autoAlpha: 1 }, "+=0.2")
+      .to(vers._cut, { scaleX: 1, duration: 0.3 })
+      .to(contracts, { autoAlpha: 1, duration: 0.25, stagger: 0.15 })
+      .to(asks, { autoAlpha: 1, duration: 0.25, stagger: 0.15 })
+      .to(undo, { autoAlpha: 1 }, "+=0.2")
+      .to(undo._cut, { scaleX: 1, duration: 0.3 })
+      .to(acts, { autoAlpha: 1, duration: 0.3, stagger: 0.4 })
+      .to(stuck, { autoAlpha: 1, duration: 0.3 });
+
+    step();
+    tl.to(sCost, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 });
+  },
+});
+</script>
+</body>
+</html>

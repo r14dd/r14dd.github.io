@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Evaluating multi-turn conversations</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s3-06-multi-turn",
+  minutes: 6,
+  credit: "After Shankar & Husain, Evals for AI Engineers, ch. 6. The IT helpdesk example and its numbers are invented.",
+  steps: [
+    { title: "Each reply reads fine. The chat fails.",
+      text: "One message and its reply is a <em>turn</em>; the whole conversation is a <em>session</em>. Here an employee says Linux in turn 1 and gets a Windows installer in turn 3. Grading replies one at a time misses it." },
+    { title: "Spread over turns, models do worse",
+      text: "One study ran over 200,000 simulated chats on six tasks. The same facts, sent bit by bit, cut accuracy 39% on average. Mostly the model guessed early and never revised; its raw ability fell only a little." },
+    { title: "Score the whole session first",
+      text: "Ask one thing per conversation: did the user get what they needed? Write down what pass means for your app. If reviewers disagree, the definition needs more detail. One Pass or Fail each shows how often it works." },
+    { title: "Where test conversations come from",
+      text: "Teammates playing users can quickly make 100 or more traces. An LLM can also play the user, given a persona and a goal. It is more cooperative than real people, so use it for first coverage and check against real traces." },
+    { title: "Report pass rates by length",
+      text: "Failures often grow with length, as context piles up. Put conversations into buckets and report each one. Here the single number looks tolerable while most long chats fail. Testing only short chats would never show it." },
+    { title: "Is it really a multi-turn failure?",
+      text: "In a failed session, find the turn that went wrong and ask for it in one prompt with all the facts. Still wrong: an ordinary single-turn bug. Right: the turns cause it, so replay the chat up to there many times." },
+    { title: "Three causes, three different fixes",
+      text: "A forgotten preference or a contradiction is a <em>coherence</em> failure. Anchoring, the study's most common cause, is an early guess kept. With truncation the fact is gone. With drift the rule is still there but fades." },
+    { title: "Memory across sessions: four tests",
+      text: "Is a new fact saved? Is the right one fetched later? Does a correction replace the old fact? Do outdated facts expire or get reconfirmed? Set a fact in one session, change it in the next, check in a third." },
+    { title: "Change one thing in a chat that passes",
+      text: "This is <em>perturbation testing</em>. The brittleness score: count the small changes it takes to break each passing chat, then take the median. A median of 1 is far more fragile than 5. Track it across releases." },
+    { title: "Automate the session verdict first",
+      text: "Once review has named the failure types, build a judge that reads the whole chat and says if the goal was met. Check it against human labels as before. Add turn checks only for named failures: scoring every turn is costly." },
+    { title: "What to remember",
+      text: "Judge sessions first and open only the failures. Before blaming the conversation, try the turn alone. Report by length, and perturb what passes. Then try the four questions." },
+  ],
+  quiz: [
+    { q: "Turn 3 fails. One prompt with all the facts gets it right. What now?",
+      options: ["Fix the help article it reads", "Treat it as caused by the turns", "Count the session as a pass"], answer: 1,
+      why: "The model can do it in one go, so the conversation is what breaks it." },
+    { q: "You start evaluating a chat assistant. What do you score first?",
+      options: ["Every reply, for tone", "Every turn, for correctness", "Each session, on the user's goal"], answer: 2,
+      why: "It is the broadest signal for the least work." },
+    { q: "79% of chats pass overall, but 45% of long ones. What next?",
+      options: ["Debug the long chats", "Report 79% as the fair average", "Keep test chats short"], answer: 0,
+      why: "The bucket that drops tells you where to look." },
+    { q: "Turn 1 was cut from the context to save tokens. Which fix?",
+      options: ["Ask the model to reread all constraints", "Summarise earlier turns, or add memory", "Repeat the system prompt more often"], answer: 1,
+      why: "It cannot reread what it can no longer see." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, tl, step }) {
+    /* A chat message: rounded rect with one line of text. Parts: ._rect ._text */
+    function bubble(parent, x, y, w, s, o = {}) {
+      const n = g(parent), hh = o.h || 40;
+      n._rect = rect(n, x, y, w, hh, Object.assign({ rx: 12 }, o));
+      n._text = txt(n, x + 16, y + hh / 2 + 5, s, { size: o.size || 15, fill: o.ink });
+      return n;
+    }
+    const mark = (parent, x, y, ok, size = 20) => txt(parent, x, y, ok ? "✓" : "✕", { anchor: "middle", size, weight: 700, fill: ok ? C.green : C.red });
+
+    /* ---------- scene 0: three turns, each fine alone ---------- */
+    const sChat = g();
+    const turns = [
+      ["I need VPN access. My laptop runs Linux.", "Sure. What do you need to reach?"],
+      ["The build servers.", "Got it. Do you have a hardware token?"],
+      ["Yes, I have one.", "Great. Run the Windows VPN installer."],
+    ].map(([u, a], i) => {
+      const y = 90 + i * 120;
+      return {
+        user: bubble(sChat, 200, y, 400, u),
+        bot: bubble(sChat, 450, y + 48, 400, a, { stroke: C.blue }),
+        ok: mark(sChat, 882, y + 75, true),
+        label: g(sChat),
+        y,
+      };
+    });
+    turns.forEach((t, i) => {
+      line(t.label, 176, t.y, 176, t.y + 88, { stroke: C.muted });
+      txt(t.label, 162, t.y + 49, `turn ${i + 1}`, { anchor: "end", size: 14, fill: C.muted });
+    });
+    const sess = g(sChat);
+    el("path", { d: "M 930 90 h 14 v 328 h -14", fill: "none", stroke: C.ink, "stroke-width": 1.5 }, sess);
+    txt(sess, 964, 250, "session", { size: 18, weight: 600 });
+    txt(sess, 964, 274, "the whole chat", { size: 13, fill: C.muted });
+    const clash = el("path", { d: "M 600 110 C 800 110 870 250 800 376", fill: "none", stroke: C.yellow, "stroke-width": 2, "stroke-dasharray": "6 5" }, sChat);
+    const badX = mark(sChat, 882, 405, false, 24);
+    const verdict = txt(sChat, 525, 484, "session verdict: fail, the employee cannot connect", { anchor: "middle", fill: C.red, size: 17, weight: 600 });
+    hide(turns.map((t) => [t.user, t.bot, t.ok, t.label]), sess, clash, badX, verdict);
+
+    /* ---------- scene 1: all at once versus bit by bit ---------- */
+    const sDrip = g();
+    const oneHead = txt(sDrip, 60, 112, "all facts in one message", { fill: C.muted, weight: 600 });
+    const oneMsg = bubble(sDrip, 60, 128, 560, "Linux laptop, need VPN to the build servers.", { h: 48 });
+    const oneArrow = arrow(sDrip, 628, 152, 672, 152);
+    const oneAns = bubble(sDrip, 678, 128, 172, "Linux steps  ✓", { h: 48, stroke: C.green, ink: C.green });
+    const manyHead = txt(sDrip, 60, 262, "the same facts, one turn at a time", { fill: C.muted, weight: 600 });
+    const msgs = ["I need VPN access.", "For the build servers.", "My laptop runs Linux."].map((s, i) =>
+      bubble(sDrip, 60 + i * 200, 280, 182, s, { h: 48, size: 14 }));
+    const guesses = [0, 1, 2].map((i) => box(sDrip, 60 + i * 200, 374, 182, 56, i ? "plan: Windows" : "guesses Windows", i ? "carried over" : "too early", { stroke: C.yellow }));
+    const downs = [0, 1, 2].map((i) => arrow(sDrip, 151 + i * 200, 332, 151 + i * 200, 370));
+    const manyArrow = arrow(sDrip, 648, 402, 672, 402);
+    const manyAns = bubble(sDrip, 678, 378, 172, "Windows  ✕", { h: 48, stroke: C.red, ink: C.red });
+    const ignored = txt(sDrip, 551, 458, "new fact, same plan", { anchor: "middle", fill: C.red, size: 14 });
+    const stat = g(sDrip);
+    line(stat, 890, 110, 890, 450, { stroke: C.line });
+    txt(stat, 1030, 270, "39%", { anchor: "middle", size: 72, weight: 700, fill: C.yellow });
+    txt(stat, 1030, 308, "average accuracy drop", { anchor: "middle" });
+    txt(stat, 1030, 332, "in the study's tasks", { anchor: "middle", size: 13, fill: C.muted });
+    hide(oneHead, oneMsg, oneArrow, oneAns, manyHead, msgs, guesses, downs, manyArrow, manyAns, ignored, stat);
+
+    /* ---------- scene 2: one verdict per session ---------- */
+    const sPass = g();
+    const vague = g(sPass);
+    rect(vague, 60, 100, 560, 70);
+    txt(vague, 80, 126, "first try", { size: 13, fill: C.muted });
+    txt(vague, 80, 152, "Pass if the assistant was helpful.", { size: 17 });
+    const split = [chip(sPass, 110, 184, 210, "reviewer A: pass", { stroke: C.green }), chip(sPass, 360, 184, 210, "reviewer B: fail", { stroke: C.red })];
+    const strike = line(sPass, 80, 146, 330, 146, { stroke: C.red, sw: 2.5 });
+    gsap.set(strike, { scaleX: 0, transformOrigin: "0% 50%" });
+    const sharp = g(sPass);
+    rect(sharp, 60, 260, 560, 116, { stroke: C.yellow, sw: 2 });
+    txt(sharp, 80, 288, "rewritten", { size: 13, fill: C.yellow });
+    para(sharp, 80, 318, 520, "Pass only if the employee gets steps that work on their machine and reach the servers they named.", { size: 17, lh: 26 });
+    const agree = [chip(sPass, 110, 392, 210, "reviewer A: fail", { stroke: C.red }), chip(sPass, 360, 392, 210, "reviewer B: fail", { stroke: C.red })];
+    const gridHead = txt(sPass, 730, 126, "one label per conversation", { weight: 600 });
+    const failAt = [2, 7, 11, 13, 18];
+    const cells = Array.from({ length: 20 }, (_, i) => {
+      const n = g(sPass), x = 730 + (i % 5) * 80, y = 146 + Math.floor(i / 5) * 66, bad = failAt.includes(i);
+      rect(n, x, y, 66, 52, { stroke: bad ? C.red : C.green, fill: bad ? C.redBg : C.greenBg });
+      mark(n, x + 33, y + 33, !bad, 18);
+      return n;
+    });
+    const rate = txt(sPass, 730, 446, "15 of 20 sessions pass", { size: 22, weight: 600 });
+    const openOnly = txt(sPass, 730, 476, "only the 5 failures get opened turn by turn", { size: 14, fill: C.muted });
+    hide(vague, split, sharp, agree, gridHead, cells, rate, openOnly);
+
+    /* ---------- scene 3: people, then a simulator ---------- */
+    const sSim = g();
+    const peopleHead = txt(sSim, 60, 112, "teammates play users", { weight: 600 });
+    const people = ["terse new starter", "annoyed on-call", "curious analyst"].map((s, i) => chip(sSim, 60, 130 + i * 44, 210, s));
+    const each = txt(sSim, 60, 280, "10 to 15 tasks each", { size: 13, fill: C.muted });
+    const simHead = txt(sSim, 360, 112, "an LLM plays the user", { weight: 600 });
+    const persona = note(sSim, 360, 130, "persona: impatient developer. Goal: get VPN working. Changes their mind.", { w: 230, h: 84, tilt: -1 });
+    const feed = arrow(sSim, 460, 220, 460, 264);
+    const sim = box(sSim, 360, 270, 200, 76, "simulator LLM", "writes the user turn");
+    const agent = box(sSim, 700, 270, 200, 76, "your agent", "writes the reply", { stroke: C.blue });
+    const go = g(sSim), back = g(sSim);
+    arrow(go, 566, 292, 694, 292);
+    txt(go, 630, 282, "message", { anchor: "middle", size: 13, fill: C.muted });
+    arrow(back, 694, 326, 566, 326);
+    txt(back, 630, 345, "reply", { anchor: "middle", size: 13, fill: C.muted });
+    const stop = txt(sSim, 630, 376, "until the goal is met or a turn limit", { anchor: "middle", size: 13, fill: C.muted });
+    const pileHead = txt(sSim, 1050, 112, "traces", { anchor: "middle", weight: 600 });
+    const pile = Array.from({ length: 12 }, (_, i) => rect(sSim, 970, 346 - i * 18, 160, 13, { rx: 4, stroke: C.teal }));
+    const hundred = txt(sSim, 1050, 386, "100 or more", { anchor: "middle", fill: C.teal, size: 14 });
+    const gap = g(sSim);
+    line(gap, 60, 412, 1140, 412, { stroke: C.line });
+    txt(gap, 60, 448, "simulated users", { weight: 600, fill: C.yellow });
+    ["consistent", "cooperative", "shorter, to the point"].forEach((s, i) => chip(gap, 230 + i * 200, 430, 180, s, { stroke: C.yellow }));
+    const real = g(sSim);
+    txt(real, 60, 508, "real users", { weight: 600 });
+    ["make typos", "ignore questions", "jump topics", "get frustrated", "ramble on"].forEach((s, i) => chip(real, 230 + i * 182, 490, 166, s));
+    hide(peopleHead, people, each, simHead, persona, feed, sim, agent, go, back, stop, pileHead, pile, hundred, gap, real);
+
+    /* ---------- scene 4: length buckets ---------- */
+    const sLen = g();
+    const BASE = 440, K = 3;
+    const baseline = g(sLen);
+    line(baseline, 90, BASE, 1110, BASE, { stroke: C.line });
+    txt(baseline, 90, 100, "pass rate on 100 labelled helpdesk chats (invented)", { size: 13, fill: C.muted });
+    function bar(x, pct, label, sub, color, fill) {
+      const n = g(sLen);
+      const r = rect(n, x, BASE - pct * K, 140, pct * K, { rx: 4, stroke: color, fill });
+      gsap.set(r, { scaleY: 0, transformOrigin: "50% 100%" });
+      const v = txt(n, x + 70, BASE - pct * K - 12, `${pct}%`, { anchor: "middle", size: 22, weight: 700, fill: color });
+      txt(n, x + 70, BASE + 28, label, { anchor: "middle", weight: 600 });
+      txt(n, x + 70, BASE + 50, sub, { anchor: "middle", size: 13, fill: C.muted });
+      return { n, r, v };
+    }
+    const all = bar(160, 79, "all chats", "100 chats", C.ink, C.panel);
+    const buckets = [bar(520, 92, "2 to 4 turns", "50 chats", C.green, C.greenBg), bar(730, 80, "5 to 9 turns", "30 chats", C.yellow, C.yellowBg), bar(940, 45, "10 or more", "20 chats", C.red, C.redBg)];
+    const splitArrow = g(sLen);
+    arrow(splitArrow, 330, 300, 490, 300);
+    txt(splitArrow, 410, 288, "split by length", { anchor: "middle", size: 13, fill: C.muted });
+    const look = txt(sLen, 1010, 270, "look here", { anchor: "middle", fill: C.red, size: 17, weight: 600 });
+    hide(baseline, all.n, all.v, buckets.map((b) => [b.n, b.v]), splitArrow, look);
+
+    /* ---------- scene 5: isolate the failing turn ---------- */
+    const sIso = g();
+    const failed = box(sIso, 420, 80, 360, 60, "turn 3 of a failed session", "Windows installer for a Linux laptop", { stroke: C.red });
+    const ask = g(sIso);
+    arrow(ask, 600, 144, 600, 174);
+    box(ask, 390, 178, 420, 60, "ask again in one prompt", "“Linux laptop, VPN to build servers, have a token”", { stroke: C.yellow });
+    const left = g(sIso);
+    arrow(left, 386, 208, 250, 272, C.red);
+    txt(left, 270, 225, "still says Windows", { anchor: "end", fill: C.red, size: 14 });
+    box(left, 60, 278, 380, 70, "single-turn bug in disguise", "check what it retrieved and was grounded on");
+    txt(left, 250, 376, "fix it with single-turn methods", { anchor: "middle", size: 13, fill: C.muted });
+    const right = g(sIso);
+    arrow(right, 814, 208, 950, 272, C.green);
+    txt(right, 930, 225, "now says Linux", { fill: C.green, size: 14 });
+    box(right, 760, 278, 380, 70, "the conversation causes it", "the model knows the answer, the turns lose it", { stroke: C.yellow });
+    const replay = g(sIso);
+    txt(replay, 950, 384, "replay turns 1 and 2, then turn 3, ten times", { anchor: "middle", size: 14 });
+    const runs = [1, 1, 0, 1, 0, 1, 1, 0, 1, 0].map((ok, i) => {
+      const n = g(sIso), x = 785 + i * 36.5;
+      el("circle", { cx: x, cy: 418, r: 14, fill: ok ? C.greenBg : C.redBg, stroke: ok ? C.green : C.red, "stroke-width": 1.5 }, n);
+      mark(n, x, 424, !!ok, 15);
+      return n;
+    });
+    const kept = txt(sIso, 950, 466, "Linux kept in 6 of 10 runs", { anchor: "middle", weight: 600, fill: C.yellow });
+    hide(failed, ask, left, right, replay, runs, kept);
+
+    /* ---------- scene 6: three causes ---------- */
+    const sCause = g();
+    const panels = [["anchoring", "an early guess it will not drop"], ["context truncation", "the early turn is no longer there"], ["instruction drift", "the rule is there, attention fades"]].map(([a, b], i) => {
+      const n = g(sCause), x = 50 + i * 380;
+      rect(n, x, 84, 340, 446);
+      txt(n, x + 170, 116, a, { anchor: "middle", weight: 600, size: 18 });
+      txt(n, x + 170, 140, b, { anchor: "middle", size: 13, fill: C.muted });
+      return n;
+    });
+    const fixes = [["tell it to reread every constraint", "before it answers"], ["summarise earlier turns,", "or add a memory system"], ["repeat the key instructions", "as the chat goes on"]].map(([a, b], i) => {
+      const n = g(sCause), x = 50 + i * 380;
+      line(n, x + 20, 438, x + 320, 438, { stroke: C.line });
+      txt(n, x + 170, 466, "fix", { anchor: "middle", size: 13, fill: C.green, weight: 600 });
+      txt(n, x + 170, 490, a, { anchor: "middle" });
+      txt(n, x + 170, 510, b, { anchor: "middle" });
+      return n;
+    });
+    const guess = box(sCause, 110, 190, 220, 56, "“use Windows”", "guessed in turn 1", { stroke: C.yellow });
+    const newFact = chip(sCause, 120, 356, 200, "turn 3: “it's Linux”", { stroke: C.blue });
+    const bounce = g(sCause);
+    arrow(bounce, 220, 350, 220, 254, C.red);
+    mark(bounce, 248, 310, false);
+    const win = g(sCause);
+    const winFrame = rect(win, 460, 232, 280, 182, { fill: "none", stroke: C.blue });
+    winFrame.setAttribute("stroke-dasharray", "7 5");
+    txt(win, 600, 406, "what the model sees", { anchor: "middle", size: 13, fill: C.blue });
+    const bars = ["turn 1: “I run Linux”", "turn 2", "turn 3", "turn 4"].map((s, i) => chip(sCause, 480, 244 + i * 35, 240, s, { h: 28, stroke: i ? C.line : C.yellow }));
+    const gone = txt(sCause, 600, 172, "cut to save tokens", { anchor: "middle", size: 13, fill: C.red });
+    const rule = chip(sCause, 870, 190, 220, "rule: ask the OS first", { stroke: C.yellow });
+    const still = txt(sCause, 980, 246, "stays in the context all along", { anchor: "middle", size: 13, fill: C.muted });
+    const dots = [C.green, C.green, C.green, C.yellow, C.red, C.red].map((c, i) => {
+      const n = g(sCause), x = 855 + i * 50;
+      el("circle", { cx: x, cy: 320, r: 17, fill: C.panel, stroke: c, "stroke-width": 2.5 }, n);
+      mark(n, x, 326, i < 4, 15).setAttribute("fill", c);
+      return n;
+    });
+    const axis = txt(sCause, 980, 372, "followed early, skipped later", { anchor: "middle", size: 13, fill: C.muted });
+    hide(panels, fixes, guess, newFact, bounce, win, bars, gone, rule, still, dots, axis);
+
+    /* ---------- scene 7: memory across sessions ---------- */
+    const sMem = g();
+    const sessions = [["session 1", "“My laptop runs Linux.”"], ["session 2", "“I moved to a Mac.”"], ["session 3", "“Set up my VPN.”"]].map(([a, b], i) => {
+      const n = g(sMem), x = 70 + i * 390;
+      txt(n, x + 140, 100, a, { anchor: "middle", fill: C.muted, weight: 600 });
+      bubble(n, x + 30, 112, 220, b, { h: 44 });
+      return n;
+    });
+    const store = g(sMem);
+    rect(store, 70, 274, 1060, 120, { stroke: C.teal, rx: 14 });
+    txt(store, 90, 298, "memory store", { fill: C.teal, weight: 600 });
+    const save = g(sMem), upd = g(sMem), get = g(sMem);
+    arrow(save, 210, 162, 210, 312);
+    txt(save, 222, 220, "saved?", { fill: C.yellow, size: 17, weight: 600 });
+    const f1 = chip(sMem, 110, 318, 200, "laptop: Linux", { stroke: C.teal });
+    const floor = chip(sMem, 110, 356, 200, "desk: floor 3", {});
+    arrow(upd, 600, 162, 600, 312);
+    txt(upd, 612, 205, "replaced,", { fill: C.yellow, size: 17, weight: 600 });
+    txt(upd, 612, 229, "or both kept?", { fill: C.yellow, size: 17, weight: 600 });
+    const f1x = line(sMem, 135, 333, 285, 333, { stroke: C.red, sw: 2.5 });
+    const f2 = chip(sMem, 500, 318, 200, "laptop: Mac", { stroke: C.green });
+    line(get, 702, 333, 990, 333, { stroke: C.green, sw: 2 });
+    arrow(get, 990, 334, 990, 162, C.green);
+    txt(get, 978, 205, "the right fact", { anchor: "end", fill: C.yellow, size: 17, weight: 600 });
+    txt(get, 978, 229, "fetched?", { anchor: "end", fill: C.yellow, size: 17, weight: 600 });
+    const skip = txt(sMem, 846, 360, "floor 3 is not fetched for this", { anchor: "middle", size: 13, fill: C.muted });
+    const stale = g(sMem);
+    arrow(stale, 210, 436, 210, 392, C.yellow);
+    txt(stale, 210, 462, "still true?", { anchor: "middle", fill: C.yellow, size: 17, weight: 600 });
+    txt(stale, 210, 486, "people move desks: expire it or ask again", { anchor: "middle", size: 13, fill: C.muted });
+    hide(sessions, store, save, upd, get, f1, floor, f1x, f2, skip, stale);
+
+    /* ---------- scene 8: perturbation ---------- */
+    const sPert = g();
+    function row(y, label, changed, result, ok, color) {
+      const n = g(sPert);
+      txt(n, 60, y + 22, label, { weight: 600, fill: color });
+      const cells = [0, 1, 2, 3].map((i) => {
+        const hot = i === changed;
+        const r = rect(n, 330 + i * 70, y, 58, 34, { rx: 6, stroke: hot ? C.yellow : C.line, fill: hot ? C.yellowBg : C.panel, sw: hot ? 2.5 : 1.5 });
+        txt(n, 359 + i * 70, y + 22, `t${i + 1}`, { anchor: "middle", size: 13 });
+        return r;
+      });
+      const out = g(sPert);
+      mark(out, 640, y + 24, ok);
+      txt(out, 668, y + 22, result, { size: 14, fill: ok ? C.green : C.red });
+      return { n, cells, out };
+    }
+    const base = row(90, "a chat that passes", -1, "pass", true, C.ink);
+    const variants = [
+      row(160, "change the goal", 2, "“I need the database instead”: it follows", true, C.yellow),
+      row(212, "make a message vague", 1, "“the usual place”: guesses, never asks", false, C.yellow),
+      row(264, "push back on the agent", 3, "“no, that's wrong”: repeats itself", false, C.yellow),
+    ];
+    const brittle = g(sPert);
+    line(brittle, 60, 330, 1140, 330, { stroke: C.line });
+    txt(brittle, 60, 368, "changes needed to break a passing chat (median)", { weight: 600 });
+    const scores = [["older release", 1, C.red, "1: one small change breaks it"], ["newer release", 5, C.green, "5: much sturdier"]].map(([name, num, c, note_], i) => {
+      const n = g(sPert), y = 398 + i * 56;
+      txt(n, 60, y + 22, name, { fill: C.muted });
+      const pips = Array.from({ length: num }, (_, k) => rect(n, 330 + k * 70, y, 58, 34, { rx: 6, stroke: c, fill: k === num - 1 ? C.redBg : C.greenBg }));
+      pips.forEach((_, k) => mark(n, 359 + k * 70, y + 23, k < num - 1, 16));
+      txt(n, 330 + num * 70 + 10, y + 22, note_, { size: 14, fill: c });
+      return n;
+    });
+    hide(base.n, base.out, variants.map((v) => [v.n, v.out]), brittle, scores);
+
+    /* ---------- scene 9: automate ---------- */
+    const sAuto = g();
+    const first = txt(sAuto, 60, 104, "build first", { fill: C.green, weight: 600, size: 17 });
+    const convo = g(sAuto);
+    for (let i = 0; i < 5; i++) rect(convo, 60, 126 + i * 28, 190, 20, { rx: 6, stroke: i % 2 ? C.blue : C.line });
+    txt(convo, 155, 286, "the whole chat", { anchor: "middle", size: 13, fill: C.muted });
+    const toJudge = arrow(sAuto, 260, 190, 340, 190);
+    const judge = box(sAuto, 346, 154, 230, 72, "LLM judge", "was the user's goal met?", { stroke: C.blue });
+    const toOut = arrow(sAuto, 582, 190, 650, 190);
+    const out = chip(sAuto, 656, 175, 130, "pass / fail", { stroke: C.green });
+    const later = g(sAuto);
+    line(later, 60, 316, 786, 316, { stroke: C.line });
+    txt(later, 60, 352, "add later, only for a failure you can name", { fill: C.yellow, weight: 600, size: 17 });
+    const checks = [["code check", "no reply contradicts an earlier one"], ["constraint check", "final advice fits all the user stated"]]
+      .map(([a, b], i) => box(sAuto, 60 + i * 370, 374, 356, 70, a, b, { stroke: C.yellow }));
+    const every = g(sAuto);
+    txt(every, 990, 104, "a score on every turn", { anchor: "middle", fill: C.muted, weight: 600 });
+    for (let r = 0; r < 6; r++) for (let c = 0; c < 4; c++) rect(every, 870 + c * 62, 126 + r * 42, 52, 30, { rx: 5 });
+    txt(every, 990, 404, "expensive and noisy", { anchor: "middle", fill: C.red, size: 14 });
+    const cross = g(sAuto);
+    line(cross, 865, 126, 1112, 366, { stroke: C.red, sw: 3 });
+    line(cross, 1112, 126, 865, 366, { stroke: C.red, sw: 3 });
+    hide(first, convo, toJudge, judge, toOut, out, later, checks, every, cross);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["judge the session", false], ["try the turn alone", true], ["report by length", false], ["perturb the passes", false]].map(([s, hot], i) => {
+      const o = g(sRecap), x = 66 + i * 275;
+      rect(o, x, 96, 243, 62, { stroke: hot ? C.yellow : C.line, sw: hot ? 2.5 : 1.5 });
+      txt(o, x + 121, 133, s, { anchor: "middle", size: 17, weight: hot ? 600 : 400, fill: hot ? C.yellow : C.ink });
+      if (i) arrow(o, x - 28, 127, x - 4, 127);
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to([turns[0].user, turns[0].label], { autoAlpha: 1, duration: 0.3 }, "<")
+      .to([turns[0].bot, turns[0].ok], { autoAlpha: 1, duration: 0.3, stagger: 0.2 });
+    turns.slice(1).forEach((t) => tl.to([t.user, t.label], { autoAlpha: 1, duration: 0.3 }).to([t.bot, t.ok], { autoAlpha: 1, duration: 0.3, stagger: 0.2 }));
+    tl.to(sess, { autoAlpha: 1 })
+      .to(turns[0].user._rect, { stroke: C.yellow, fill: C.yellowBg }, "+=0.4")
+      .to(clash, { autoAlpha: 1 })
+      .to(turns[2].bot._rect, { stroke: C.red, fill: C.redBg })
+      .to(turns[2].ok, { autoAlpha: 0, duration: 0.2 }, "<")
+      .to([badX, verdict], { autoAlpha: 1, stagger: 0.25 });
+
+    step();
+    tl.to(sChat, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([oneHead, oneMsg, oneArrow, oneAns], { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(manyHead, { autoAlpha: 1 }, "+=0.3");
+    msgs.forEach((m, i) => tl.to([m, downs[i], guesses[i]], { autoAlpha: 1, duration: 0.25, stagger: 0.15 }, "+=0.15"));
+    tl.to(msgs[2]._rect, { stroke: C.green, duration: 0.3 })
+      .to(ignored, { autoAlpha: 1 })
+      .to([manyArrow, manyAns], { autoAlpha: 1, stagger: 0.2 })
+      .to(stat, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sDrip, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(vague, { autoAlpha: 1 })
+      .to(split, { autoAlpha: 1, stagger: 0.25 })
+      .to(strike, { scaleX: 1 }, "+=0.3")
+      .to(sharp, { autoAlpha: 1 })
+      .to(agree, { autoAlpha: 1, stagger: 0.2 })
+      .to(gridHead, { autoAlpha: 1 })
+      .to(cells, { autoAlpha: 1, duration: 0.2, stagger: 0.05 })
+      .to([rate, openOnly], { autoAlpha: 1, stagger: 0.3 });
+
+    step();
+    tl.to(sPass, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([peopleHead, ...people, each], { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to([pileHead, ...pile.slice(0, 4)], { autoAlpha: 1, duration: 0.2, stagger: 0.07 })
+      .to([simHead, persona, feed, sim, agent], { autoAlpha: 1, duration: 0.3, stagger: 0.12 }, "+=0.2")
+      .to([go, back], { autoAlpha: 1, duration: 0.3, stagger: 0.3 })
+      .to(stop, { autoAlpha: 1, duration: 0.3 })
+      .to(pile.slice(4), { autoAlpha: 1, duration: 0.2, stagger: 0.08 })
+      .to(hundred, { autoAlpha: 1, duration: 0.3 })
+      .to([gap, real], { autoAlpha: 1, stagger: 0.5 }, "+=0.2");
+
+    step();
+    tl.to(sSim, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([baseline, all.n], { autoAlpha: 1 })
+      .to(all.r, { scaleY: 1, duration: 0.7 })
+      .to(all.v, { autoAlpha: 1 })
+      .to(splitArrow, { autoAlpha: 1 }, "+=0.6");
+    buckets.forEach((b) => tl.to(b.n, { autoAlpha: 1, duration: 0.2 }).to(b.r, { scaleY: 1, duration: 0.5 }, "<").to(b.v, { autoAlpha: 1, duration: 0.2 }));
+    tl.to(look, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sLen, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(failed, { autoAlpha: 1 })
+      .to(ask, { autoAlpha: 1 }, "+=0.3")
+      .to(left, { autoAlpha: 1 }, "+=0.5")
+      .to(right, { autoAlpha: 1 }, "+=0.7")
+      .to(replay, { autoAlpha: 1 }, "+=0.5")
+      .to(runs, { autoAlpha: 1, duration: 0.2, stagger: 0.12 })
+      .to(kept, { autoAlpha: 1 });
+
+    step();
+    tl.to(sIso, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([panels[0], guess], { autoAlpha: 1 })
+      .to(newFact, { autoAlpha: 1 })
+      .to(bounce, { autoAlpha: 1 })
+      .to(fixes[0], { autoAlpha: 1 })
+      .to([panels[1], win, ...bars], { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(bars[0], { y: -54, duration: 0.7, ease: "power2.inOut" })
+      .to(bars[0]._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 })
+      .to([gone, fixes[1]], { autoAlpha: 1, stagger: 0.2 }, "<")
+      .to([panels[2], rule, still], { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(dots, { autoAlpha: 1, duration: 0.2, stagger: 0.15 })
+      .to([axis, fixes[2]], { autoAlpha: 1, stagger: 0.2 });
+
+    step();
+    tl.to(sCause, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(store, { autoAlpha: 1 })
+      .to(sessions[0], { autoAlpha: 1, duration: 0.3 })
+      .to([save, f1, floor], { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(sessions[1], { autoAlpha: 1, duration: 0.3 }, "+=0.5")
+      .to(upd, { autoAlpha: 1, duration: 0.3 })
+      .to([f1x, f2], { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(sessions[2], { autoAlpha: 1, duration: 0.3 }, "+=0.5")
+      .to([get, skip], { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(stale, { autoAlpha: 1 }, "+=0.5");
+
+    step();
+    tl.to(sMem, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([base.n, base.out], { autoAlpha: 1, stagger: 0.25 });
+    variants.forEach((v) => tl.to(v.n, { autoAlpha: 1, duration: 0.3 }, "+=0.2").to(v.out, { autoAlpha: 1, duration: 0.3 }, "+=0.2"));
+    tl.to(brittle, { autoAlpha: 1 }, "+=0.3")
+      .to(scores, { autoAlpha: 1, stagger: 0.5 });
+
+    step();
+    tl.to(sPert, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([first, convo], { autoAlpha: 1 })
+      .to([toJudge, judge, toOut, out], { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(later, { autoAlpha: 1 }, "+=0.5")
+      .to(checks, { autoAlpha: 1, stagger: 0.25 })
+      .to(every, { autoAlpha: 1 }, "+=0.4")
+      .to(cross, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(sAuto, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 });
+  },
+});
+</script>
+</body>
+</html>

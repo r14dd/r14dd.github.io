@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Namespaces: network, user and the host's view</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s7-05-namespaces-2",
+  minutes: 7,
+  credit: "After Rice, Container Security, 2nd ed., ch. 4. The bank's platform for running model-written code is invented.",
+  steps: [
+    { title: "The script cannot call out",
+      text: "A bank's platform runs a script a model wrote, in a container with its own network namespace: its own interfaces and routing table. A new one holds only the loopback interface, so the script's results have no way out." },
+    { title: "A virtual cable to the host",
+      text: "A virtual Ethernet pair acts like a cable: one end in the container, one in the host's namespace. Bring both ends up and give each an IPv4 address. The container now has a route to that subnet, and only that subnet." },
+    { title: "Root inside, an ordinary user outside",
+      text: "A user namespace maps IDs. Write <code>0 5000 1</code> to <code>/proc/&lt;pid&gt;/uid_map</code>, as root on the host, and root inside is user 5000 outside. An escaped script lands as that user. Since kernel 5.8 the inner root is only a <em>namespace root</em>." },
+    { title: "Creating one needs no root, and grants little",
+      text: "Making a namespace usually takes root. The user namespace is the exception, and others can be created with it in one command. That adds no powers: with no ID mapped you are <code>nobody</code>, and changing the hostname is refused." },
+    { title: "Shared memory stays with its owner",
+      text: "Processes can talk through shared memory or message queues only inside one inter-process communications (IPC) namespace. Each job gets its own, so one team's script cannot reach what another job left in memory." },
+    { title: "Your own cgroup looks like the root",
+      text: "A cgroup namespace hides everything above the process's own cgroup, which appears as <code>/</code>. <code>/sys/fs/cgroup</code> agrees only once you add a mount namespace, a new root and a PID namespace. The view changes; membership does not." },
+    { title: "The time namespace: another boot time",
+      text: "It shifts a process's monotonic and boot-time clocks, as if the system booted at another moment. It is meant for moving processes between systems. Rice knows of no container system using it." },
+    { title: "A pod's containers share namespaces",
+      text: "A Kubernetes pod is a group of containers. Each has its own root filesystem, but they share a network namespace and an IPC namespace, and optionally process IDs. A helper placed beside the script is not fully walled off from it." },
+    { title: "To the host it is just a process",
+      text: "Inside, the script is process 7; on the host it is 48213. A container is a Linux process with a narrowed view and a shared kernel, so root on the host can watch and affect every job. Virtual machines differ here." },
+    { title: "If the host falls, every job is exposed",
+      text: "Root, or membership of the <code>docker</code> group, puts all containers there at risk. Use dedicated hosts with few accounts, ideally on a thin OS such as Flatcar, Talos or Bottlerocket. To upgrade, do not patch: replace the machine." },
+    { title: "What to remember",
+      text: "Namespaces limit what a process sees, a changed root limits its files, cgroups limit its resources. Every job still shares one kernel, and containers run as root by default, so those boundaries carry the weight." },
+  ],
+  quiz: [
+    { q: "A script gets a new network namespace. What can it reach?",
+      options: ["The host's whole network", "Only itself, over loopback", "Other containers on that host"], answer: 1,
+      why: "It has no path out until something like a veth pair is added." },
+    { q: "uid_map reads 0 5000 1. Root in the container escapes. Who is it?",
+      options: ["Host root, user 0", "nobody, user 65534", "Ordinary user 5000"], answer: 2,
+      why: "ID 0 inside maps to 5000 outside, so it lands unprivileged." },
+    { q: "Two containers sit in one pod. What do they always share?",
+      options: ["Network and IPC namespaces", "One root filesystem", "The process ID namespace"], answer: 0,
+      why: "Each keeps its own filesystem, and sharing process IDs is optional." },
+    { q: "A container host needs an upgrade. What is the advice?",
+      options: ["Patch it in place by hand", "Replace it with a freshly installed one", "Move all its jobs into one pod"], answer: 1,
+      why: "Hosts that are never changed make intrusions easier to detect." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, hide, prepDraw, tl, step }) {
+    const mid = { anchor: "middle" };
+    const small = (parent, x, y, s, fill = C.muted, o = {}) => txt(parent, x, y, s, Object.assign({ anchor: "middle", size: 13, fill }, o));
+    const dashed = (r) => { r.setAttribute("stroke-dasharray", "8 6"); return r; };
+
+    /* ---------- scene 0: network namespace, then the veth pair (steps 1 and 2) ---------- */
+    const sNet = g();
+    const nsJob = g(sNet);
+    rect(nsJob, 70, 100, 420, 340, { fill: "none", stroke: C.blue, rx: 14 });
+    txt(nsJob, 90, 130, "container's network namespace", { fill: C.blue, weight: 600 });
+    const nsHost = g(sNet);
+    rect(nsHost, 710, 100, 420, 340, { fill: "none", rx: 14 });
+    txt(nsHost, 730, 130, "host's default network namespace", { fill: C.muted, weight: 600 });
+    const script = chip(sNet, 150, 160, 220, "model-written script", { stroke: C.blue });
+    const lo = box(sNet, 100, 250, 150, 64, "lo", "loopback");
+    const rtJob = g(sNet);
+    rect(rtJob, 100, 350, 360, 68);
+    txt(rtJob, 118, 376, "its own routing table", { size: 13, fill: C.muted });
+    const noRoute = txt(rtJob, 118, 402, "no route out yet", { fill: C.red });
+    const route = txt(sNet, 118, 402, "10.20.0.0/24  goes out through ve-job", { fill: C.green });
+    const rtHost = g(sNet);
+    rect(rtHost, 740, 350, 360, 68);
+    txt(rtHost, 758, 376, "the host's routing table", { size: 13, fill: C.muted });
+    txt(rtHost, 758, 402, "separate from the container's");
+    const stuck = g(sNet);
+    arrow(stuck, 376, 175, 476, 175, C.red);
+    txt(stuck, 508, 182, "✕", { fill: C.red, size: 20, weight: 700 });
+    txt(stuck, 534, 181, "no way out", { fill: C.red });
+    const veJob = box(sNet, 320, 250, 150, 64, "ve-job", "one end", { stroke: C.yellow });
+    const veHost = box(sNet, 730, 250, 150, 64, "ve-host", "other end", { stroke: C.yellow });
+    const cable = line(sNet, 470, 282, 730, 282, { stroke: C.yellow, sw: 3 });
+    prepDraw(cable);
+    const cableLab = small(sNet, 600, 268, "virtual Ethernet pair", C.yellow);
+    const downs = [395, 805].map((x) => small(sNet, x, 336, "DOWN", C.red, { weight: 600 }));
+    const ups = [395, 805].map((x) => small(sNet, x, 336, "UP", C.green, { weight: 600 }));
+    const ips = [[395, "10.20.0.2"], [805, "10.20.0.1"]].map(([x, s]) => small(sNet, x, 236, s, C.ink, { size: 14 }));
+    const later = small(sNet, 600, 490, "what may cross the cable is a matter for container network security");
+    hide(nsJob, nsHost, script, lo, rtJob, route, rtHost, stuck, veJob, veHost, cable, cableLab, downs, ups, ips, later);
+
+    /* ---------- scene 1: user namespace mapping ---------- */
+    const sUid = g();
+    const inF = g(sUid);
+    rect(inF, 70, 90, 400, 200, { fill: "none", stroke: C.blue, rx: 14 });
+    txt(inF, 90, 118, "inside the container", { fill: C.blue, weight: 600 });
+    box(inF, 130, 138, 280, 64, "root, user ID 0", "a namespace root", { stroke: C.blue });
+    const outF = g(sUid);
+    rect(outF, 730, 90, 400, 200, { fill: "none", rx: 14 });
+    txt(outF, 750, 118, "on the host", { fill: C.muted, weight: 600 });
+    box(outF, 790, 138, 280, 64, "ordinary user, ID 5000", "no root privileges", { stroke: C.green });
+    const mapA = g(sUid);
+    arrow(mapA, 416, 170, 784, 170, C.yellow);
+    small(mapA, 600, 156, "the same user, mapped", C.yellow);
+    const fields = [["0", "first ID inside"], ["5000", "first ID on the host"], ["1", "how many IDs"]].map(([v, lab], i) => {
+      const o = g(sUid), x = 380 + i * 160;
+      rect(o, x, 320, 140, 44, { stroke: C.yellow });
+      txt(o, x + 70, 349, v, { anchor: "middle", size: 20, weight: 600 });
+      small(o, x + 70, 386, lab);
+      return o;
+    });
+    const mapLab = txt(sUid, 364, 348, "uid_map", { anchor: "end", fill: C.muted });
+    const escapee = chip(sUid, 185, 218, 170, "escaped script", { stroke: C.red, fill: C.redBg });
+    const landed = small(sUid, 930, 274, "holds only user 5000's rights", C.green, { weight: 600 });
+    const where = small(sUid, 600, 440, "on by default from Kubernetes 1.33 (Linux 6.3 or newer)  ·  Docker: --userns-remap on the daemon");
+    const also = small(sUid, 600, 470, "groups are mapped the same way, in gid_map");
+    hide(inF, outF, mapA, fields, mapLab, escapee, landed, where, also);
+
+    /* ---------- scene 2: who may create it, and what that grants ---------- */
+    const sMake = g();
+    const cols = [txt(sMake, 80, 130, "command", { fill: C.muted }), txt(sMake, 660, 130, "user inside", { fill: C.muted, anchor: "middle" }),
+                  txt(sMake, 950, 130, "change the hostname?", { fill: C.muted, anchor: "middle" })];
+    const rows = [["ordinary user", "unshare --user --uts", "nobody", "refused", C.red, C.redBg],
+                  ["with sudo", "sudo unshare --user --uts", "nobody", "refused", C.red, C.redBg],
+                  ["with sudo, and a mapping", "sudo unshare --user --uts --map-root-user", "root", "allowed", C.green, C.greenBg]]
+      .map(([who, cmd, id, res, c, bg], i) => {
+        const y = 150 + i * 92, o = g(sMake);
+        const head = g(o);
+        rect(head, 80, y, 460, 70);
+        txt(head, 100, y + 28, who, { size: 13, fill: C.muted });
+        txt(head, 100, y + 52, cmd, { size: 15 });
+        const who2 = chip(o, 590, y + 20, 140, id, { stroke: c });
+        const verdict = chip(o, 850, y + 20, 200, res, { stroke: c, fill: bg });
+        const a = arrow(o, 546, y + 35, 584, y + 35), b = arrow(o, 736, y + 35, 844, y + 35);
+        return { head, a, who2, b, verdict };
+      });
+    const rootless = small(sMake, 600, 470, "root inside with no root outside at all is the subject of rootless containers, a later lesson");
+    hide(cols, rows.map((r) => [r.head, r.a, r.who2, r.b, r.verdict]), rootless);
+
+    /* ---------- scene 3: IPC ---------- */
+    const sIpc = g();
+    const jobs = [[100, "job A", "its own IPC namespace"], [720, "job B", "its own IPC namespace"]].map(([x, a, b]) => {
+      const o = g(sIpc);
+      rect(o, x, 110, 380, 310, { fill: "none", stroke: C.blue, rx: 14 });
+      txt(o, x + 20, 142, a, { size: 17, weight: 600, fill: C.blue });
+      txt(o, x + 20, 164, b, { size: 13, fill: C.muted });
+      return o;
+    });
+    const shm = box(sIpc, 140, 205, 300, 60, "shared memory block", "1000 bytes of working data", { stroke: C.yellow });
+    const queue = box(sIpc, 140, 295, 300, 60, "message queue", "messages between processes");
+    const emptyB = g(sIpc);
+    dashed(rect(emptyB, 760, 205, 300, 150, { fill: "none" }));
+    small(emptyB, 910, 275, "ipcs lists nothing", C.ink, { size: 15 });
+    small(emptyB, 910, 300, "from job A");
+    const reach = g(sIpc);
+    dashed(line(reach, 754, 235, 446, 235, { stroke: C.red, sw: 2 }));
+    txt(reach, 600, 243, "✕", { anchor: "middle", fill: C.red, size: 22, weight: 700 });
+    small(reach, 600, 272, "no such identifier", C.red);
+    const ipcFoot = small(sIpc, 600, 468, "the identifiers for these objects exist only inside their own namespace");
+    hide(jobs, shm, queue, emptyB, reach, ipcFoot);
+
+    /* ---------- scene 4: cgroup namespace ---------- */
+    const sCg = g();
+    const hostHead = txt(sCg, 90, 100, "seen from the host", { fill: C.muted, weight: 600 });
+    const insHead = txt(sCg, 720, 100, "seen inside the new cgroup namespace", { fill: C.blue, weight: 600 });
+    const tree = ["/", "platform.slice", "launcher.scope"].map((s, i) => {
+      const o = g(sCg), y = 118 + i * 66;
+      if (i) { line(o, 110 + (i - 1) * 40, y - 22, 110 + (i - 1) * 40, y + 22); line(o, 110 + (i - 1) * 40, y + 22, 90 + i * 40, y + 22); }
+      o._b = box(o, 90 + i * 40, y, 300, 44, s);
+      return o;
+    });
+    const ghosts = [118, 184].map((y) => {
+      const o = g(sCg);
+      dashed(rect(o, 720, y, 340, 44, { fill: "none" }));
+      small(o, 890, y + 27, "not visible");
+      return o;
+    });
+    const slash = box(sCg, 720, 250, 340, 44, "/", null, { stroke: C.yellow, size: 17 });
+    const same = g(sCg);
+    arrow(same, 476, 272, 714, 272, C.yellow);
+    small(same, 596, 262, "the same cgroup", C.yellow);
+    const pathOut = txt(sCg, 320, 322, "0::/platform.slice/launcher.scope", { anchor: "middle", size: 14, fill: C.muted });
+    const pathIn = txt(sCg, 890, 322, "0::/", { anchor: "middle", size: 14, fill: C.yellow });
+    const needLab = txt(sCg, 90, 385, "for /sys/fs/cgroup to match, add:", {});
+    const needs = [[360, 200, "mount namespace"], [576, 180, "a new root"], [772, 200, "PID namespace"]].map(([x, w, s]) => chip(sCg, x, 365, w, s, { stroke: C.green }));
+    const zeros = txt(sCg, 90, 440, "a 0 in cgroup.procs: a process in this cgroup that sits outside the PID namespace", { size: 14, fill: C.muted });
+    const member = txt(sCg, 90, 470, "the child stays in launcher.scope until the launcher moves it to a cgroup of its own", { size: 14 });
+    hide(hostHead, insHead, tree, ghosts, slash, same, pathOut, pathIn, needLab, needs, zeros, member);
+
+    /* ---------- scene 5: time namespace ---------- */
+    const sTime = g();
+    const axis = g(sTime);
+    arrow(axis, 150, 180, 1070, 180);
+    txt(axis, 150, 100, "when did this system boot?  (CLOCK_MONOTONIC, CLOCK_BOOTTIME)", { fill: C.muted });
+    small(axis, 1070, 205, "time");
+    const hostMark = g(sTime);
+    el("circle", { cx: 360, cy: 180, r: 9, fill: C.ink }, hostMark);
+    small(hostMark, 360, 220, "host: booted here", C.ink);
+    const jobMark = g(sTime);
+    el("circle", { cx: 360, cy: 180, r: 9, fill: C.yellow }, jobMark);
+    small(jobMark, 360, 154, "job: seems booted here", C.yellow);
+    const use = g(sTime);
+    rect(use, 100, 260, 480, 140);
+    txt(use, 124, 294, "what it is for", { weight: 600 });
+    txt(use, 124, 332, "moving a process: timers and sleeps resume");
+    txt(use, 124, 364, "reproducing bugs that depend on time");
+    const risk = g(sTime);
+    rect(risk, 620, 260, 480, 140, { stroke: C.red });
+    txt(risk, 644, 294, "what could go wrong", { weight: 600, fill: C.red });
+    txt(risk, 644, 332, "logs and metrics are hard to line up");
+    txt(risk, 644, 364, "an attacker makes activity look past or future");
+    const none = small(sTime, 600, 462, "Rice knows of no container system that uses it", C.ink, { size: 17, weight: 600 });
+    hide(axis, hostMark, jobMark, use, risk, none);
+
+    /* ---------- scene 6: pod ---------- */
+    const sPod = g();
+    const pod = g(sPod);
+    rect(pod, 180, 90, 840, 420, { fill: "none", stroke: C.yellow, rx: 16 });
+    txt(pod, 202, 118, "one pod", { fill: C.yellow, weight: 600 });
+    const members = [[220, "script container", "its own root filesystem", C.blue], [640, "log shipper container", "its own root filesystem", C.line]]
+      .map(([x, a, b, c]) => box(sPod, x, 134, 340, 74, a, b, { stroke: c, size: 16, subSize: 13 }));
+    const bars = [["network namespace", "one IP address, talk over localhost", false],
+                  ["IPC namespace", "UNIX domain sockets and shared memory", false],
+                  ["process ID namespace (optional)", "see and signal each other's processes", true]].map(([a, b, opt], i) => {
+      const o = g(sPod), y = 248 + i * 80;
+      [390, 810].forEach((x) => line(o, x, i ? y - 20 : 208, x, y, { dash: opt ? "4 4" : null }));
+      const r = rect(o, 220, y, 760, 60, { stroke: opt ? C.muted : C.green });
+      if (opt) dashed(r);
+      txt(o, 244, y + 36, a, { size: 15, weight: 600 });
+      txt(o, 956, y + 36, b, { anchor: "end", size: 14, fill: C.muted });
+      return o;
+    });
+    hide(pod, members, bars);
+
+    /* ---------- scene 7: the host's view ---------- */
+    const sView = g();
+    const cBox = g(sView);
+    rect(cBox, 70, 110, 390, 300, { fill: "none", stroke: C.blue, rx: 14 });
+    txt(cBox, 90, 140, "ps inside the script's container", { fill: C.blue, weight: 600 });
+    box(cBox, 100, 170, 330, 50, "1   sh");
+    const inProc = box(sView, 100, 260, 330, 50, "7   python (the script)", null, { stroke: C.yellow });
+    const hBox = g(sView);
+    rect(hBox, 620, 110, 510, 300, { fill: "none", rx: 14 });
+    txt(hBox, 640, 140, "ps on the host", { fill: C.muted, weight: 600 });
+    const procs = [["48213   python (the script)", C.yellow], ["51090   python (another job)", C.line], ["52774   python (a third job)", C.line]]
+      .map(([s, c], i) => box(sView, 650, 260 - 90 + i * 90, 280, 50, s, null, { stroke: c }));
+    const one = g(sView);
+    line(one, 430, 285, 540, 285, { stroke: C.yellow, sw: 2.5 });
+    line(one, 540, 285, 540, 195, { stroke: C.yellow, sw: 2.5 });
+    arrow(one, 540, 195, 646, 195, C.yellow);
+    small(one, 540, 320, "one process,", C.yellow);
+    small(one, 540, 338, "two numbers", C.yellow);
+    const boss = g(sView);
+    box(boss, 990, 255, 120, 60, "root", "on the host", { stroke: C.red });
+    arrow(boss, 990, 270, 936, 205, C.red);
+    arrow(boss, 990, 285, 936, 285, C.red);
+    arrow(boss, 990, 300, 936, 365, C.red);
+    const kernel = box(sView, 70, 440, 1060, 52, "one Linux kernel, shared by the host and every container");
+    hide(cBox, inProc, hBox, procs, one, boss, kernel);
+
+    /* ---------- scene 8: container hosts ---------- */
+    const sHosts = g();
+    const general = g(sHosts);
+    rect(general, 60, 100, 320, 290, { fill: "none", rx: 14 });
+    txt(general, 80, 130, "a general-purpose server", { fill: C.muted, weight: 600 });
+    const extras = ["other applications", "many user accounts", "components nothing needs"].map((s, i) => {
+      const o = g(sHosts);
+      chip(o, 90, 160 + i * 60, 260, s);
+      const strike = line(o, 102, 175 + i * 60, 338, 175 + i * 60, { stroke: C.red, sw: 2.5 });
+      gsap.set(strike, { scaleX: 0, transformOrigin: "0% 50%" });
+      return { o, strike };
+    });
+    const toDed = arrow(sHosts, 390, 245, 434, 245);
+    const ded = g(sHosts);
+    rect(ded, 440, 100, 320, 290, { fill: "none", stroke: C.green, rx: 14 });
+    txt(ded, 460, 130, "a dedicated container host", { fill: C.green, weight: 600 });
+    const keeps = [["thin OS", "only what containers need"], ["runtime and orchestrator", "such as containerd, kubelet"], ["very few accounts", "odd logins stand out"]]
+      .map(([a, b], i) => box(sHosts, 470, 148 + i * 76, 260, 62, a, b));
+    const up = g(sHosts);
+    txt(up, 850, 130, "time to upgrade", { fill: C.muted, weight: 600 });
+    const oldM = box(sHosts, 850, 160, 270, 62, "running host", "never patched in place", { stroke: C.red });
+    const gone = txt(sHosts, 985, 248, "removed from the cluster", { anchor: "middle", fill: C.red, size: 13 });
+    const freshM = box(sHosts, 850, 290, 270, 62, "fresh host", "same configuration as the rest", { stroke: C.green });
+    const cis = small(sHosts, 600, 450, "settings still matter: CIS publishes benchmarks for Linux, Docker and Kubernetes", C.ink, { size: 15 });
+    const watch = small(sHosts, 600, 482, "report host vulnerabilities and risky settings; log and alert on login attempts");
+    hide(general, extras.map((e) => e.o), toDed, ded, keeps, up, oldM, gone, freshM, cis, watch);
+
+    /* ---------- scene 9: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["namespaces", "limit what it sees"], ["changed root", "limits which files"], ["cgroups", "limit which resources"]]
+      .map(([a, b], i) => box(sRecap, 100 + i * 345, 80, 310, 66, a, b, { size: 17, subSize: 14 }));
+    const shared = txt(sRecap, 600, 185, "under all three: one shared kernel, and root by default", { anchor: "middle", size: 17, weight: 600, fill: C.yellow });
+    hide(recap, shared);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to(nsJob, { autoAlpha: 1 }, "<")
+      .to(nsHost, { autoAlpha: 1 })
+      .to(script, { autoAlpha: 1 })
+      .to([lo, rtJob, rtHost], { autoAlpha: 1, stagger: 0.35 })
+      .to(stuck, { autoAlpha: 1 }, "+=0.5");
+
+    step();
+    tl.to(stuck, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([veJob, veHost], { autoAlpha: 1, stagger: 0.3 })
+      .to(cable, { autoAlpha: 1, duration: 0.01 })
+      .to(cable, { strokeDashoffset: 0, duration: 0.8 })
+      .to([cableLab, ...downs], { autoAlpha: 1, duration: 0.3 })
+      .to(downs, { autoAlpha: 0, duration: 0.2 }, "+=0.6")
+      .to(ups, { autoAlpha: 1, duration: 0.3 })
+      .to(ips, { autoAlpha: 1, stagger: 0.2 }, "+=0.2")
+      .to(noRoute, { autoAlpha: 0, duration: 0.2 })
+      .to(route, { autoAlpha: 1 })
+      .to(later, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sNet, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([inF, outF], { autoAlpha: 1, stagger: 0.2 })
+      .to([mapLab, ...fields], { autoAlpha: 1, stagger: 0.35 })
+      .to(mapA, { autoAlpha: 1 })
+      .to(also, { autoAlpha: 1 }, "<")
+      .to(escapee, { autoAlpha: 1 }, "+=0.5")
+      .to(escapee, { x: 660, duration: 1.2, ease: "power2.inOut" })
+      .to(escapee._rect, { stroke: C.green, fill: C.greenBg, duration: 0.3 })
+      .to(landed, { autoAlpha: 1 }, "<")
+      .to(where, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sUid, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(cols, { autoAlpha: 1 });
+    rows.forEach((r) => {
+      tl.to(r.head, { autoAlpha: 1, duration: 0.3 }, "+=0.35")
+        .to([r.a, r.who2], { autoAlpha: 1, duration: 0.3 })
+        .to([r.b, r.verdict], { autoAlpha: 1, duration: 0.3 }, "+=0.15");
+    });
+    tl.to(rootless, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sMake, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(jobs, { autoAlpha: 1, stagger: 0.2 })
+      .to([shm, queue], { autoAlpha: 1, stagger: 0.35 })
+      .to(emptyB, { autoAlpha: 1 }, "+=0.4")
+      .to(reach, { autoAlpha: 1 }, "+=0.5")
+      .to(ipcFoot, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sIpc, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([hostHead, ...tree], { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(pathOut, { autoAlpha: 1 })
+      .to([insHead, same, slash], { autoAlpha: 1, stagger: 0.25 })
+      .to(ghosts, { autoAlpha: 1, stagger: 0.15 })
+      .to(pathIn, { autoAlpha: 1 })
+      .to([needLab, ...needs], { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "+=0.3")
+      .to([zeros, member], { autoAlpha: 1, stagger: 0.5 }, "+=0.3");
+
+    step();
+    tl.to(sCg, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([axis, hostMark, jobMark], { autoAlpha: 1, stagger: 0.3 })
+      .to(jobMark, { x: 400, duration: 1.2, ease: "power2.inOut" }, "+=0.2")
+      .to(use, { autoAlpha: 1 }, "+=0.2")
+      .to(risk, { autoAlpha: 1 }, "+=0.6")
+      .to(none, { autoAlpha: 1 }, "+=0.5");
+
+    step();
+    tl.to(sTime, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(pod, { autoAlpha: 1 })
+      .to(members, { autoAlpha: 1, stagger: 0.25 })
+      .to(bars[0], { autoAlpha: 1 }, "+=0.3")
+      .to(bars[1], { autoAlpha: 1 }, "+=0.5")
+      .to(bars[2], { autoAlpha: 1 }, "+=0.7");
+
+    step();
+    tl.to(sPod, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([cBox, inProc], { autoAlpha: 1, stagger: 0.2 })
+      .to([hBox, ...procs], { autoAlpha: 1, duration: 0.3, stagger: 0.18 }, "+=0.3")
+      .to(one, { autoAlpha: 1 }, "+=0.4")
+      .to(kernel, { autoAlpha: 1 }, "+=0.4")
+      .to(boss, { autoAlpha: 1 }, "+=0.5");
+
+    step();
+    tl.to(sView, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([general, ...extras.map((e) => e.o)], { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to(extras.map((e) => e.strike), { scaleX: 1, duration: 0.35, stagger: 0.2 }, "+=0.2")
+      .to([toDed, ded, ...keeps], { autoAlpha: 1, duration: 0.3, stagger: 0.18 })
+      .to([up, oldM], { autoAlpha: 1 }, "+=0.4")
+      .to(oldM, { autoAlpha: 0.35, duration: 0.4 }, "+=0.3")
+      .to(gone, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(freshM, { autoAlpha: 1 })
+      .to([cis, watch], { autoAlpha: 1, stagger: 0.3 }, "+=0.2");
+
+    step();
+    tl.to(sHosts, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.3 })
+      .to(shared, { autoAlpha: 1 }, "+=0.3");
+  },
+});
+</script>
+</body>
+</html>

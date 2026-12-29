@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The software factory</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s2-05-software-factory",
+  minutes: 6,
+  credit: "After Osmani, Agentic Engineering, ch. 10. The access-request tool and its tickets are invented.",
+  steps: [
+    { title: "Five agents, five tickets, no line",
+      text: "You point five agents at the backlog of a bank's access-request tool: no specs, no written conventions, few tests. Five green pull requests come back and they do not fit together. Before blaming the model, look at what is missing around it." },
+    { title: "Six stations, run as a loop",
+      text: "A software factory is that missing system: Plan, Spawn, Monitor, Verify, Integrate, Retro, then round again. Each station leaves something you can open and inspect. It is worth building once work repeats and arrives on its own, as tickets do." },
+    { title: "Plan: the spec is the raw material",
+      text: "One vague line read by many agents gives many different misreadings. A working spec states outcome, limits, context and checks. At fleet scale, also name the break you worry about most, and what evidence will show the job got done. A claim of done counts for nothing." },
+    { title: "Spawn staffs it, Monitor listens",
+      text: "Spawn decides who works, on which model and on which files, with one owner per file. Monitor means short reports in one fixed shape, so agents need you only by exception. If you cannot say what each watched agent is doing, you are running too many." },
+    { title: "Verify sets the pace of the whole line",
+      text: "Writing code got cheap and checking it did not, so work piles up here and more agents only deepen the pile. Verify shows nothing when it works, so it gets starved. Build it first, and distrust easy green: an agent may have edited the test, not the code." },
+    { title: "Integrate in order, then Retro",
+      text: "Land the shared interface first, then one pull request per agent, foundations before the rest. Retro turns surprises into <code>AGENTS.md</code> lines, skills or hooks, and deletes rules nobody uses. An agent may propose a rule; a person decides." },
+    { title: "You stand at the boundary",
+      text: "Inside the line, agents do the work and produce evidence. You stay outside: you choose the problem, the design and the bar, judge whether the evidence is enough to ship, and answer for it. Live users, sign-in and payments stay watched, however busy you are." },
+    { title: "Write the rules before the first run",
+      text: "The rules keep output within what you can actually read. Cap the agents at what your checks can absorb. Set kill criteria at spawn, or an agent keeps going until you happen to look. Hooks enforce what a written rule can only ask for." },
+    { title: "In by label, out by verdict",
+      text: "The label on a ticket is both queue and lock: agents take only ready ones, and two sessions cannot claim the same one. Every run ends as success, flawed, blocked or manual. Only success ships; the rest come back. What counts as manual changes as trust is earned." },
+    { title: "When the factory breaks",
+      text: "A broken line can keep merging long after it stopped deserving trust, and these five failures stay hidden for a long time. Do not start with a big rewrite: add one small loop to ordinary machinery, such as a labeled ticket that opens a draft pull request." },
+    { title: "What to remember",
+      text: "Six stations, each leaving proof. Widen Verify before adding agents, and stand at the boundary for what ships. To start, write down the line you already run, pick the weakest station and give it rules. Then try the four questions." },
+  ],
+  quiz: [
+    { q: "Pull requests pile up waiting for review. What helps most?",
+      options: ["Spawn two more agents", "Widen Verify before adding agents", "Skim the diffs to clear the queue"], answer: 1,
+      why: "Verification sets the rate. More generators only deepen the pile." },
+    { q: "A run stops because a credential is missing. Its verdict?",
+      options: ["Blocked", "Flawed", "Manual"], answer: 0,
+      why: "Blocked means the environment lacked something the run needed." },
+    { q: "What does a spec gain at fleet scale?",
+      options: ["A longer list of agent roles", "A promise to report when finished", "The most feared failure and a proof artifact"], answer: 2,
+      why: "One names a broken state to check, the other can be inspected." },
+    { q: "Where does the person belong in this line?",
+      options: ["Approving every tool call inside the loop", "At the boundary, answering for what ships", "Nowhere, once every check is green"], answer: 1,
+      why: "A person sets the bar and makes the call to ship." },
+  ],
+  build({ C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, prepDraw, tl, step }) {
+    const names = ["Plan", "Spawn", "Monitor", "Verify", "Integrate", "Retro"];
+    const X = (i) => 45 + i * 190; // left edge of station i, 160 wide
+    /* The six stations in a row, with the arrows between them. */
+    function stations(parent, y, h, o = {}) {
+      const boxes = names.map((n, i) => box(parent, X(i), y, 160, h, n, null, o));
+      const links = names.slice(1).map((_, i) => arrow(parent, X(i) + 163, y + h / 2, X(i) + 187, y + h / 2));
+      return { boxes, links };
+    }
+    /* A polyline with an arrowhead on its last segment. */
+    function route(parent, pts, color = C.muted, dash) {
+      const gg = g(parent);
+      const [x1, y1] = pts[pts.length - 2], [x2, y2] = pts[pts.length - 1];
+      const a = { d: "M" + pts.map((p) => p.join(" ")).join(" L"), fill: "none", stroke: color, "stroke-width": 2 };
+      if (dash) a["stroke-dasharray"] = dash;
+      el("path", a, gg);
+      const ang = Math.atan2(y2 - y1, x2 - x1), s = 7;
+      const p = (d) => `${x2 - s * Math.cos(ang - d)},${y2 - s * Math.sin(ang - d)}`;
+      el("polygon", { points: `${x2},${y2} ${p(0.45)} ${p(-0.45)}`, fill: color }, gg);
+      return gg;
+    }
+
+    /* ---------- scene 0: agents without a line ---------- */
+    const s0 = g();
+    const tickets = ["AR-31  cancel a pending request", "AR-32  export requests to a file", "AR-33  show the request date",
+      "AR-34  reword the empty page", "AR-35  sort the approval list"].map((s, i) => chip(s0, 50, 120 + i * 66, 290, s, { h: 36 }));
+    const workers = tickets.map((_, i) => {
+      const gg = g(s0), y = 120 + i * 66;
+      arrow(gg, 346, y + 18, 412, y + 18);
+      chip(gg, 418, y, 110, "agent", { h: 36, stroke: C.blue });
+      return gg;
+    });
+    const prs = tickets.map((_, i) => {
+      const gg = g(s0), y = 120 + i * 66;
+      arrow(gg, 534, y + 18, 600, y + 18);
+      chip(gg, 606, y, 180, "pull request ✓", { h: 36, stroke: C.green });
+      return gg;
+    });
+    const flaws = ["guessed who is allowed to cancel", "added a second way to export files", "formats dates one way",
+      "edited a test until it passed", "formats dates another way"].map((s, i) => txt(s0, 812, 143 + i * 66, s, { fill: C.red, size: 14 }));
+    const doubt = txt(s0, 600, 500, "five green ticks, and nobody can say what they prove", { anchor: "middle", fill: C.yellow, weight: 600, size: 17 });
+    hide(tickets, workers, prs, flaws, doubt);
+
+    /* ---------- scene 1: the six stations ---------- */
+    const s1 = g();
+    const inTicket = chip(s1, 45, 92, 280, "ticket AR-31: cancel a request", { stroke: C.yellow });
+    const inArrow = arrow(s1, 95, 126, 95, 204, C.yellow);
+    const L1 = stations(s1, 208, 64);
+    const back = route(s1, [[1075, 206], [1075, 164], [160, 164], [160, 204]]);
+    const again = txt(s1, 640, 154, "then round again", { anchor: "middle", fill: C.muted, size: 13 });
+    const proofs = ["spec", "brief", "status report", "passing gate", "clean merge", "note"].map((s, i) => {
+      const gg = g(s1);
+      line(gg, X(i) + 80, 274, X(i) + 80, 292, { stroke: C.line });
+      chip(gg, X(i) + 10, 294, 140, s, { stroke: C.teal });
+      return gg;
+    });
+    const leaves = txt(s1, 600, 348, "what each station leaves behind", { anchor: "middle", fill: C.teal, size: 13 });
+    const floor = [["work instructions", "AGENTS.md, skills, rules on which agent takes which input"],
+      ["factory floor", "dev container, test runner, CI"],
+      ["quality control", "tests, hooks, evals, reviewer agents, a person who approves the merge"]].map(([a, b], i) => {
+      const gg = g(s1), y = 372 + i * 50;
+      rect(gg, 45, y, 1110, 40);
+      txt(gg, 65, y + 25, a, { size: 14, weight: 600 });
+      txt(gg, 240, y + 25, b, { size: 14, fill: C.muted });
+      return gg;
+    });
+    hide(inTicket, inArrow, L1.boxes, L1.links, back, again, proofs, leaves, floor);
+
+    /* ---------- scene 2: Plan ---------- */
+    const s2 = g();
+    const vague = note(s2, 100, 92, "AR-31: “let people cancel their requests”", { w: 250, tilt: -1.2 });
+    const reads = ["agent A: cancel anyone's request", "agent B: cancel even after approval", "agent C: delete the database row"].map((s, i) => {
+      const gg = g(s2), y = 220 + i * 62;
+      route(gg, [[100, 140], [62, 140], [62, y + 18], [86, y + 18]], C.muted);
+      chip(gg, 90, y, 300, s, { h: 36, stroke: C.red });
+      return gg;
+    });
+    const many = txt(s2, 240, 430, "three agents, three different products", { anchor: "middle", fill: C.red, size: 14 });
+    const card = g(s2);
+    rect(card, 440, 86, 720, 440);
+    txt(card, 464, 118, "spec for AR-31", { weight: 600, size: 17 });
+    const fields = [["outcome", "staff cancel their own pending request"],
+      ["limits and non-goals", "approved requests and the approval flow stay as they are"],
+      ["context", "where requests are stored, who approves them"],
+      ["acceptance criteria", "a cancelled request leaves the approver's list"],
+      ["the bigger picture", "part of making the tool self-service"],
+      ["verification plan", "tests in CI, plus a browser run of the page"]].map(([a, b], i) => {
+      const gg = g(s2), y = 158 + i * 38;
+      txt(gg, 464, y, a, { size: 13, fill: C.muted });
+      txt(gg, 640, y, b, { size: 14 });
+      return gg;
+    });
+    const extra = [["most likely to go wrong", "a user cancels somebody else's request"],
+      ["proof of the work", "a test that tries exactly that and is refused"]].map(([a, b], i) => {
+      const gg = g(s2), y = 392 + i * 62;
+      rect(gg, 456, y, 688, 50, { stroke: C.yellow, fill: C.yellowBg });
+      txt(gg, 472, y + 30, a, { size: 13, fill: C.yellow, weight: 600 });
+      txt(gg, 660, y + 30, b, { size: 14 });
+      return gg;
+    });
+    hide(vague, reads, many, card, fields, extra);
+
+    /* ---------- scene 3: Spawn and Monitor ---------- */
+    const s3 = g();
+    const spawnHead = txt(s3, 45, 92, "Spawn", { size: 18, weight: 600 });
+    const brief = box(s3, 45, 196, 150, 62, "brief", "AR-31", { stroke: C.yellow });
+    const team = [["data agent", "owns the db/ folder"], ["API agent", "owns the api/ folder"], ["UI agent", "owns the web/ folder"]].map(([a, b], i) => {
+      const gg = g(s3), y = 112 + i * 84;
+      arrow(gg, 200, 227, 286, y + 31);
+      box(gg, 290, y, 220, 62, a, b, { stroke: C.blue });
+      return gg;
+    });
+    const teamNote = g(s3);
+    txt(teamNote, 400, 368, "UI starts once the API contract lands", { anchor: "middle", fill: C.muted, size: 13 });
+    txt(teamNote, 45, 424, "strongest model: the lead and the judge", { size: 14 });
+    txt(teamNote, 45, 448, "cheaper model: the bulk of the code", { size: 14, fill: C.muted });
+    txt(teamNote, 45, 472, "cheapest you can tolerate: search, formatting", { size: 14, fill: C.muted });
+    const divider = line(s3, 575, 90, 575, 480, { stroke: C.line });
+    const monHead = txt(s3, 640, 92, "Monitor", { size: 18, weight: 600 });
+    const shape = ["what changed", "what is next", "what blocks", "decision needed"].map((s, i) => chip(s3, 640 + i * 129, 112, 123, s, { stroke: C.teal }));
+    const reports = [["data agent", "table added, index next", "none", C.line, C.muted],
+      ["UI agent", "waiting on the API contract", "none", C.line, C.muted],
+      ["API agent", "may a manager cancel too?", "needs you", C.yellow, C.yellow]].map(([a, b, c, s, f], i) => {
+      const gg = g(s3), y = 162 + i * 58;
+      rect(gg, 640, y, 510, 46, { stroke: s });
+      txt(gg, 658, y + 28, a, { size: 14, weight: 600 });
+      txt(gg, 772, y + 28, b, { size: 14 });
+      txt(gg, 1132, y + 28, c, { size: 13, fill: f, anchor: "end" });
+      return gg;
+    });
+    const you3 = g(s3);
+    arrow(you3, 895, 328, 895, 380, C.yellow);
+    box(you3, 785, 384, 220, 62, "you", "answer only what is asked", { stroke: C.yellow });
+    const capNote = txt(s3, 600, 520, "sessions that just report when done do not add to what you watch live", { anchor: "middle", fill: C.muted, size: 14 });
+    hide(spawnHead, brief, team, teamNote, divider, monHead, shape, reports, you3, capNote);
+
+    /* ---------- scene 4: Verify ---------- */
+    const s4 = g();
+    const gate = g(s4);
+    const flow = g(s4);
+    arrow(flow, 180, 285, 652, 285);
+    txt(flow, 414, 272, "pull requests, as fast as agents write them", { anchor: "middle", fill: C.muted, size: 14 });
+    rect(gate, 660, 110, 240, 350, { stroke: C.yellow, sw: 2 });
+    txt(gate, 780, 142, "Verify", { anchor: "middle", size: 18, weight: 600 });
+    const reading = chip(gate, 680, 164, 200, "you, reading each diff", { h: 36 });
+    const checks = ["lint and types", "tests", "reviewer agent", "browser run"].map((s, i) => chip(s4, 680, 212 + i * 50, 200, s, { h: 36, stroke: C.green }));
+    const agentAt = [170, 250, 330, 90, 410];
+    const gens = agentAt.map((y) => chip(s4, 50, y, 110, "agent", { h: 40, stroke: C.blue }));
+    const merged = txt(s4, 1045, 142, "ready to merge", { anchor: "middle", fill: C.green, weight: 600 });
+    const pile = Array.from({ length: 12 }, (_, i) => {
+      const c = chip(s4, 0, 0, 62, "PR", { h: 26 });
+      gsap.set(c, { x: 100, y: agentAt[i < 6 ? i % 3 : 3 + (i % 2)] + 7 });
+      return c;
+    });
+    const slot = (i) => ({ x: 572 - (i % 3) * 72, y: 420 - Math.floor(i / 3) * 34 });
+    const done = (i) => ({ x: 944 + (i % 3) * 72, y: 170 + Math.floor(i / 3) * 34 });
+    const deeper = txt(s4, 459, 500, "more agents, deeper pile", { anchor: "middle", fill: C.red, size: 16, weight: 600 });
+    const widen = txt(s4, 780, 500, "widen this station first", { anchor: "middle", fill: C.green, size: 16, weight: 600 });
+    hide(gate, flow, checks, gens, merged, pile, deeper, widen);
+
+    /* ---------- scene 5: Integrate and Retro ---------- */
+    const s5 = g();
+    const intHead = txt(s5, 45, 100, "Integrate", { size: 18, weight: 600 });
+    const trunk = g(s5);
+    line(trunk, 45, 170, 1150, 170, { stroke: C.line, sw: 4 });
+    txt(trunk, 45, 156, "main branch", { size: 13, fill: C.muted });
+    const merges = [[170, 290, "1. shared interface, led by a person", C.yellow], [520, 150, "2. data", C.blue],
+      [720, 150, "3. API", C.blue], [920, 150, "4. UI", C.blue]].map(([x, w, s, c]) => chip(s5, x, 153, w, s, { h: 34, stroke: c }));
+    const hidden = txt(s5, 600, 224, "a clean merge can still hide a design that does not hang together", { anchor: "middle", fill: C.muted, size: 14 });
+    const retroHead = g(s5);
+    line(retroHead, 45, 260, 1150, 260, { stroke: C.line });
+    txt(retroHead, 45, 298, "Retro", { size: 18, weight: 600 });
+    const surprise = note(s5, 60, 330, "surprise: dates got formatted two different ways", { w: 240, tilt: -1 });
+    const decide = g(s5);
+    arrow(decide, 308, 363, 396, 363);
+    box(decide, 400, 332, 200, 62, "a person decides", "an agent may only propose", { stroke: C.yellow });
+    const homes = ["a line in AGENTS.md: one date helper", "a skill update", "a new hook"].map((s, i) => {
+      const gg = g(s5), y = 302 + i * 46;
+      arrow(gg, 604, 363, 696, y + 17);
+      chip(gg, 700, y, 330, s, { h: 34, stroke: C.green });
+      return gg;
+    });
+    const stale = g(s5);
+    chip(stale, 700, 462, 330, "a rule that nothing has needed", { h: 34 });
+    txt(stale, 1048, 484, "delete it", { fill: C.red, size: 14, weight: 600 });
+    txt(stale, 45, 484, "the rules file is read on every turn, so dead rules cost attention", { fill: C.muted, size: 14 });
+    const strike = line(s5, 716, 479, 1014, 479, { stroke: C.red, sw: 2.5 });
+    gsap.set(strike, { scaleX: 0, transformOrigin: "0% 50%" });
+    hide(intHead, trunk, merges, hidden, retroHead, surprise, decide, homes, stale);
+
+    /* ---------- scene 6: the boundary ---------- */
+    const s6 = g();
+    const fence = g(s6);
+    const fenceRect = rect(fence, 345, 92, 510, 300, { fill: "none", stroke: C.blue, rx: 14, sw: 2 });
+    fenceRect.setAttribute("stroke-dasharray", "8 6");
+    txt(fence, 363, 120, "inside the line: agents", { fill: C.blue, weight: 600 });
+    const acts = ["investigate", "implement", "verify", "produce evidence"].map((s, i) =>
+      chip(s6, 375 + (i % 2) * 240, 140 + Math.floor(i / 2) * 44, 210, s, { stroke: C.blue }));
+    const up = g(s6);
+    box(up, 45, 110, 240, 90, "you, upstream", "problem, architecture, quality bar", { stroke: C.yellow });
+    arrow(up, 290, 155, 340, 155, C.yellow);
+    const down = g(s6);
+    box(down, 915, 110, 240, 90, "you, downstream", "what to trust, ship or not", { stroke: C.yellow });
+    arrow(down, 860, 155, 910, 155, C.yellow);
+    const ways = para(s6, 45, 250, 250, "More ways in than a final approval: shape the work early, redirect an agent, take a handoff, stop a change.", { fill: C.muted, size: 14 });
+    const packet = g(s6);
+    rect(packet, 490, 240, 220, 134, { stroke: C.teal });
+    txt(packet, 600, 264, "evidence", { anchor: "middle", fill: C.teal, weight: 600 });
+    ["the diff", "test output", "logs", "a short explanation"].forEach((s, i) => txt(packet, 600, 290 + i * 23, s, { anchor: "middle", size: 14 }));
+    const crossing = txt(s6, 600, 320, "what was verified crosses out at Integrate", { anchor: "middle", fill: C.teal, size: 14 });
+    const roomHead = txt(s6, 600, 432, "how much room the line gets depends on what a mistake costs", { anchor: "middle", fill: C.muted, size: 14 });
+    const room = [[150, "unreleased prototype screen", "wide room: the checks carry it", C.green],
+      [630, "AR-31 in the live tool", "stays watched: a person reads the code", C.yellow]].map(([x, a, b, c]) => box(s6, x, 448, 420, 62, a, b, { stroke: c }));
+    hide(fence, acts, up, down, ways, packet, crossing, roomHead, room);
+
+    /* ---------- scene 7: the rules, pinned to their stations ---------- */
+    const s7 = g();
+    const L7 = stations(s7, 92, 46);
+    const rule = (i, y, s) => {
+      const gg = g(s7);
+      rect(gg, X(i), y, 160, 72, { stroke: C.yellow });
+      para(gg, X(i) + 80, y + 31, 140, s, { anchor: "middle", size: 14 });
+      return gg;
+    };
+    const rules = [rule(0, 166, "no code until the plan is approved"), rule(1, 166, "one file, one owner"),
+      rule(1, 248, "kill criteria set for each agent"), rule(2, 166, "agent count capped (WIP limit)"),
+      rule(3, 166, "hooks block until checks pass"), rule(4, 166, "only a successful run ships"),
+      rule(5, 166, "a person edits the rules")];
+    const killHead = g(s7);
+    arrow(killHead, 315, 324, 315, 374, C.yellow);
+    txt(killHead, 332, 362, "kill criteria, for example", { fill: C.yellow, size: 14, weight: 600 });
+    const kills = ["same error 3 rounds running: stop", "85% of token budget: pause", "30 minutes with no progress",
+      "still red on try two: a person"].map((s, i) => chip(s7, 45 + i * 280, 380, 270, s, { h: 36 }));
+    const wip = g(s7);
+    txt(wip, 600, 468, "one person reviewing by hand: usually 3 to 5 agents, up to 8 on tightly bounded work", { anchor: "middle", size: 15 });
+    txt(wip, 600, 496, "expect every rule to get broken early, and write them down anyway", { anchor: "middle", size: 14, fill: C.muted });
+    hide(L7.boxes, L7.links, rules, killHead, kills, wip);
+
+    /* ---------- scene 8: what goes in, what comes out ---------- */
+    const s8 = g();
+    const inHead = txt(s8, 45, 92, "in: the queue", { weight: 600, size: 17 });
+    const queue = [["AR-31  cancel a request", "ready-to-implement", C.green], ["AR-36  audit history page", "ready-to-spec", C.yellow],
+      ["AR-37  slow request list", "needs-info", C.muted], ["AR-38  new sign-in screen", "wait-to-implement", C.muted]].map(([a, b, c], i) => {
+      const bx = box(s8, 45, 110 + i * 62, 300, 52, a, b, { stroke: c });
+      bx._sub.setAttribute("fill", c);
+      return bx;
+    });
+    const theLine = box(s8, 465, 186, 200, 90, "the line", "six stations", { stroke: C.blue, size: 17 });
+    const take = arrow(s8, 350, 136, 460, 208, C.green);
+    const second = g(s8);
+    chip(second, 440, 84, 250, "second session wants AR-31", { stroke: C.red });
+    route(second, [[436, 99], [354, 120]], C.red, "5 4");
+    txt(second, 565, 138, "✕ already claimed", { anchor: "middle", fill: C.red, size: 13 });
+    const outHead = txt(s8, 780, 92, "out: a verdict", { weight: 600, size: 17 });
+    const verdicts = [["success", "it ships", C.green], ["flawed", "wrong thing built, or context missing", C.orange],
+      ["blocked", "the environment lacked something", C.yellow], ["manual", "a step the line may not take yet", C.blue]].map(([a, b, c], i) => {
+      const gg = g(s8), y = 110 + i * 62;
+      arrow(gg, 670, 231, 774, y + 26);
+      rect(gg, 778, y, 377, 52, { stroke: c });
+      txt(gg, 794, y + 31, a, { fill: c, weight: 600 });
+      txt(gg, 870, y + 31, b, { size: 14 });
+      return gg;
+    });
+    const again8 = g(s8);
+    route(again8, [[966, 358], [966, 398], [195, 398], [195, 356]]);
+    txt(again8, 580, 390, "everything but success comes back", { anchor: "middle", fill: C.muted, size: 13 });
+    const park = txt(s8, 600, 444, "rejected twice? park it as needs-info, stop spending, and give the answer a clear way back in", { anchor: "middle", fill: C.yellow, size: 15 });
+    const untrusted = g(s8);
+    rect(untrusted, 190, 470, 820, 46, { stroke: C.red, fill: C.redBg });
+    txt(untrusted, 600, 498, "Can anyone file a ticket? It is untrusted input: sandbox the line and scope its credentials.", { anchor: "middle", size: 14 });
+    hide(inHead, queue, theLine, take, second, outHead, verdicts, again8, park, untrusted);
+
+    /* ---------- scene 9: failures ---------- */
+    const s9 = g();
+    const L9 = stations(s9, 80, 36);
+    const floor9 = chip(s9, 45, 124, 1110, "the floor: dev container, test runner, CI", { h: 28 });
+    const cols = g(s9);
+    [[65, "what breaks"], [305, "what you see"], [760, "the fix"]].forEach(([x, s]) => txt(cols, x, 184, s, { size: 13, fill: C.muted }));
+    const fails = [["the line stalls", "every agent hits the same flaky test", "stop spawning, fix the environment"],
+      ["rubber-stamp review", "you cannot explain a change you approved", "stronger checks, close reading where risky"],
+      ["the wrong product", "good changes one by one, a muddle together", "more work at Plan, less in flight"],
+      ["comprehension debt", "you fear changing code you did not write", "record why, keep it small, slow down"],
+      ["operator burnout", "more agents watched live than you can follow", "watch fewer, hard kill criteria, time off"]].map(([a, b, c], i) => {
+      const gg = g(s9), y = 194 + i * 66;
+      rect(gg, 45, y, 1110, 54);
+      txt(gg, 65, y + 24, a, { weight: 600, fill: C.red });
+      txt(gg, 65, y + 43, ["on the floor", "at Verify", "at Plan", "at Retro", "at Monitor"][i], { size: 12, fill: C.muted });
+      txt(gg, 305, y + 32, b, { size: 14 });
+      txt(gg, 760, y + 32, c, { size: 14, fill: C.green });
+      return gg;
+    });
+    /* The part of the line each failure points at, in row order. */
+    const spots = [floor9, L9.boxes[3], L9.boxes[0], L9.boxes[5], L9.boxes[2]];
+    hide(L9.boxes, L9.links, floor9, cols, fails);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const s10 = g();
+    const L10 = stations(s10, 80, 42);
+    const keep = [["each station leaves proof", C.line], ["Verify sets the pace", C.yellow], ["you answer for what ships", C.line]].map(([s, c], i) => {
+      const gg = g(s10), x = 100 + i * 345;
+      rect(gg, x, 140, 310, 48, { stroke: c, sw: c === C.yellow ? 2.5 : 1.5 });
+      txt(gg, x + 155, 170, s, { anchor: "middle", size: 17, weight: 600, fill: c === C.yellow ? C.yellow : C.ink });
+      return gg;
+    });
+    hide(L10.boxes, L10.links, keep);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to(tickets, { autoAlpha: 1, duration: 0.3, stagger: 0.1 }, "<")
+      .to(workers, { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to(prs, { autoAlpha: 1, duration: 0.3, stagger: 0.15 }, "+=0.2")
+      .to(flaws, { autoAlpha: 1, duration: 0.3, stagger: 0.35 }, "+=0.4")
+      .to(doubt, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(s0, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([inTicket, inArrow], { autoAlpha: 1 });
+    L1.boxes.forEach((b, i) => {
+      if (i) tl.to(L1.links[i - 1], { autoAlpha: 1, duration: 0.1 });
+      tl.to(b, { autoAlpha: 1, duration: 0.2 })
+        .to(proofs[i], { autoAlpha: 1, duration: 0.25 });
+    });
+    tl.to(leaves, { autoAlpha: 1, duration: 0.3 })
+      .to([back, again], { autoAlpha: 1 })
+      .to(floor, { autoAlpha: 1, duration: 0.3, stagger: 0.25 });
+
+    step();
+    tl.to(s1, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(vague, { autoAlpha: 1 })
+      .to(reads, { autoAlpha: 1, duration: 0.3, stagger: 0.25 })
+      .to(many, { autoAlpha: 1 })
+      .to(card, { autoAlpha: 1 }, "+=0.4")
+      .to(reads, { autoAlpha: 0.45, duration: 0.3 }, "<")
+      .to(fields, { autoAlpha: 1, duration: 0.25, stagger: 0.2 })
+      .to(extra, { autoAlpha: 1, stagger: 0.5 }, "+=0.3");
+
+    step();
+    tl.to(s2, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([spawnHead, brief], { autoAlpha: 1 })
+      .to(team, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(teamNote, { autoAlpha: 1 })
+      .to([divider, monHead], { autoAlpha: 1 }, "+=0.3")
+      .to(shape, { autoAlpha: 1, duration: 0.25, stagger: 0.12 })
+      .to(reports, { autoAlpha: 1, duration: 0.3, stagger: 0.3 })
+      .to(you3, { autoAlpha: 1 }, "+=0.2")
+      .to(capNote, { autoAlpha: 1 });
+
+    step();
+    tl.to(s3, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([gate, flow, merged, ...gens.slice(0, 3)], { autoAlpha: 1 });
+    pile.slice(0, 6).forEach((c, i) => {
+      tl.to(c, { autoAlpha: 1, duration: 0.1 }, i ? "<0.12" : ">")
+        .to(c, Object.assign({ duration: 0.5 }, slot(i)), "<");
+    });
+    tl.to(pile[0], Object.assign({ duration: 0.9, ease: "power1.inOut" }, done(0)))
+      .to(gens.slice(3), { autoAlpha: 1, duration: 0.3 });
+    pile.slice(6).forEach((c, k) => {
+      tl.to(c, { autoAlpha: 1, duration: 0.1 }, k ? "<0.12" : ">")
+        .to(c, Object.assign({ duration: 0.5 }, slot(k + 6)), "<");
+    });
+    tl.to(deeper, { autoAlpha: 1, duration: 0.3 })
+      .to(checks, { autoAlpha: 1, duration: 0.3, stagger: 0.15 }, "+=0.5")
+      .to(widen, { autoAlpha: 1, duration: 0.3 })
+      .to(deeper, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(reading._rect, { stroke: C.green, duration: 0.3 }, "<");
+    pile.slice(1).forEach((c, k) => {
+      tl.to(c, Object.assign({ duration: 0.5 }, done(k + 1)), k ? "<0.08" : ">");
+    });
+
+    step();
+    tl.to(s4, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([intHead, trunk], { autoAlpha: 1 })
+      .to(merges, { autoAlpha: 1, duration: 0.35, stagger: 0.35 })
+      .to(hidden, { autoAlpha: 1 })
+      .to([retroHead, surprise], { autoAlpha: 1 }, "+=0.4")
+      .to(decide, { autoAlpha: 1 })
+      .to(homes, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(stale, { autoAlpha: 1 }, "+=0.3")
+      .to(strike, { scaleX: 1, duration: 0.4 });
+
+    step();
+    tl.to(s5, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(fence, { autoAlpha: 1 })
+      .to(acts, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(up, { autoAlpha: 1 }, "+=0.2")
+      .to(packet, { autoAlpha: 1 })
+      .to(packet, { x: 435, duration: 1, ease: "power2.inOut" }, "+=0.2")
+      .to(down, { autoAlpha: 1 }, "<0.4")
+      .to(crossing, { autoAlpha: 1, duration: 0.3 })
+      .to(ways, { autoAlpha: 1 })
+      .to([roomHead, ...room], { autoAlpha: 1, duration: 0.4, stagger: 0.25 }, "+=0.2");
+
+    step();
+    tl.to(s6, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([...L7.boxes, ...L7.links], { autoAlpha: 1, duration: 0.3 })
+      .to(rules, { autoAlpha: 1, duration: 0.3, stagger: 0.35 })
+      .to(killHead, { autoAlpha: 1 }, "+=0.2")
+      .to(kills, { autoAlpha: 1, duration: 0.3, stagger: 0.25 })
+      .to(wip, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(s7, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([inHead, ...queue], { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to([theLine, take], { autoAlpha: 1 })
+      .to(second, { autoAlpha: 1 }, "+=0.2")
+      .to(outHead, { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(verdicts, { autoAlpha: 1, duration: 0.3, stagger: 0.3 })
+      .to(again8, { autoAlpha: 1 })
+      .to(park, { autoAlpha: 1 })
+      .to(untrusted, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(s8, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([...L9.boxes, ...L9.links, floor9, cols], { autoAlpha: 1, duration: 0.3 });
+    fails.forEach((row, i) => {
+      tl.to(row, { autoAlpha: 1, duration: 0.35 }, "+=0.3")
+        .to(spots[i]._rect, { stroke: C.red, attr: { "stroke-width": 2.5 }, duration: 0.3 }, "<");
+    });
+
+    step();
+    tl.to(s9, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([...L10.boxes, ...L10.links], { autoAlpha: 1, duration: 0.3, stagger: 0.05 })
+      .to(keep, { autoAlpha: 1, stagger: 0.3 });
+  },
+});
+</script>
+</body>
+</html>

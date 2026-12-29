@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Message brokers</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s6-09-message-brokers",
+  minutes: 7,
+  credit: "After Newman, Building Resilient Distributed Systems, ch. 9. The deploy pipeline and change log example is invented.",
+  steps: [
+    { title: "A direct call needs both sides up",
+      text: "Your deploy service calls a change log service over HTTP to record each release. The change log is restarting, so the call fails and release 41 ships with no record. Both had to be up at the same moment. That is <em>temporal coupling</em>." },
+    { title: "A broker holds it until the reader is ready",
+      text: "A <em>message broker</em> sits in between. The producer sends to a channel and the consumer reads when it can, so it may be down at send time. A burst piles up in the channel instead of swamping the consumer, though messages then wait longer." },
+    { title: "Every group gets it, one member handles it",
+      text: "Queue or topic, call it a <em>message channel</em>. Several services can each read every message. In a <em>consumer group</em> one member is active, and a standby takes over if it drops. Kafka has groups built in; RabbitMQ does not natively." },
+    { title: "When is the write safe?",
+      text: "A broker runs as a <em>cluster</em> of machines that copy each message. An <em>ack</em> is its receipt to the producer. Acking before the copy is faster but can lose an acked message. Acking after is slower and safer. RabbitMQ quorum queues wait; Kafka lets the producer choose." },
+    { title: "When a broker machine dies",
+      text: "One node is the primary and takes the writes. If it fails, the others elect a new one, so the broker stays available. Clusters are fussy to run, so prefer a managed service. A constant sensor feed may not need durability, nor a test broker high availability." },
+    { title: "Three delivery promises",
+      text: "<em>At most once</em> never waits for an ack: fast, but it can drop. <em>At least once</em>, the common one, resends until acked, so writes must be idempotent (safe to repeat). <em>Exactly once</em> holds only within the vendor's conditions. Build idempotency yourself anyway." },
+    { title: "Outbox: save the message with the change",
+      text: "Saving a release and then sending an event can fail in between. A <em>transactional outbox</em> writes both in one database transaction, and a separate step sends what is waiting. If the sender dies after sending but before clearing the row, it sends again." },
+    { title: "Inbox: delivered is not processed",
+      text: "The broker's job ends at delivery, so a consumer that crashes mid-work can lose the task. With a <em>consumer-managed inbox</em> it first stores the message in its own table, then acks, then processes it in a transaction. A crash rolls back and the row stays for a retry." },
+    { title: "A heartbeat separates quiet from broken",
+      text: "Releases can be hours apart, so silence proves nothing. The producer also sends a <em>heartbeat message</em>, say every 30 seconds. When it stops arriving, something is wrong, perhaps a typo in the channel name. The broker's own connection heartbeats miss that." },
+    { title: "Dead letter channel: set the bad one aside",
+      text: "A message the consumer cannot parse, or one that crashes it, should not be retried forever while others wait. The consumer diverts it to a <em>dead letter channel</em>, where a person or a tool can inspect it. A normal refusal, like a deploy freeze, does not belong there." },
+    { title: "What to remember",
+      text: "The broker delivers; your code processes. Expect repeats and make writes idempotent. Use an outbox on the way out, an inbox on the way in, a heartbeat for quiet channels and a dead letter channel for messages that cannot be processed." },
+  ],
+  quiz: [
+    { q: "At least once: a consumer does the work, then dies before its ack. Next?",
+      options: ["The message is dropped for good", "The message is delivered again", "The broker marks it as processed"], answer: 1,
+      why: "With no ack, the broker keeps the message and sends it again." },
+    { q: "A service saves a row, then dies before sending the event. What helps?",
+      options: ["A dead letter channel", "A producer heartbeat", "A transactional outbox"], answer: 2,
+      why: "The row and the pending message commit together, so neither goes missing." },
+    { q: "The broker reports a message as delivered. What do you know?",
+      options: ["The consumer got it, maybe not acted on it", "The consumer finished the work", "A copy is kept for replay"], answer: 0,
+      why: "Delivery is the broker's job. Processing is the consumer's." },
+    { q: "A malformed message fails on every try and holds up the rest. What now?",
+      options: ["Keep redelivering it until it works", "Divert it to a dead letter channel", "Stop reading until a fix ships"], answer: 1,
+      why: "The channel keeps flowing and the bad message stays open to inspection." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, tl, step }) {
+    /* A message in flight: a small pill that is moved with x / y tweens. */
+    const msg = (parent, cx, cy, s, o = {}) => chip(parent, cx - (o.w || 56) / 2, cy - 14, o.w || 56, s,
+      Object.assign({ h: 28, stroke: C.yellow, fill: C.yellowBg }, o));
+    const mid = { anchor: "middle" };
+    const small = (parent, x, y, s, fill = C.muted, o = {}) => txt(parent, x, y, s, Object.assign({ size: 13, fill, anchor: "middle" }, o));
+    const dashed = (parent, x, y, w, h, stroke = C.muted) => {
+      const r = rect(parent, x, y, w, h, { fill: "none", stroke });
+      r.setAttribute("stroke-dasharray", "6 5");
+      return r;
+    };
+
+    /* ---------- scene 0: the direct call ---------- */
+    const s0 = g();
+    const d0 = box(s0, 100, 180, 250, 90, "deploy service", "has just shipped release 41");
+    const c0 = box(s0, 850, 180, 250, 90, "change log", "records every release");
+    const call = arrow(s0, 356, 225, 844, 225);
+    const callLabel = small(s0, 600, 205, "HTTP call");
+    const down0 = small(s0, 975, 160, "restarting", C.red, { weight: 600, size: 15 });
+    const m0 = msg(s0, 415, 250, "record 41", { w: 100 });
+    const fail0 = small(s0, 790, 286, "✕ call fails", C.red, { size: 15, weight: 600 });
+    const ledger = g(s0);
+    small(ledger, 975, 326, "what the change log holds");
+    chip(ledger, 895, 340, 160, "release 39");
+    chip(ledger, 895, 378, 160, "release 40");
+    const gap = g(s0);
+    dashed(gap, 895, 416, 160, 30, C.red);
+    small(gap, 975, 436, "41 is missing", C.red);
+    const both = small(s0, 600, 500, "one operation, two services that must be up at the same moment", C.yellow, { size: 15 });
+    hide(d0, c0, call, callLabel, down0, m0, fail0, ledger, gap, both);
+
+    /* ---------- scene 1: the broker in between ---------- */
+    const s1 = g();
+    const p1 = box(s1, 50, 220, 200, 90, "deploy service", "producer");
+    const brokerFrame = rect(s1, 340, 150, 520, 230, { fill: "none", stroke: C.line, rx: 14 });
+    const brokerName = txt(s1, 356, 176, "message broker", { weight: 600 });
+    const chan = g(s1);
+    rect(chan, 360, 230, 480, 70);
+    small(chan, 600, 322, "message channel");
+    const c1 = box(s1, 950, 220, 200, 90, "change log", "consumer");
+    const a1a = arrow(s1, 256, 265, 354, 265), a1b = arrow(s1, 846, 265, 944, 265);
+    const off = small(s1, 1050, 200, "restarting", C.red, { weight: 600, size: 15 });
+    const on = small(s1, 1050, 200, "back up", C.green, { weight: 600, size: 15 });
+    const held = [41, 42, 43].map((n, i) => msg(s1, 800 - i * 66, 265, "r" + n));
+    const burst = [44, 45, 46, 47, 48, 49, 50].map((n, i) => msg(s1, 800 - i * 66, 265, "r" + n));
+    const waits = small(s1, 600, 420, "a burst waits here; the consumer still takes one at a time", C.yellow, { size: 15 });
+    const cost = small(s1, 600, 448, "arrivals outpace the reader, so each message waits longer");
+    hide(p1, brokerFrame, brokerName, chan, c1, a1a, a1b, off, on, held, burst, waits, cost);
+
+    /* ---------- scene 2: broadcast and consumer groups ---------- */
+    const s2 = g();
+    const ch2 = g(s2);
+    rect(ch2, 80, 265, 280, 70);
+    small(ch2, 220, 358, "message channel: “releases”");
+    small(ch2, 220, 378, "a queue or a topic underneath");
+    const groups = [["consumer group: change log", 100], ["consumer group: chat notifier", 330]].map(([name, y]) => {
+      const gg = g(s2);
+      rect(gg, 620, y, 520, 160, { fill: "none", stroke: C.line, rx: 12 });
+      txt(gg, 636, y + 24, name, { size: 13, fill: C.muted });
+      return gg;
+    });
+    const inst = [[640, 140], [890, 140], [640, 370], [890, 370]].map(([x, y], i) =>
+      box(s2, x, y, 230, 100, "instance " + (i % 2 + 1), null, {}));
+    inst.forEach((b) => b._title.setAttribute("y", Number(b._title.getAttribute("y")) - 24));
+    const roles = [["active", 755, 196, C.green], ["standby", 1005, 196, C.muted], ["active", 755, 426, C.green], ["standby", 1005, 426, C.muted]]
+      .map(([s, x, y, c]) => small(s2, x, y, s, c));
+    const gone = small(s2, 755, 196, "offline", C.red, { weight: 600 });
+    const promoted = small(s2, 1005, 196, "promoted to active", C.green, { weight: 600 });
+    const fan = [arrow(s2, 366, 285, 614, 190), arrow(s2, 366, 315, 614, 410)];
+    const copyA = msg(s2, 320, 300, "r41"), copyB = msg(s2, 320, 300, "r41"), next = msg(s2, 320, 300, "r42"), nextB = msg(s2, 320, 300, "r42");
+    hide(ch2, groups, inst, roles, gone, promoted, fan, copyA, copyB, next, nextB);
+
+    /* ---------- scene 3: when to acknowledge ---------- */
+    const s3 = g();
+    function side(dx, title, color) {
+      const head = txt(s3, 300 + dx, 95, title, { anchor: "middle", weight: 600, size: 17, fill: color });
+      const prod = box(s3, 210 + dx, 115, 180, 46, "producer");
+      const prim = box(s3, 200 + dx, 250, 200, 72, "primary node");
+      prim._title.setAttribute("y", 273);
+      const copies = [80, 340].map((x, i) => box(s3, x + dx, 390, 180, 62, "copy " + (i + 1)));
+      const down = arrow(s3, 270 + dx, 166, 270 + dx, 244);
+      const up = arrow(s3, 330 + dx, 246, 330 + dx, 168, color);
+      const ack = txt(s3, 342 + dx, 212, "ack", { size: 13, fill: color, weight: 600 });
+      const reps = [arrow(s3, 250 + dx, 327, 185 + dx, 384), arrow(s3, 350 + dx, 327, 415 + dx, 384)];
+      const m = msg(s3, 270 + dx, 140, "r41");
+      const dots = copies.map((_, i) => msg(s3, 260 * i + 170 + dx, 470, "r41"));
+      const dead = small(s3, 445 + dx, 286, "✕ dies", C.red, { size: 15, weight: 600 });
+      hide(head, prod, prim, copies, down, up, ack, reps, m, dots, dead);
+      return { head, prod, prim, copies, down, up, ack, reps, m, dots, dead };
+    }
+    const early = side(0, "ack first, copy later: faster", C.orange);
+    const late = side(580, "copy first, then ack: slower", C.green);
+    const lost = small(s3, 300, 512, "acked, never copied: the message is gone", C.red, { size: 15 });
+    const safe = small(s3, 880, 512, "acked, and two copies still hold it", C.green, { size: 15 });
+    hide(lost, safe);
+
+    /* ---------- scene 4: leader election ---------- */
+    const s4 = g();
+    const p4 = box(s4, 70, 205, 180, 70, "producer", "writes");
+    const c4 = box(s4, 950, 205, 180, 70, "consumer", "reads");
+    const cl = rect(s4, 420, 90, 360, 300, { fill: "none", stroke: C.line, rx: 14 });
+    const clName = txt(s4, 436, 114, "broker cluster", { size: 13, fill: C.muted });
+    const nodes = [128, 212, 296].map((y) => box(s4, 480, y, 240, 64, ""));
+    const role = (y, s, fill) => small(s4, 600, y + 37, s, fill, { size: 14, weight: 600 });
+    const wasPrimary = role(128, "primary", C.ink);
+    const stand2 = role(212, "standby", C.muted);
+    const stand3 = role(296, "standby", C.muted);
+    const failed = role(128, "✕ failed", C.red);
+    const elected = role(212, "new primary", C.green);
+    const oldArrows = [arrow(s4, 256, 228, 474, 165), arrow(s4, 726, 165, 944, 228)];
+    const newArrows = [arrow(s4, 256, 244, 474, 244, C.green), arrow(s4, 726, 244, 944, 244, C.green)];
+    const elect = small(s4, 600, 416, "the surviving nodes hold an election", C.yellow, { size: 15 });
+    const naming = small(s4, 600, 80, "RabbitMQ: nodes in one cluster. Kafka: replicas that belong to a partition.");
+    const skip = [[110, "sensor readings, sent nonstop", "losing one or two is fine: skip durability"],
+                  [620, "a broker for development and tests", "no real traffic: skip high availability"]].map(([x, a, b]) => {
+      const gg = g(s4);
+      rect(gg, x, 440, 470, 76);
+      txt(gg, x + 235, 470, a, { anchor: "middle", weight: 600, size: 14 });
+      small(gg, x + 235, 496, b);
+      return gg;
+    });
+    hide(p4, c4, cl, clName, nodes, wasPrimary, stand2, stand3, failed, elected, oldArrows, newArrows, elect, naming, skip);
+
+    /* ---------- scene 5: three delivery promises ---------- */
+    const s5 = g();
+    function lane(y, name, color) {
+      const gg = g(s5);
+      txt(gg, 40, y + 5, name, { weight: 600, size: 17, fill: color });
+      box(gg, 230, y - 27, 130, 54, "broker");
+      box(gg, 690, y - 27, 130, 54, "consumer");
+      line(gg, 366, y, 684, y, { stroke: C.line, sw: 2 });
+      return gg;
+    }
+    const verdict = (y, a, b, color) => {
+      const gg = g(s5);
+      txt(gg, 850, y - 4, a, { weight: 600, size: 15, fill: color });
+      txt(gg, 850, y + 18, b, { size: 13, fill: C.muted });
+      return gg;
+    };
+    const L1 = lane(135, "at most once", C.ink), L2 = lane(280, "at least once", C.yellow), L3 = lane(430, "exactly once", C.ink);
+    const m51 = msg(s5, 395, 135, "r41");
+    const drop = small(s5, 525, 192, "✕ dropped, nobody resends", C.red);
+    const v1 = verdict(135, "may be lost", "never seen twice, very fast", C.ink);
+    const m52 = msg(s5, 395, 280, "r41"), m52b = msg(s5, 395, 280, "r41");
+    const ackBack = msg(s5, 655, 317, "ack", { w: 52, stroke: C.muted, fill: C.panel });
+    const noAck = small(s5, 470, 322, "✕ ack lost", C.red);
+    const twice = small(s5, 755, 328, "has it twice", C.yellow);
+    const v2 = verdict(280, "may arrive twice", "make the write idempotent", C.yellow);
+    const m53 = msg(s5, 395, 430, "r41");
+    const rules = g(s5);
+    chip(rules, 225, 465, 290, "Google Pub/Sub: ack before the deadline", { stroke: C.muted });
+    chip(rules, 530, 465, 290, "Kafka: do not rewind and reread", { stroke: C.muted });
+    const fine = small(s5, 525, 520, "break a condition and a repeat is possible", C.red);
+    const v3 = verdict(430, "once, with conditions", "and slower", C.ink);
+    hide(L1, L2, L3, m51, drop, v1, m52, m52b, ackBack, noAck, twice, v2, m53, rules, fine, v3);
+
+    /* ---------- scene 6: transactional outbox ---------- */
+    const s6 = g();
+    const svc = box(s6, 40, 235, 180, 80, "deploy service", "ships release 41");
+    const db = g(s6);
+    rect(db, 280, 90, 370, 380, { fill: "none", stroke: C.line, rx: 14 });
+    txt(db, 296, 116, "deploy service's database", { size: 13, fill: C.muted });
+    const txn = g(s6);
+    dashed(txn, 300, 135, 330, 305, C.yellow);
+    txt(txn, 315, 160, "one transaction: both or neither", { size: 13, fill: C.yellow });
+    const tables = [["releases table", 178], ["outbox table (waiting to send)", 308]].map(([name, y]) => {
+      const gg = g(s6);
+      rect(gg, 320, y, 290, 105);
+      txt(gg, 334, y + 24, name, { size: 13, fill: C.muted });
+      return gg;
+    });
+    const w1 = arrow(s6, 226, 260, 314, 232), w2 = arrow(s6, 226, 290, 314, 356);
+    const row1 = chip(s6, 365, 224, 200, "release 41: shipped");
+    const row2 = chip(s6, 365, 354, 200, "event: 41 shipped", { stroke: C.yellow });
+    const svcDead = small(s6, 130, 345, "✕ crashes here", C.red, { size: 15, weight: 600 });
+    const stays = small(s6, 130, 368, "the event is still stored");
+    const sender = box(s6, 700, 325, 170, 70, "sender", "a separate step");
+    const chan6 = g(s6);
+    rect(chan6, 940, 325, 200, 70);
+    small(chan6, 1040, 418, "message channel");
+    const h1 = arrow(s6, 614, 369, 694, 369), h2 = arrow(s6, 876, 360, 934, 360);
+    const send1 = msg(s6, 785, 300, "41"), send2 = msg(s6, 785, 300, "41");
+    const sendDead = small(s6, 785, 436, "✕ dies before clearing the row", C.red);
+    const again = small(s6, 785, 460, "restarts, finds the row, sends again", C.yellow);
+    const dup = small(s6, 1040, 300, "two copies: at least once", C.yellow, { size: 14, weight: 600 });
+    hide(svc, db, txn, tables, w1, w2, row1, row2, svcDead, stays, sender, chan6, h1, h2, send1, send2, sendDead, again, dup);
+
+    /* ---------- scene 7: consumer-managed inbox ---------- */
+    const s7 = g();
+    const own = g(s7);
+    rect(own, 260, 100, 900, 390, { fill: "none", stroke: C.line, rx: 14 });
+    txt(own, 278, 128, "change log service: the consumer owns everything in here", { size: 13, fill: C.muted });
+    const br7 = box(s7, 40, 215, 150, 80, "broker");
+    const recv = box(s7, 290, 215, 170, 80, "receiver", "stores, then acks");
+    const inbox = g(s7);
+    rect(inbox, 540, 170, 250, 170, { stroke: C.yellow });
+    txt(inbox, 665, 196, "inbox table", { anchor: "middle", weight: 600 });
+    const work = box(s7, 910, 215, 220, 80, "processor", "one transaction per message");
+    const out7 = box(s7, 910, 385, 220, 70, "release records");
+    const k1 = arrow(s7, 196, 255, 284, 255), k2 = arrow(s7, 466, 255, 534, 255), k3 = arrow(s7, 796, 255, 904, 255), k4 = arrow(s7, 1020, 300, 1020, 380);
+    const ackArrow = arrow(s7, 310, 325, 160, 325, C.green);
+    const ackText = small(s7, 225, 348, "ack", C.green, { weight: 600 });
+    const m7 = msg(s7, 115, 190, "r41");
+    const row = chip(s7, 565, 225, 200, "r41: not processed yet", { stroke: C.yellow });
+    const rowDone = small(s7, 665, 245, "processed, row removed", C.green);
+    const crash = small(s7, 1020, 198, "✕ crashes mid-work", C.red, { size: 15, weight: 600 });
+    const rolled = small(s7, 665, 290, "rolled back: the row stays", C.red);
+    const retried = small(s7, 1020, 198, "retries and succeeds", C.green, { size: 15, weight: 600 });
+    const replay = small(s7, 565, 400, "keep processed rows and you can replay them after a bug", C.muted);
+    const proof = small(s7, 565, 428, "sender needs proof it happened? send a confirmation back", C.muted);
+    const skipIt = small(s7, 565, 456, "Kafka can resend old messages, so there you may not need one", C.muted);
+    hide(own, br7, recv, inbox, work, out7, k1, k2, k3, k4, ackArrow, ackText, m7, row, rowDone, crash, rolled, retried, replay, proof, skipIt);
+
+    /* ---------- scene 8: producer heartbeat ---------- */
+    const s8 = g();
+    const p8 = box(s8, 60, 130, 220, 80, "deploy service", "producer");
+    const c8 = box(s8, 920, 130, 220, 80, "change log", "expects a beat every 30 s");
+    const good = g(s8);
+    line(good, 286, 170, 914, 170, { stroke: C.line, sw: 2 });
+    small(good, 600, 150, "channel “releases”");
+    const wrong = g(s8);
+    el("path", { d: "M 170 216 L 170 285 L 760 285", fill: "none", stroke: C.red, "stroke-width": 1.5, "stroke-dasharray": "6 5" }, wrong);
+    small(wrong, 475, 308, "a new version publishes to “relaeses”, a typo", C.red);
+    small(wrong, 475, 330, "to the broker, nothing is wrong", C.muted);
+    const beats = [0, 1, 2].map(() => msg(s8, 330, 170, "beat", { w: 60, stroke: C.green, fill: C.greenBg }));
+    const stray = [0, 1].map(() => msg(s8, 230, 285, "beat", { w: 60, stroke: C.red, fill: C.redBg }));
+    const axis = g(s8);
+    txt(axis, 60, 385, "what the consumer saw", { size: 13, fill: C.muted });
+    line(axis, 60, 440, 1140, 440, { stroke: C.line });
+    ["0 s", "30 s", "60 s", "90 s", "120 s"].forEach((s, i) => small(axis, 150 + i * 225, 466, s));
+    const seen = [0, 1, 2].map((i) => chip(s8, 118 + i * 225, 402, 64, "beat", { stroke: C.green, fill: C.greenBg }));
+    const missed = [3, 4].map((i) => {
+      const gg = g(s8);
+      dashed(gg, 118 + i * 225, 402, 64, 30, C.red);
+      small(gg, 150 + i * 225, 422, "✕", C.red, { size: 16, weight: 700 });
+      return gg;
+    });
+    const alarm = small(s8, 937, 385, "no beat: go and look", C.red, { size: 15, weight: 600 });
+    const bonus = small(s8, 600, 510, "stamp each beat with its send time and you can also watch delivery delay", C.muted);
+    hide(p8, c8, good, wrong, beats, stray, axis, seen, missed, alarm, bonus);
+
+    /* ---------- scene 9: dead letter channel ---------- */
+    const s9 = g();
+    const main = g(s9);
+    rect(main, 80, 160, 620, 80);
+    small(main, 390, 140, "main channel");
+    const c9 = box(s9, 900, 155, 230, 90, "change log", "consumer");
+    const f1 = arrow(s9, 706, 200, 894, 200);
+    const queued = [45, 46, 47].map((n, i) => msg(s9, 560 - i * 90, 200, "r" + n));
+    const reject = small(s9, 1015, 135, "✕ cannot parse it", C.red, { size: 15, weight: 600 });
+    const stuck = small(s9, 390, 268, "everything behind it waits", C.red);
+    const dlc = g(s9);
+    rect(dlc, 500, 360, 300, 80, { stroke: C.yellow });
+    small(dlc, 650, 464, "dead letter channel: quarantine", C.yellow, { weight: 600 });
+    const divert = arrow(s9, 930, 251, 806, 366, C.yellow);
+    const divertText = txt(s9, 890, 328, "the consumer diverts it", { size: 13, fill: C.yellow });
+    const person = box(s9, 120, 365, 220, 70, "person or tool", "inspects and triages");
+    const look = arrow(s9, 494, 400, 346, 400);
+    const bad = msg(s9, 650, 200, "r44", { stroke: C.red, fill: C.redBg }); /* drawn last: it ends up on top of the quarantine box */
+    const flow = small(s9, 390, 268, "the rest flows again", C.green);
+    const freeze = small(s9, 600, 515, "“rejected: deploy freeze” is a processed answer, so it never goes here", C.muted);
+    hide(main, c9, f1, bad, queued, reject, stuck, dlc, divert, divertText, person, look, flow, freeze);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const s10 = g();
+    const recap = [["outbox", "send what you saved", C.yellow], ["broker", "delivers, may repeat", C.line], ["inbox", "retry until processed", C.yellow]].map(([a, b, c], i) => {
+      const o = g(s10), x = 135 + i * 340;
+      box(o, x, 82, 250, 60, a, b, { stroke: c, size: 17, subSize: 13 });
+      if (i) arrow(o, x - 84, 112, x - 6, 112);
+      return o;
+    });
+    const extras = g(s10);
+    chip(extras, 220, 158, 360, "heartbeat: tells quiet from broken", { stroke: C.green });
+    chip(extras, 620, 158, 360, "dead letter: quarantines the bad one", { stroke: C.red });
+    hide(recap, extras);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to([d0, c0, call, callLabel], { autoAlpha: 1 }, "<")
+      .to([ledger, down0], { autoAlpha: 1 })
+      .to(c0._rect, { stroke: C.red, duration: 0.3 }, "<")
+      .to(m0, { autoAlpha: 1 })
+      .to(m0, { x: 375, duration: 1.1, ease: "power2.inOut" })
+      .to(m0._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 })
+      .to(fail0, { autoAlpha: 1 }, "<")
+      .to(gap, { autoAlpha: 1 }, "+=0.3")
+      .to(both, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(s0, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([p1, brokerFrame, brokerName, chan, c1, a1a, a1b, off], { autoAlpha: 1, duration: 0.3 })
+      .to(c1._rect, { stroke: C.red, duration: 0.3 }, "<")
+      .to(held, { autoAlpha: 1, duration: 0.3, stagger: 0.3 })
+      .to(off, { autoAlpha: 0, duration: 0.2 }, "+=0.5")
+      .to(on, { autoAlpha: 1, duration: 0.3 })
+      .to(c1._rect, { stroke: C.green, duration: 0.3 }, "<")
+      .to(held, { x: 230, autoAlpha: 0, duration: 0.5, stagger: 0.25 })
+      .to(burst, { autoAlpha: 1, duration: 0.15, stagger: 0.09 })
+      .to(waits, { autoAlpha: 1 })
+      .to(burst[0], { x: 230, autoAlpha: 0, duration: 0.5 })
+      .to(cost, { autoAlpha: 1 });
+
+    step();
+    tl.to(s1, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([ch2, ...groups, ...inst, ...roles, ...fan], { autoAlpha: 1, duration: 0.3, stagger: 0.03 })
+      .to([copyA, copyB], { autoAlpha: 1, duration: 0.3 })
+      .to(copyA, { x: 435, y: -80, duration: 0.9, ease: "power2.inOut" })
+      .to(copyB, { x: 435, y: 150, duration: 0.9, ease: "power2.inOut" }, "<")
+      .to([inst[0]._rect, inst[2]._rect], { stroke: C.green, duration: 0.3 })
+      .to([copyA, roles[0], roles[1]], { autoAlpha: 0, duration: 0.3 }, "+=0.7")
+      .to(gone, { autoAlpha: 1, duration: 0.3 })
+      .to(inst[0]._rect, { stroke: C.red, duration: 0.3 }, "<")
+      .to(promoted, { autoAlpha: 1 }, "+=0.4")
+      .to(inst[1]._rect, { stroke: C.green, duration: 0.3 }, "<")
+      .to(copyB, { autoAlpha: 0, duration: 0.2 })
+      .to([next, nextB], { autoAlpha: 1, duration: 0.2 })
+      .to(next, { x: 685, y: -80, duration: 0.9, ease: "power2.inOut" })
+      .to(nextB, { x: 435, y: 150, duration: 0.9, ease: "power2.inOut" }, "<");
+
+    step();
+    tl.to(s2, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([early, late].flatMap((s) => [s.head, s.prod, s.prim, ...s.copies, s.down, ...s.reps, s.m]), { autoAlpha: 1, duration: 0.3 })
+      .to([early.m, late.m], { y: 162, duration: 0.6, ease: "power2.inOut" })
+      .to([early.up, early.ack], { autoAlpha: 1, duration: 0.3 })
+      .to(early.dead, { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(early.prim._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "<")
+      .to([early.m, ...early.reps], { autoAlpha: 0.15, duration: 0.3 })
+      .to(lost, { autoAlpha: 1 })
+      .to(late.dots, { autoAlpha: 1, stagger: 0.2 }, "+=0.2")
+      .to([late.up, late.ack], { autoAlpha: 1, duration: 0.3 })
+      .to(late.dead, { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(late.prim._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "<")
+      .to(late.copies.map((b) => b._rect), { stroke: C.green, duration: 0.3 })
+      .to(safe, { autoAlpha: 1 }, "<");
+
+    step();
+    tl.to(s3, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([p4, c4, cl, clName, naming, ...nodes, wasPrimary, stand2, stand3, ...oldArrows], { autoAlpha: 1, duration: 0.3 })
+      .to([wasPrimary, ...oldArrows], { autoAlpha: 0, duration: 0.3 }, "+=0.9")
+      .to(failed, { autoAlpha: 1, duration: 0.3 })
+      .to(nodes[0]._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "<")
+      .to(elect, { autoAlpha: 1 })
+      .to([nodes[1]._rect, nodes[2]._rect], { stroke: C.yellow, duration: 0.3 })
+      .to(nodes[2]._rect, { stroke: C.line, duration: 0.3 }, "+=0.5")
+      .to(stand2, { autoAlpha: 0, duration: 0.2 }, "<")
+      .to(nodes[1]._rect, { stroke: C.green, fill: C.greenBg, duration: 0.3 })
+      .to([elected, ...newArrows], { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(skip, { autoAlpha: 1, stagger: 0.5 }, "+=0.6");
+
+    step();
+    tl.to(s4, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(L1, { autoAlpha: 1, duration: 0.3 })
+      .to(m51, { autoAlpha: 1, duration: 0.2 })
+      .to(m51, { x: 130, duration: 0.5, ease: "none" })
+      .to(m51, { y: 26, autoAlpha: 0.2, duration: 0.3 })
+      .to([drop, v1], { autoAlpha: 1, duration: 0.3 })
+      .to(L2, { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(m52, { autoAlpha: 1, duration: 0.2 })
+      .to(m52, { x: 255, duration: 0.5, ease: "power2.inOut" })
+      .to(ackBack, { autoAlpha: 1, duration: 0.2 })
+      .to(ackBack, { x: -110, duration: 0.4, ease: "none" })
+      .to(ackBack, { autoAlpha: 0, duration: 0.2 })
+      .to(noAck, { autoAlpha: 1, duration: 0.2 }, "<")
+      .to(m52b, { autoAlpha: 1, duration: 0.2 })
+      .to(m52b, { x: 195, duration: 0.5, ease: "power2.inOut" })
+      .to([twice, v2], { autoAlpha: 1, duration: 0.3 })
+      .to(L3, { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(m53, { autoAlpha: 1, duration: 0.2 })
+      .to(m53, { x: 255, duration: 0.5, ease: "power2.inOut" })
+      .to([rules, v3], { autoAlpha: 1, duration: 0.3 })
+      .to(fine, { autoAlpha: 1, duration: 0.3 });
+
+    step();
+    tl.to(s5, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([svc, db, ...tables], { autoAlpha: 1, duration: 0.3 })
+      .to([txn, w1, w2, row1, row2], { autoAlpha: 1, duration: 0.4 }, "+=0.2")
+      .to(svcDead, { autoAlpha: 1, duration: 0.3 }, "+=0.4")
+      .to(svc._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "<")
+      .to([w1, w2], { autoAlpha: 0.2, duration: 0.3 }, "<")
+      .to(stays, { autoAlpha: 1, duration: 0.3 })
+      .to([sender, chan6, h1, h2], { autoAlpha: 1, duration: 0.3 })
+      .to(send1, { autoAlpha: 1, duration: 0.2 })
+      .to(send1, { x: 218, y: 60, duration: 0.7, ease: "power2.inOut" })
+      .to(sendDead, { autoAlpha: 1, duration: 0.3 }, "+=0.2")
+      .to(sender._rect, { stroke: C.red, duration: 0.3 }, "<")
+      .to(again, { autoAlpha: 1, duration: 0.3 }, "+=0.4")
+      .to(sender._rect, { stroke: C.yellow, duration: 0.3 }, "<")
+      .to(send2, { autoAlpha: 1, duration: 0.2 })
+      .to(send2, { x: 292, y: 60, duration: 0.7, ease: "power2.inOut" })
+      .to(dup, { autoAlpha: 1, duration: 0.3 });
+
+    step();
+    tl.to(s6, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([own, br7, recv, inbox, work, out7, k1, k2, k3, k4], { autoAlpha: 1, duration: 0.3 })
+      .to(m7, { autoAlpha: 1, duration: 0.2 })
+      .to(m7, { x: 260, duration: 0.5, ease: "power2.inOut" })
+      .to(m7, { autoAlpha: 0, duration: 0.2 })
+      .to(row, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to([ackArrow, ackText], { autoAlpha: 1, duration: 0.3 })
+      .to(crash, { autoAlpha: 1, duration: 0.3 }, "+=0.5")
+      .to(work._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "<")
+      .to(rolled, { autoAlpha: 1, duration: 0.3 })
+      .to(crash, { autoAlpha: 0, duration: 0.2 }, "+=0.6")
+      .to(retried, { autoAlpha: 1, duration: 0.3 })
+      .to(work._rect, { stroke: C.green, fill: C.greenBg, duration: 0.3 }, "<")
+      .to([row, rolled], { autoAlpha: 0, duration: 0.3 }, "+=0.3")
+      .to(rowDone, { autoAlpha: 1, duration: 0.3 })
+      .to(out7._rect, { stroke: C.green, duration: 0.3 }, "<")
+      .to([replay, proof, skipIt], { autoAlpha: 1, stagger: 0.2 });
+
+    step();
+    tl.to(s7, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([p8, c8, good, axis], { autoAlpha: 1, duration: 0.3 });
+    beats.forEach((b, i) => {
+      tl.to(b, { autoAlpha: 1, duration: 0.1 })
+        .to(b, { x: 540, duration: 0.55, ease: "none" })
+        .to(b, { autoAlpha: 0, duration: 0.1 })
+        .to(seen[i], { autoAlpha: 1, duration: 0.15 }, "<");
+    });
+    tl.to(wrong, { autoAlpha: 1 }, "+=0.2")
+      .to(good, { autoAlpha: 0.35, duration: 0.3 }, "<");
+    stray.forEach((b, i) => {
+      tl.to(b, { autoAlpha: 1, duration: 0.1 })
+        .to(b, { x: 560 - i * 70, duration: 0.55, ease: "none" })
+        .to(missed[i], { autoAlpha: 1, duration: 0.2 });
+    });
+    tl.to(alarm, { autoAlpha: 1, duration: 0.3 })
+      .to(c8._rect, { stroke: C.red, duration: 0.3 }, "<")
+      .to(bonus, { autoAlpha: 1, duration: 0.3 });
+
+    step();
+    tl.to(s8, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([main, c9, f1, bad, ...queued], { autoAlpha: 1, duration: 0.3 })
+      .to(bad, { x: 270, duration: 0.45, ease: "power2.inOut" }, "+=0.2")
+      .to(reject, { autoAlpha: 1, duration: 0.2 })
+      .to(c9._rect, { stroke: C.red, duration: 0.2 }, "<")
+      .to(bad, { x: 0, duration: 0.45, ease: "power2.inOut" })
+      .to(bad, { x: 270, duration: 0.45, ease: "power2.inOut" })
+      .to(bad, { x: 0, duration: 0.45, ease: "power2.inOut" })
+      .to(stuck, { autoAlpha: 1, duration: 0.3 })
+      .to([dlc, divert, divertText], { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(bad, { x: 270, duration: 0.4, ease: "power2.in" })
+      .to(bad, { x: 0, y: 200, duration: 0.7, ease: "power2.out" })
+      .to([stuck, reject], { autoAlpha: 0, duration: 0.2 })
+      .to(c9._rect, { stroke: C.green, duration: 0.2 }, "<")
+      .to(flow, { autoAlpha: 1, duration: 0.3 })
+      .to(queued, { x: (i) => 420 + i * 90, autoAlpha: 0, duration: 0.6, stagger: 0.2, ease: "power2.in" })
+      .to([person, look], { autoAlpha: 1, duration: 0.3 })
+      .to(freeze, { autoAlpha: 1, duration: 0.3 });
+
+    step();
+    tl.to(s9, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.45 })
+      .to(extras, { autoAlpha: 1 });
+  },
+});
+</script>
+</body>
+</html>

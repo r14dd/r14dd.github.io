@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Where workflow state lives</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s5-11-workflow-state",
+  minutes: 6,
+  credit: "After Richards, Ford & Gandhi, Software Architecture Patterns, Antipatterns, and Pitfalls, ch. 13, 17 and 22. The new-starter access request is invented.",
+  steps: [
+    { title: "Is Dana's access ready?",
+      text: "Four services handle a new starter's access, each reacting to the one before. Dana asks how far it has got. Each service knows its own part only, so answering means querying all of them and stitching the replies together." },
+    { title: "Who holds the state of the workflow?",
+      text: "<em>Workflow state</em> is data about the run itself: which services have executed, what came of it, any errors. An orchestrator is a natural home for it. Choreography, where services just react to each other, has no predefined place." },
+    { title: "Half-finished work gets read",
+      text: "The account exists, the token does not. A nightly access review, a separate workflow, reads the account and counts Dana as a live user, although the request may still fail. That unwanted effect on other data is a <em>side effect</em>." },
+    { title: "Cross-cutting state: give it a home",
+      text: "Name the state that is missing and give it somewhere to persist. Here Accounts marks the record <code>WIP</code>, later steps update it, and the review takes only <code>ACTIVE</code> rows. It is a general move with many implementations." },
+    { title: "What the extra state costs",
+      text: "You gain control of information about the workflow, and pay for it. Whatever holds the state must be up too. A new element adds coupling; reusing a service adds none, but gives it a second job and lowers cohesion." },
+    { title: "Explicit: every service reports its step",
+      text: "One <em>state owner</em>, often the first service, keeps the status. Each service publishes its usual event and also an update on a <code>state-change</code> channel. \"Where is request 4417?\" becomes a single lookup." },
+    { title: "Two publishes, and one can fail",
+      text: "Token's event goes out but its state update is lost, so the record drifts from reality. This is the <em>dual write problem</em>; a Transactional Outbox is a common fix. Every service is also coupled to the channel and must be changed to use it." },
+    { title: "Implicit: the owner listens in",
+      text: "Here the owner subscribes to the events the services already publish and works out the status from them. No service changes, and none needs to know it is being watched. The owner acts as one consolidated state machine." },
+    { title: "A guess can go stale",
+      text: "Token splits its event in two and nobody tells the owner, so its answer is now wrong. It must also handle events arriving out of order. Overloading a service with this gives it two jobs; a dedicated one is more to operate." },
+    { title: "When each one fits",
+      text: "Choose by what you can change and what you can tolerate. Explicit state is the easiest to test and works with events or messages. Implicit state, built for event-driven systems, asks less of the services." },
+    { title: "What to remember",
+      text: "For any workflow across services, ask where its state lives before someone asks you where a request is. Every answer is a trade-off. Then try the four questions." },
+  ],
+  quiz: [
+    { q: "A nightly job must not count half-onboarded accounts. What helps?",
+      options: ["Run the job more often", "Store the workflow's status and have the job check it", "Publish each event twice"], answer: 1,
+      why: "The reader needs state about the workflow, held somewhere it can query." },
+    { q: "Explicit state says 'account made', but the token was issued. Likely cause?",
+      options: ["The owner guessed from the wrong event", "The review read a WIP record", "The event went out, the state update did not"], answer: 2,
+      why: "Two publishes to two places can part ways: the dual write problem." },
+    { q: "Teams cannot change their services, but you need status. Which pattern?",
+      options: ["Implicit workflow state", "Explicit workflow state", "A state-change channel they all publish to"], answer: 0,
+      why: "The owner harvests state from events the services already emit." },
+    { q: "What is the standing risk of implicit state?",
+      options: ["Every service is coupled to a state channel", "A change to a service's events leaves the owner wrong", "The orchestrator becomes a bottleneck"], answer: 1,
+      why: "The owner depends on how each service emits events, without saying so." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, tl, step }) {
+    /* ---------- the workflow itself. It stays on stage while the state moves around it. ---------- */
+    const base = g();
+    const head = txt(base, 50, 84, "Dana's access request: four services, each reacting to the one before", { size: 13, fill: C.muted });
+    const X = [50, 330, 610, 890], mid = X.map((x) => x + 85);
+    const svc = [["Intake", "files the request"], ["Accounts", "creates the account"], ["Token", "issues a hardware key"], ["Welcome", "sends the welcome"]]
+      .map(([a, b], i) => box(base, X[i], 100, 170, 64, a, b, { size: 15 }));
+    const EV = [[224, 326], [504, 606], [784, 886], [1064, 1166]].map(([a, b]) => arrow(base, a, 132, b, 132));
+    const evMid = [275, 555, 835, 1115];
+    const evName = ["request_filed", "account_created", "token_issued", "welcome_sent"]
+      .map((s, i) => txt(base, evMid[i], 120, s, { anchor: "middle", size: 12, fill: C.muted }));
+    hide(head, svc, EV, evName);
+
+    const dot = (parent, x, y, color) => { const d = el("circle", { cx: x, cy: y, r: 6, fill: color }, parent); hide(d); return d; };
+    /* The state record: same card wherever it lives. Statuses are stacked and cross-faded. */
+    function card(parent, x, title, statuses, w = 250) {
+      const n = g(parent);
+      rect(n, x, 358, w, 108, { stroke: C.yellow, sw: 2 });
+      txt(n, x + 16, 384, title, { size: 13, fill: C.muted });
+      txt(n, x + 16, 412, "request 4417 (Dana)", { size: 14 });
+      n.states = statuses.map((s) => txt(n, x + 16, 446, s, { size: 18, weight: 600, fill: C.yellow }));
+      hide(n, n.states);
+      return n;
+    }
+
+    /* ---------- step 1: the question ---------- */
+    const sAsk = g();
+    const d1 = dot(sAsk, 224, 132, C.yellow), d2 = dot(sAsk, 504, 132, C.yellow);
+    const ask = g(sAsk);
+    rect(ask, 420, 300, 360, 64, { stroke: C.yellow, sw: 2 });
+    txt(ask, 600, 327, "Dana, first morning", { anchor: "middle", size: 13, fill: C.muted });
+    txt(ask, 600, 350, "“Is my access ready?”", { anchor: "middle", size: 17, weight: 600 });
+    const replies = ["“I filed it”", "“I made an account”", "“still on my list”", "“never heard of it”"].map((s, i) => {
+      const o = g(sAsk);
+      chip(o, mid[i] - 80, 200, 160, s);
+      line(o, mid[i], 166, mid[i], 198, { dash: "3 4" });
+      return o;
+    });
+    const nobody = txt(sAsk, 600, 432, "no single place holds the answer", { anchor: "middle", size: 19, weight: 600, fill: C.red });
+    hide(ask, replies, nobody);
+
+    /* ---------- step 2: where an orchestrator would keep it ---------- */
+    const sOrch = g();
+    const orch = g(sOrch);
+    mid.forEach((x, i) => line(orch, 450 + i * 80, 298, x, 168, { dash: "5 5" }));
+    box(orch, 400, 300, 340, 70, "orchestrator", "would keep the workflow's state", { stroke: C.yellow, size: 17, subSize: 13 });
+    const facts = ["which services ran", "what each one returned", "any errors"].map((s, i) => chip(sOrch, 260 + i * 210, 398, 195, s, { stroke: C.yellow }));
+    const hole = g(sOrch);
+    const holeRect = rect(hole, 400, 300, 340, 70, { fill: "none", stroke: C.red, sw: 2 });
+    holeRect.setAttribute("stroke-dasharray", "8 6");
+    txt(hole, 570, 344, "?", { anchor: "middle", size: 30, weight: 700, fill: C.red });
+    const holeText = txt(sOrch, 570, 480, "choreography: there is no orchestrator, so where does this go?", { anchor: "middle", size: 16, fill: C.red });
+    hide(orch, facts, hole, holeText);
+
+    /* ---------- steps 3 and 4: the side effect, then cross-cutting state ---------- */
+    const sCross = g();
+    const rec = g(sCross);
+    const recRect = rect(rec, 330, 358, 210, 108);
+    txt(rec, 346, 384, "record in Accounts", { size: 13, fill: C.muted });
+    txt(rec, 346, 412, "account: dana", { size: 15 });
+    const hang = line(rec, 415, 166, 415, 356, { dash: "3 4" });
+    const stWip = txt(sCross, 346, 446, "state: WIP", { size: 18, weight: 600, fill: C.yellow });
+    const stAct = txt(sCross, 346, 446, "state: ACTIVE", { size: 18, weight: 600, fill: C.green });
+    const review = box(sCross, 50, 380, 200, 64, "nightly access review", "a separate workflow");
+    const read = arrow(sCross, 326, 412, 254, 412, C.red);
+    const readOk = arrow(sCross, 326, 412, 254, 412, C.green);
+    const counts = txt(sCross, 150, 476, "counts Dana as a live user", { anchor: "middle", fill: C.red, size: 14 });
+    const skips = txt(sCross, 150, 476, "skips her: still WIP", { anchor: "middle", fill: C.yellow, size: 14 });
+    const takes = txt(sCross, 150, 476, "now counts her, correctly", { anchor: "middle", fill: C.green, size: 14 });
+    const noTok = txt(sCross, mid[2], 192, "not issued yet", { anchor: "middle", fill: C.red, size: 14 });
+    const gotTok = txt(sCross, mid[2], 192, "issued", { anchor: "middle", fill: C.green, size: 14 });
+    const upd = g(sCross);
+    arrow(upd, 695, 200, 544, 376, C.yellow);
+    arrow(upd, 975, 168, 546, 428, C.yellow);
+    txt(upd, 800, 330, "later steps update the state", { size: 13, fill: C.yellow });
+    hide(rec, stWip, stAct, review, read, readOk, counts, skips, takes, noTok, gotTok, upd);
+
+    /* ---------- step 5: the price ---------- */
+    const sCost = g();
+    const sepT = txt(sCost, 305, 100, "add a separate state holder", { anchor: "middle", weight: 600 });
+    const sep = g(sCost);
+    ["Accounts", "Token", "Welcome"].forEach((s, i) => box(sep, 75 + i * 165, 118, 130, 44, s));
+    const sepArrows = [[140, 250], [305, 305], [470, 360]].map(([a, b]) => arrow(sep, a, 164, b, 234));
+    const holder = box(sep, 215, 238, 180, 52, "request state", null, { stroke: C.yellow });
+    const down = txt(sCost, 410, 270, "down = stuck", { fill: C.red, size: 14, weight: 600 });
+    const sepFoot = para(sCost, 75, 322, 470, "More coupling, and one more thing that has to be running for the request to succeed.", { fill: C.muted });
+    const reuseT = txt(sCost, 895, 100, "or reuse a service already in the flow", { anchor: "middle", weight: 600 });
+    const reuse = g(sCost);
+    rect(reuse, 770, 118, 250, 172);
+    txt(reuse, 895, 146, "Accounts", { anchor: "middle", weight: 600 });
+    chip(reuse, 790, 166, 210, "job 1: create accounts");
+    const job2 = chip(sCost, 790, 212, 210, "job 2: track the request", { stroke: C.yellow });
+    const reuseFoot = para(sCost, 665, 322, 470, "Coupling stays where it was. The service now does two things, so it is less cohesive.", { fill: C.muted });
+    const rule = line(sCost, 50, 372, 1150, 372, { stroke: C.line });
+    const better = g(sCost);
+    txt(better, 60, 415, "gets better", { fill: C.green, weight: 600 });
+    [["data consistency", 180], ["data integrity", 160], ["adaptability", 140], ["evolvability", 140], ["testability", 130]].reduce((x, [s, w]) => {
+      chip(better, x, 395, w, s, { stroke: C.green }); return x + w + 14;
+    }, 200);
+    const worse = g(sCost);
+    txt(worse, 60, 475, "gets worse", { fill: C.red, weight: 600 });
+    [["availability", 180], ["simplicity", 160], ["domain fit (slightly)", 180]].reduce((x, [s, w]) => {
+      chip(worse, x, 455, w, s, { stroke: C.red }); return x + w + 14;
+    }, 200);
+    hide(sepT, sep, down, sepFoot, reuseT, reuse, job2, reuseFoot, rule, better, worse);
+
+    /* ---------- steps 6 and 7: explicit ---------- */
+    const sExp = g();
+    const chan = g(sExp);
+    line(chan, 100, 270, 975, 270, { stroke: C.yellow, sw: 4 });
+    txt(chan, 975, 296, "state-change channel", { anchor: "end", size: 13, fill: C.yellow });
+    const pubs = [100, mid[1], mid[2], mid[3]].map((x) => arrow(sExp, x, 166, x, 266, C.yellow));
+    const feed = arrow(sExp, 210, 273, 210, 354, C.yellow);
+    const changed = mid.map((x, i) => txt(sExp, i ? x + 12 : 112, 210, "code changed", { size: 12, fill: C.yellow }));
+    const own = card(sExp, 50, "state owner: Intake", ["FILED", "ACCOUNT MADE"]);
+    const pd = [100, mid[1], mid[2]].map((x) => dot(sExp, x, 170, C.yellow));
+    const bd = dot(sExp, 784, 132, C.green);
+    const q = g(sExp);
+    rect(q, 440, 384, 230, 56);
+    txt(q, 555, 418, "“Where is 4417?”", { anchor: "middle", size: 16 });
+    const qa = arrow(q, 436, 412, 306, 412, C.green);
+    const one = txt(sExp, 690, 418, "one lookup: waiting for the token", { fill: C.green });
+    const lost = g(sExp);
+    txt(lost, mid[2], 258, "✕", { anchor: "middle", size: 30, weight: 700, fill: C.red });
+    txt(lost, mid[2] - 16, 250, "update lost", { anchor: "end", size: 14, fill: C.red });
+    const drift = g(sExp);
+    rect(drift, 440, 358, 330, 108, { stroke: C.red, sw: 2 });
+    txt(drift, 460, 392, "recorded: ACCOUNT MADE", { size: 16, fill: C.yellow });
+    txt(drift, 460, 420, "actual: token already issued", { size: 16, fill: C.green });
+    txt(drift, 460, 449, "the two have drifted apart", { size: 14, fill: C.red });
+    const outbox = chip(sExp, 830, 397, 280, "common fix: Transactional Outbox", { stroke: C.green });
+    hide(chan, pubs, feed, changed, q, one, lost, drift, outbox);
+
+    /* ---------- steps 8 and 9: implicit ---------- */
+    const sImp = g();
+    const bus = g(sImp);
+    line(bus, 210, 270, 1115, 270, { stroke: C.teal, sw: 2 });
+    txt(bus, 1115, 296, "subscribes to events already published", { anchor: "end", size: 13, fill: C.teal });
+    const taps = evMid.map((x) => { const t = g(sImp); line(t, x, 160, x, 270, { stroke: C.teal, sw: 2, dash: "5 4" }); return t; });
+    const feed2 = arrow(sImp, 210, 270, 210, 354, C.teal);
+    const same = mid.map((x) => txt(sImp, x, 194, "unchanged", { anchor: "middle", size: 13, fill: C.green }));
+    const inf = card(sImp, 50, "state owner: infers the status", ["FILED", "ACCOUNT MADE"]);
+    const id = [275, 555].map((x) => dot(sImp, x, 160, C.teal));
+    const split = g(sImp);
+    txt(split, 835, 120, "token_ordered", { anchor: "middle", size: 12, fill: C.orange });
+    txt(split, 835, 152, "token_activated", { anchor: "middle", size: 12, fill: C.orange });
+    const deaf = g(sImp);
+    line(deaf, 835, 160, 835, 270, { stroke: C.red, sw: 2.5 });
+    txt(deaf, 835, 236, "✕", { anchor: "middle", size: 30, weight: 700, fill: C.red });
+    txt(deaf, 850, 228, "owner listens for a name", { size: 13, fill: C.red });
+    txt(deaf, 850, 246, "that is never sent now", { size: 13, fill: C.red });
+    const stale = txt(sImp, 66, 492, "stale: the token is already active", { size: 14, fill: C.red });
+    const order = g(sImp);
+    txt(order, 470, 368, "and events can arrive in the wrong order", { weight: 600 });
+    txt(order, 470, 418, "arrives 1st", { size: 13, fill: C.muted });
+    chip(order, 570, 398, 160, "welcome_sent", { stroke: C.orange });
+    txt(order, 760, 418, "arrives 2nd", { size: 13, fill: C.muted });
+    chip(order, 860, 398, 180, "account_created", { stroke: C.orange });
+    txt(order, 470, 462, "the owner has to know the real sequence, and what every event means", { size: 14, fill: C.muted });
+    hide(bus, taps, feed2, same, split, deaf, stale, order);
+
+    /* ---------- step 10: when each fits. Each card repeats the layout in miniature. ---------- */
+    const sFit = g();
+    const fits = [
+      { name: "Cross-cutting state", kind: "cross",
+        fit: "A piece of state is missing and you want it held, without going all the way to orchestration.",
+        pay: "One more dependency, or a service with a second job." },
+      { name: "Explicit workflow state", kind: "exp",
+        fit: "Events or messages, you can change every service, and you want straightforward tests.",
+        pay: "All services coupled to one channel; dual writes can drift." },
+      { name: "Implicit workflow state", kind: "imp",
+        fit: "Event-driven, and the services should stay as they are.",
+        pay: "An owner that infers, and breaks when events change." },
+    ].map((f, k) => {
+      const o = g(sFit), x = 50 + k * 377;
+      rect(o, x, 80, 346, 448);
+      txt(o, x + 20, 114, f.name, { size: 18, weight: 600, fill: C.yellow });
+      const xs = [0, 1, 2, 3].map((i) => x + 40 + i * 74);
+      xs.forEach((sx, i) => {
+        rect(o, sx, 138, 44, 30, { rx: 5, stroke: f.kind === "exp" ? C.yellow : C.muted });
+        if (i < 3) arrow(o, sx + 46, 153, sx + 72, 153);
+      });
+      if (f.kind === "cross") {
+        line(o, xs[1] + 22, 170, xs[1] + 22, 218, { stroke: C.yellow, sw: 2 });
+        chip(o, xs[1] - 28, 218, 100, "state", { stroke: C.yellow });
+      } else {
+        const from = f.kind === "exp" ? xs.map((sx) => sx + 22) : [0, 1, 2].map((i) => xs[i] + 59);
+        const col = f.kind === "exp" ? C.yellow : C.teal;
+        from.forEach((px) => line(o, px, f.kind === "exp" ? 170 : 155, px, 196, { stroke: col, sw: 2 }));
+        line(o, xs[0] + 22, 196, from[from.length - 1], 196, { stroke: col, sw: 2 });
+        line(o, xs[0] + 22, 196, xs[0] + 22, 218, { stroke: col, sw: 2 });
+        chip(o, xs[0] - 8, 218, 100, "owner", { stroke: C.yellow });
+      }
+      txt(o, x + 20, 296, "fits when", { weight: 600, fill: C.green });
+      para(o, x + 20, 324, 306, f.fit);
+      txt(o, x + 20, 430, "you pay", { weight: 600, fill: C.red });
+      para(o, x + 20, 458, 306, f.pay, { fill: C.muted });
+      return o;
+    });
+    hide(fits);
+
+    /* ---------- step 11: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const q0 = txt(sRecap, 600, 92, "where does the state of the workflow live?", { anchor: "middle", size: 18, weight: 600, fill: C.yellow });
+    const recap = [["Cross-cutting", "give missing state a home"], ["Explicit", "services report to an owner"], ["Implicit", "an owner infers from events"]]
+      .map(([a, b], i) => box(sRecap, 100 + i * 345, 114, 310, 66, a, b, { size: 17, subSize: 14 }));
+    hide(q0, recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to([head, ...svc], { autoAlpha: 1, duration: 0.3, stagger: 0.12 }, "<")
+      .to([...EV, ...evName], { autoAlpha: 1, duration: 0.3 })
+      .to(d1, { autoAlpha: 1, duration: 0.1 })
+      .to(d1, { x: 102, duration: 0.6, ease: "none" })
+      .to(d1, { autoAlpha: 0, duration: 0.1 })
+      .to(d2, { autoAlpha: 1, duration: 0.1 })
+      .to(d2, { x: 102, duration: 0.6, ease: "none" })
+      .to(d2, { autoAlpha: 0, duration: 0.1 })
+      .to(ask, { autoAlpha: 1 })
+      .to(replies, { autoAlpha: 1, duration: 0.3, stagger: 0.35 })
+      .to(nobody, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sAsk, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(orch, { autoAlpha: 1 })
+      .to(facts, { autoAlpha: 1, duration: 0.3, stagger: 0.35 })
+      .to([orch, ...facts], { autoAlpha: 0, duration: 0.5 }, "+=1.2")
+      .to(hole, { autoAlpha: 1 })
+      .to(holeText, { autoAlpha: 1 });
+
+    step();
+    tl.to(sOrch, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(rec, { autoAlpha: 1 })
+      .to(noTok, { autoAlpha: 1 })
+      .to(svc[2]._rect, { stroke: C.red, duration: 0.3 }, "<")
+      .to(review, { autoAlpha: 1 }, "+=0.4")
+      .to(read, { autoAlpha: 1 }, "+=0.3")
+      .to(counts, { autoAlpha: 1 })
+      .to(recRect, { stroke: C.red, duration: 0.3 }, "<");
+
+    step();
+    tl.to([counts, read], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recRect, { stroke: C.yellow, duration: 0.3 })
+      .to(stWip, { autoAlpha: 1 })
+      .to([readOk, skips], { autoAlpha: 1 }, "+=0.5")
+      .to(upd, { autoAlpha: 1 }, "+=0.8")
+      .to([noTok, skips, stWip], { autoAlpha: 0, duration: 0.3 }, "+=0.6")
+      .to(svc[2]._rect, { stroke: C.line, duration: 0.3 }, "<")
+      .to([gotTok, stAct], { autoAlpha: 1 })
+      .to(recRect, { stroke: C.green, duration: 0.3 }, "<")
+      .to(takes, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to([sCross, base], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([sepT, sep], { autoAlpha: 1 })
+      .to(holder._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "+=0.4")
+      .to(down, { autoAlpha: 1 }, "<")
+      .to(sepFoot, { autoAlpha: 1 })
+      .to([reuseT, reuse], { autoAlpha: 1 }, "+=0.3")
+      .to(job2, { autoAlpha: 1 })
+      .to(reuseFoot, { autoAlpha: 1 })
+      .to([rule, better], { autoAlpha: 1 }, "+=0.3")
+      .to(worse, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sCost, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(base, { autoAlpha: 1 })
+      .to(own, { autoAlpha: 1 })
+      .to([chan, feed, ...pubs], { autoAlpha: 1, duration: 0.3, stagger: 0.08 })
+      .to([...svc.map((b) => b._rect)], { stroke: C.yellow, duration: 0.3 }, "<")
+      .to(changed, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(pd[0], { autoAlpha: 1, duration: 0.1 })
+      .to(pd[0], { y: 100, duration: 0.4, ease: "none" })
+      .to(pd[0], { autoAlpha: 0, duration: 0.1 })
+      .to(own.states[0], { autoAlpha: 1, duration: 0.3 })
+      .to(pd[1], { autoAlpha: 1, duration: 0.1 }, "+=0.2")
+      .to(pd[1], { y: 100, duration: 0.3, ease: "none" })
+      .to(pd[1], { x: 210 - mid[1], duration: 0.4, ease: "none" })
+      .to(pd[1], { autoAlpha: 0, duration: 0.1 })
+      .to(own.states[0], { autoAlpha: 0, duration: 0.2 })
+      .to(own.states[1], { autoAlpha: 1, duration: 0.3 })
+      .to(q, { autoAlpha: 1 }, "+=0.3")
+      .to(one, { autoAlpha: 1 });
+
+    step();
+    tl.to([q, one, ...changed], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(bd, { autoAlpha: 1, duration: 0.1 })
+      .to(bd, { x: 102, duration: 0.8, ease: "none" })
+      .to(evName[2], { attr: { fill: C.green }, duration: 0.2 })
+      .to(pd[2], { autoAlpha: 1, duration: 0.1 }, "+=0.2")
+      .to(pd[2], { y: 80, duration: 0.6, ease: "none" })
+      .to(pd[2], { autoAlpha: 0, duration: 0.2 })
+      .to(lost, { autoAlpha: 1 }, "<")
+      .to(drift, { autoAlpha: 1 }, "+=0.4")
+      .to(outbox, { autoAlpha: 1 }, "+=0.8");
+
+    step();
+    tl.to(sExp, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(bd, { autoAlpha: 0, duration: 0.1 }, "<")
+      .to(evName[2], { attr: { fill: C.muted }, duration: 0.2 }, "<")
+      .to([...svc.map((b) => b._rect)], { stroke: C.line, duration: 0.3 }, "<")
+      .to(same, { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to(inf, { autoAlpha: 1 })
+      .to([...taps, bus, feed2], { autoAlpha: 1, duration: 0.3, stagger: 0.12 })
+      .to(id[0], { autoAlpha: 1, duration: 0.1 })
+      .to(id[0], { y: 110, duration: 0.3, ease: "none" })
+      .to(id[0], { x: 210 - 275, duration: 0.2, ease: "none" })
+      .to(id[0], { autoAlpha: 0, duration: 0.1 })
+      .to(inf.states[0], { autoAlpha: 1, duration: 0.3 })
+      .to(id[1], { autoAlpha: 1, duration: 0.1 }, "+=0.3")
+      .to(id[1], { y: 110, duration: 0.3, ease: "none" })
+      .to(id[1], { x: 210 - 555, duration: 0.4, ease: "none" })
+      .to(id[1], { autoAlpha: 0, duration: 0.1 })
+      .to(inf.states[0], { autoAlpha: 0, duration: 0.2 })
+      .to(inf.states[1], { autoAlpha: 1, duration: 0.3 });
+
+    step();
+    tl.to([...same, evName[2], taps[2]], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(svc[2]._rect, { stroke: C.orange, duration: 0.3 })
+      .to(split, { autoAlpha: 1 })
+      .to(deaf, { autoAlpha: 1 }, "+=0.5")
+      .to(stale, { autoAlpha: 1 }, "+=0.4")
+      .to(order, { autoAlpha: 1 }, "+=0.9");
+
+    step();
+    tl.to([sImp, base], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(fits, { autoAlpha: 1, duration: 0.6, stagger: 1.1 });
+
+    step();
+    tl.to(sFit, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(q0, { autoAlpha: 1 })
+      .to(recap, { autoAlpha: 1, stagger: 0.3 });
+  },
+});
+</script>
+</body>
+</html>

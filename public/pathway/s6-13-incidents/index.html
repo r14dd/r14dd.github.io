@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Incidents and what comes after</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s6-13-incidents",
+  minutes: 6,
+  credit: "After Newman, Building Resilient Distributed Systems, ch. 14. The bank loan tool incident and the people in it are invented.",
+  steps: [
+    { title: "Is this an incident?",
+      text: "At 14:02 a bank’s loan tool misses its approval target (its SLO): some branches cannot submit applications. No universal definition of an <em>incident</em> exists, so each team writes its own triggers and leaves room for judgment." },
+    { title: "One commander, and the right owners",
+      text: "One person is responsible for handling it: the <em>incident commander</em>, who also coordinates the others. Responders are mostly on-call owners of each part, found through a service catalog. Muddy ownership drags in far more people." },
+    { title: "The response goes round, not straight",
+      text: "A familiar fault takes a short cut: recognise it, stabilise, watch. A surprise needs diagnosis, a guess and a check of what the guess did, and new clues send you back. Here the first theory fails before the useful clue arrives." },
+    { title: "Tell people, on a plan made earlier",
+      text: "Settle format, frequency, sender and audience in calm times. Users who know enough can work around a fault; stakeholders left in the dark tend to barge in. Expect at least two channels, one for those you serve and one internal." },
+    { title: "Share the load before it swamps you",
+      text: "Dana <em>delegates</em> work and <em>escalates</em> to someone senior when a blocker needs more weight. <em>Saturation</em> means being overwhelmed: get help, delay things, drop them or do them roughly. Agree escalation triggers in advance." },
+    { title: "Roll back first, understand later",
+      text: "A change made just before trouble is a suspect. Reverting it can restore service before anyone knows why, if the rollback is tested, trusted and ideally automated. Telemetry shows whether it worked, and the digging continues in calm." },
+    { title: "Rest the people, save the evidence",
+      text: "Stress without recovery ends in burnout, so agree rest time before any incident and see that it is taken. Start a shared timeline at once: old messages get harder to find and memories fade. An AI assistant may draft it." },
+    { title: "Review to learn, not to blame",
+      text: "A <em>post-incident review</em> is how the team learns from it. Assume people did their best with what they knew then. Blame teaches them to hide mistakes, and “human error” skips why one slip could break so much." },
+    { title: "Several causes, tangled together",
+      text: "A major incident never has just one cause. Asking “why?” again and again (the <em>five whys</em>) helps, but suggests a straight chain with one root. Draw a web, look at goals, process and culture, and ask where you were surprised or lucky." },
+    { title: "Actions with owners, then share",
+      text: "Advice with no owner or date only looks like learning. Make each action <em>SMART</em>: specific, measurable, achievable, relevant, time-based. Let responders comment on the draft. If you publish, strip names and details an attacker could use." },
+    { title: "What to remember",
+      text: "Decide beforehand what counts, who leads and who hears what. Expect loops while responding. Afterwards rest people, study the system rather than a culprit, and finish with actions someone owns." },
+  ],
+  quiz: [
+    { q: "Only a few customers are locked out of their accounts. An incident?",
+      options: ["No, too few people are affected", "It can be: the harm to them is severe", "Only once a regulator asks"], answer: 1,
+      why: "Impact counts as well as head count. Your team sets the rule." },
+    { q: "The commander has more work than she can hold. What is a sound move?",
+      options: ["Follow every checklist line in order", "Keep quiet until the incident ends", "Drop or delay some work, or get help"], answer: 2,
+      why: "People can shed load too. More helpers add coordination work." },
+    { q: "Failures began right after a change. The cause is still unclear. Next?",
+      options: ["Use the tested rollback, then investigate", "Find the exact cause before touching it", "Write the review while it is fresh"], answer: 0,
+      why: "Restoring service comes first. The digging can go on in calm." },
+    { q: "A draft review says the cause was “engineer error”. What now?",
+      options: ["Accept it and retrain the engineer", "Ask how the system let one slip do that", "Keep asking why until one root remains"], answer: 1,
+      why: "A system one person can break needs more than a careful person." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, tl, step }) {
+    const dashed = (r) => { r.setAttribute("stroke-dasharray", "7 5"); return r; };
+    const strike = (parent, x1, x2, y) => {
+      const s = line(parent, x1, y, x2, y, { stroke: C.red, sw: 2.5 });
+      gsap.set(s, { scaleX: 0, transformOrigin: "0% 50%" });
+      return s;
+    };
+
+    /* ---------- scene 0: is this an incident ---------- */
+    const sWhat = g();
+    const alarm = g(sWhat);
+    rect(alarm, 60, 90, 460, 62, { stroke: C.red });
+    txt(alarm, 290, 127, "14:02  alert: loan approvals below target", { anchor: "middle", size: 16, weight: 600 });
+    const gridLabel = txt(sWhat, 60, 192, "branches trying to submit loan applications", { fill: C.muted, size: 14 });
+    const branches = [];
+    for (let i = 0; i < 32; i++) branches.push(rect(sWhat, 60 + (i % 8) * 59, 208 + Math.floor(i / 8) * 46, 47, 34, { rx: 5 }));
+    const failing = [2, 5, 9, 12, 14, 17, 20, 23, 27, 30].map((i) => branches[i]);
+    const gridFoot = txt(sWhat, 60, 416, "red: cannot submit", { fill: C.red, size: 13 });
+    const rulesHead = txt(sWhat, 640, 104, "this team’s own triggers", { fill: C.muted });
+    const triggers = ["a service target (SLO) is breached", "many users are affected", "few users, but badly hurt", "a rule or regulator says it must be raised", "an experienced operator senses something is off"]
+      .map((s, i) => {
+        const o = g(sWhat), y = 120 + i * 62;
+        o._rect = rect(o, 640, y, 500, 48);
+        txt(o, 684, y + 29, s);
+        return o;
+      });
+    const ticks = [0, 1].map((i) => txt(sWhat, 662, 151 + i * 62, "✓", { anchor: "middle", fill: C.green, size: 19, weight: 700 }));
+    const declared = chip(sWhat, 60, 444, 460, "14:05  declared: this is an incident", { stroke: C.yellow, h: 46, size: 16 });
+    const absent = txt(sWhat, 640, 462, "No incident declared can also mean: not spotted yet.", { fill: C.muted, size: 14 });
+    hide(alarm, gridLabel, branches, gridFoot, rulesHead, triggers, ticks, declared, absent);
+
+    /* ---------- scene 1: commander and owners ---------- */
+    const sRoles = g();
+    const boss = box(sRoles, 490, 90, 220, 66, "Dana", "incident commander", { stroke: C.yellow, size: 17, subSize: 13 });
+    const helper = g(sRoles);
+    dashed(box(helper, 160, 96, 250, 54, "assistant commander", "for sizable incidents")._rect);
+    line(helper, 414, 123, 486, 123, { dash: "5 5" });
+    const cat = g(sRoles);
+    rect(cat, 40, 200, 390, 240);
+    txt(cat, 60, 228, "service catalog", { weight: 600 });
+    const rows = [["loan approvals", "Omar, on call", C.ink], ["document store", "Priya, on call", C.ink], ["limit rules", "owner unclear", C.red]].map(([a, b, c], i) => {
+      const o = g(cat), y = 244 + i * 70;
+      rect(o, 56, y, 358, 48, { fill: "none", stroke: c === C.red ? C.red : C.line });
+      txt(o, 72, y + 29, a);
+      txt(o, 398, y + 29, b, { anchor: "end", fill: c === C.ink ? C.muted : c });
+      return o;
+    });
+    const down = arrow(sRoles, 600, 160, 600, 236);
+    const calls = [268, 338, 408].map((y, i) => arrow(sRoles, 434, y, 494, y, i === 2 ? C.red : C.muted));
+    const omar = box(sRoles, 500, 242, 200, 52, "Omar", "approvals");
+    const priya = box(sRoles, 500, 312, 200, 52, "Priya", "documents");
+    const nobody = box(sRoles, 500, 382, 200, 52, "?", "limit rules", { stroke: C.red });
+    dashed(nobody._rect);
+    const others = g(sRoles);
+    arrow(others, 716, 123, 874, 123);
+    txt(others, 890, 114, "others with a stake", { fill: C.muted });
+    ["branch support", "security and compliance", "communications", "third-party vendors", "subject matter experts"]
+      .forEach((s, i) => chip(others, 885, 130 + i * 46, 270, s));
+    const worst = chip(others, 885, 360, 270, "legal, regulators: if it is bad", { stroke: C.orange });
+    const skill = txt(sRoles, 600, 490, "Best case: responders see at once what is happening and know what to do. That is trained, not luck.", { anchor: "middle", fill: C.muted });
+    hide(boss, helper, cat, rows, down, calls, omar, priya, nobody, others, skill);
+
+    /* ---------- scene 2: the loop ---------- */
+    const sLoop = g();
+    const linear = g(sLoop);
+    ["spot", "page", "diagnose", "fix", "review"].forEach((s, i) => {
+      chip(linear, 50 + i * 125, 80, 100, s);
+      if (i) arrow(linear, 27 + i * 125, 95, 47 + i * 125, 95);
+    });
+    const linStrike = strike(sLoop, 46, 656, 95);
+    const linLabel = txt(sLoop, 674, 100, "the tidy version is not real", { fill: C.red, size: 14 });
+    const nNotice = box(sLoop, 40, 250, 200, 62, "notice", "something is odd");
+    const nDiag = box(sLoop, 300, 250, 200, 62, "diagnose", "what might it be?");
+    const nAct = box(sLoop, 560, 250, 200, 62, "plan and act", "stabilise or try a fix");
+    const nCheck = box(sLoop, 560, 420, 200, 62, "check the effect", "did it help?");
+    const e1 = arrow(sLoop, 244, 281, 296, 281), e2 = arrow(sLoop, 504, 281, 556, 281), e3 = arrow(sLoop, 660, 316, 660, 416);
+    const e4 = arrow(sLoop, 556, 440, 424, 318);
+    const e4Label = txt(sLoop, 452, 418, "no luck, or news", { anchor: "end", size: 13, fill: C.muted });
+    const shortcut = g(sLoop);
+    el("path", { d: "M140 246 C 240 150 560 150 660 244", fill: "none", stroke: C.green, "stroke-width": 2 }, shortcut);
+    el("polygon", { points: "660,246 649,240 657,234", fill: C.green }, shortcut);
+    txt(shortcut, 400, 160, "seen it before: straight to the known fix", { anchor: "middle", fill: C.green, size: 14 });
+    const logHead = txt(sLoop, 800, 160, "what Dana’s team saw", { fill: C.muted });
+    const log = [["14:10", "theory: the document store is slow", C.ink],
+                 ["14:18", "it is restarted: no change", C.red],
+                 ["14:25", "branch support: only loans with a co-applicant fail", C.yellow],
+                 ["14:30", "new suspect: a limit rule changed at 13:50", C.yellow]].map(([t, s, c], i) => {
+      const o = g(sLoop), y = 196 + i * 78;
+      txt(o, 800, y, t, { size: 13, fill: C.muted });
+      para(o, 852, y, 310, s, { fill: c });
+      return o;
+    });
+    hide(linear, linLabel, nNotice, nDiag, nAct, nCheck, e1, e2, e3, e4, e4Label, shortcut, logHead, log);
+
+    /* ---------- scene 3: communication ---------- */
+    const sTell = g();
+    const planHead = txt(sTell, 60, 100, "decided before today", { fill: C.muted });
+    const plan = [["format", "chat and a banner"], ["how often", "every 15 minutes"], ["from who", "a named person"], ["audience", "plain or technical"]]
+      .map(([a, b], i) => box(sTell, 60 + i * 275, 114, 255, 56, a, b));
+    const msg = (x, who, lines, color) => {
+      const o = g(sTell);
+      txt(o, x, 224, who, { weight: 600, fill: color });
+      rect(o, x, 238, 520, 150, { stroke: color, rx: 14 });
+      lines.forEach((s, i) => txt(o, x + 24, 280 + i * 34, s, { size: 16 }));
+      return o;
+    };
+    const toBranch = msg(60, "to branch staff", ["Loans with a co-applicant cannot be sent.", "Single-applicant loans work as usual.", "Next update at 14:45."], C.teal);
+    const toTeam = msg(620, "internal channel", ["Suspect: the 13:50 limit-rule change.", "Omar is checking it.", "Document store is ruled out."], C.blue);
+    const good = txt(sTell, 60, 436, "told enough: staff hold those loans and carry on", { fill: C.green });
+    const bad = txt(sTell, 620, 436, "told nothing: managers start to step in, unhelpfully", { fill: C.red });
+    hide(planHead, plan, toBranch, toTeam, good, bad);
+
+    /* ---------- scene 4: the commander's load ---------- */
+    const sLoad = g();
+    const pause = chip(sLoad, 60, 80, 450, "“Ten minutes for food, back soon.” Others follow.", { stroke: C.green, h: 36 });
+    const handover = para(sLoad, 60, 142, 530, "Still swamped? Hand the role over. Six hours in, or a rise in severity, is reason to discuss it.", { fill: C.muted, size: 14 });
+    const plateHead = txt(sLoad, 80, 196, "on Dana’s plate", { weight: 600 });
+    const limit = g(sLoad);
+    line(limit, 60, 421, 590, 421, { stroke: C.red, dash: "7 5" });
+    txt(limit, 400, 411, "what one person can hold", { fill: C.red, size: 13 });
+    const tasks = ["decide the next move", "keep people in step", "check the 13:50 change", "write branch updates", "get a yes to revert", "keep a detailed log", "answer side questions"]
+      .map((s, i) => chip(sLoad, 80, 470 - i * 44, 270, s, { h: 34 }));
+    const bins = [["delegate", "to Omar and support"], ["escalate", "to someone senior"], ["delay", "until the morning"], ["drop", "or do it roughly"]].map(([a, b], i) => {
+      const o = g(sLoad), y = 90 + i * 106;
+      rect(o, 640, y, 520, 96, { fill: "none", stroke: C.yellow });
+      txt(o, 660, y + 42, a, { size: 18, weight: 600 });
+      txt(o, 660, y + 66, b, { size: 13, fill: C.muted });
+      return o;
+    });
+    hide(pause, handover, plateHead, limit, tasks, bins);
+
+    /* ---------- scene 5: rollback ---------- */
+    const sBack = g();
+    const axis = g(sBack);
+    line(axis, 80, 380, 1120, 380, { stroke: C.line, sw: 2 });
+    const mark = (x, t, s, color) => {
+      const o = g(sBack);
+      line(o, x, 170, x, 388, { stroke: color, dash: "4 4" });
+      txt(o, x, 406, t, { anchor: "middle", size: 14, weight: 600, fill: color });
+      txt(o, x, 154, s, { anchor: "middle", size: 14, fill: color });
+      return o;
+    };
+    const m1 = mark(170, "13:50", "limit rules changed", C.yellow);
+    const m2 = mark(319, "14:02", "alert", C.ink);
+    const m3 = mark(790, "14:40", "Dana: roll it back", C.green);
+    const m4 = mark(950, "14:48", "loans go through", C.green);
+    const fail = rect(sBack, 170, 260, 780, 64, { fill: C.redBg, stroke: C.red, rx: 4 });
+    gsap.set(fail, { scaleX: 0, transformOrigin: "0% 50%" });
+    const failText = txt(sBack, 560, 298, "co-applicant loans failing", { anchor: "middle", size: 16 });
+    const okBar = rect(sBack, 954, 260, 166, 64, { fill: C.greenBg, stroke: C.green, rx: 4 });
+    const okText = txt(sBack, 1037, 298, "working", { anchor: "middle", size: 16 });
+    const need = g(sBack);
+    txt(need, 80, 472, "the rollback must be", { fill: C.muted });
+    ["tested", "trusted", "automated if possible"].forEach((s, i) => chip(need, 80 + i * 190, 488, 170, s, { stroke: C.green }));
+    const worse = txt(sBack, 1120, 508, "a fiddly rollback can make it worse", { anchor: "end", fill: C.red });
+    hide(axis, m1, m2, m3, m4, failText, okBar, okText, need, worse);
+
+    /* ---------- scene 6: recovery and evidence ---------- */
+    const sEvid = g();
+    const sources = ["telemetry", "chat messages", "user emails", "call recordings"].map((s, i) => box(sEvid, 80 + i * 275, 82, 215, 48, s));
+    const feeds = sources.map((_, i) => arrow(sEvid, 187 + i * 275, 134, 187 + i * 275, 196, C.blue));
+    const tlHead = g(sEvid);
+    line(tlHead, 80, 250, 1120, 250, { stroke: C.blue, sw: 2.5 });
+    txt(tlHead, 1120, 222, "one shared timeline, open to every responder", { anchor: "end", fill: C.blue, size: 14 });
+    const events = [["13:50", "rules changed"], ["14:02", "alert"], ["14:10", "store theory"], ["14:25", "co-applicant clue"], ["14:40", "rollback"], ["14:48", "recovered"]].map(([t, s], i) => {
+      const o = g(sEvid), x = 140 + i * 184;
+      el("circle", { cx: x, cy: 250, r: 6, fill: C.blue }, o);
+      txt(o, x, 280, t, { anchor: "middle", size: 14, weight: 600 });
+      txt(o, x, 300, s, { anchor: "middle", size: 13, fill: C.muted });
+      return o;
+    });
+    const rest = g(sEvid);
+    rect(rest, 80, 350, 1040, 170, { stroke: C.green });
+    txt(rest, 104, 384, "recovery for the responders", { weight: 600, fill: C.green });
+    const restItems = [["rest time", "agreed in advance"], ["protected", "a leader makes sure it happens"], ["self-check", "anonymous burnout questions"]]
+      .map(([a, b], i) => box(rest, 104 + i * 334, 404, 310, 60, a, b, { stroke: C.green }));
+    const restFoot = txt(rest, 104, 498, "Managers elsewhere must expect that person to take the break too.", { size: 14, fill: C.muted });
+    hide(sources, feeds, tlHead, events, rest, restItems, restFoot);
+
+    /* ---------- scene 7: blameless review ---------- */
+    const sBlame = g();
+    const fact = box(sBlame, 440, 80, 320, 56, "Omar made the 13:50 change", "now the review starts", { stroke: C.yellow });
+    const side = (x, head, color, items) => {
+      const a = g(sBlame);
+      txt(a, x + 250, 190, head, { anchor: "middle", size: 17, weight: 600, fill: color });
+      const list = items.map((s, i) => chip(sBlame, x, 208 + i * 46, 500, s, { stroke: color, h: 34, size: 14 }));
+      return [a, ...list];
+    };
+    const wrong = side(60, "“Who did it?”", C.red, ["the next mistake gets hidden", "small incidents are never examined", "the system stays as fragile as before"]);
+    const right = side(640, "“How did the system allow it?”", C.green, ["people say what really happened", "weak spots come to light", "the fix protects the next person"]);
+    const forks = [arrow(sBlame, 436, 112, 310, 166, C.red), arrow(sBlame, 764, 112, 890, 166, C.green)];
+    const setup = [box(sBlame, 60, 376, 340, 64, "how deep?", "follows impact; here, a full review"),
+                   box(sBlame, 430, 376, 340, 64, "near miss?", "may still deserve a full one"),
+                   box(sBlame, 800, 376, 340, 64, "who leads it?", "Lee, who was on the edge of this one")];
+    const lead = txt(sBlame, 600, 476, "Better still, a leader who was not involved at all, when you can get one.", { anchor: "middle", fill: C.muted, size: 14 });
+    const malice = txt(sBlame, 600, 512, "Deliberate harm or an outside attacker: the blameless default may need rethinking.", { anchor: "middle", fill: C.orange, size: 14 });
+    hide(fact, wrong, right, forks, setup, lead, malice);
+
+    /* ---------- scene 8: causes ---------- */
+    const sWeb = g();
+    const chain = g(sWeb);
+    [["loans fail", 60], ["a rule misread data", 330], ["a bad change", 600]].forEach(([s, x], i) => {
+      chip(chain, x, 80, 190, s);
+      if (i) {
+        arrow(chain, x - 76, 95, x - 6, 95);
+        txt(chain, x - 40, 87, "why?", { anchor: "middle", size: 12, fill: C.muted });
+      }
+    });
+    txt(chain, 810, 100, "= “the root cause”", { fill: C.muted });
+    const chainStrike = strike(sWeb, 56, 940, 95);
+    const node = (x, y, a, b, color) => box(sWeb, x, y, 230, 58, a, b, { stroke: color || C.line, size: 13 });
+    const effect = node(930, 275, "loans fail", "for nearly an hour", C.red);
+    const nRule = node(630, 170, "new rule misreads", "a second income");
+    const nTest = node(630, 275, "no test uses", "a co-applicant");
+    const nRevert = node(630, 380, "nobody can approve", "the revert quickly");
+    const nRush = node(335, 170, "change rushed", "to meet a deadline");
+    const nOwner = node(335, 380, "limit rules have", "no clear owner");
+    const nGoal = node(40, 170, "team goals reward", "shipping on time");
+    const links = [
+      arrow(sWeb, 274, 199, 331, 199),
+      arrow(sWeb, 569, 199, 626, 199),
+      arrow(sWeb, 540, 232, 626, 290),
+      arrow(sWeb, 540, 378, 626, 318),
+      arrow(sWeb, 569, 409, 626, 409),
+      arrow(sWeb, 864, 205, 936, 271),
+      arrow(sWeb, 864, 304, 926, 304),
+      arrow(sWeb, 864, 403, 936, 337),
+    ];
+    const asks = [chip(sWeb, 90, 480, 490, "surprised: the document store was innocent", { stroke: C.yellow, h: 36 }),
+                  chip(sWeb, 620, 480, 490, "lucky: branch support noticed the pattern", { stroke: C.yellow, h: 36 })];
+    hide(chain, effect, nRule, nTest, nRevert, nRush, nOwner, nGoal, links, asks);
+
+    /* ---------- scene 9: actions and sharing ---------- */
+    const sAct = g();
+    const vague = g(sAct);
+    rect(vague, 60, 80, 520, 40, { stroke: C.red });
+    txt(vague, 80, 105, "“we should improve testing and ownership”");
+    const vagueStrike = strike(sAct, 76, 390, 100);
+    const vagueWhy = txt(sAct, 600, 105, "no owner, no date, nothing to check", { fill: C.red, size: 14 });
+    const cols = [60, 480, 640, 760];
+    const head = g(sAct);
+    ["action", "owner", "due", "done when"].forEach((s, i) => txt(head, cols[i] + 20, 160, s, { size: 13, fill: C.muted }));
+    const actions = [["add a co-applicant case to the rule tests", "Omar", "15 Jan", "a failing case blocks release"],
+                     ["give the limit rules an owning team", "Dana", "8 Jan", "the catalog shows who is on call"],
+                     ["rehearse reverting a rule change", "Priya", "31 Jan", "a drill is run and timed"]].map((r, j) => {
+      const o = g(sAct), y = 172 + j * 48;
+      rect(o, 60, y, 1080, 40, { stroke: C.green });
+      r.forEach((s, i) => txt(o, cols[i] + 20, y + 25, s, { size: 14 }));
+      return o;
+    });
+    const flow = ["draft report", "responders add and comment", "final sign-off"].map((s, i) => {
+      const o = g(sAct), x = [60, 320, 660][i], w = [200, 280, 200][i];
+      chip(o, x, 350, w, s, { h: 38 });
+      if (i) arrow(o, x - 54, 369, x - 6, 369);
+      return o;
+    });
+    const out = g(sAct);
+    arrow(out, 760, 392, 400, 438);
+    arrow(out, 760, 392, 860, 438);
+    box(out, 140, 442, 420, 70, "inside", "the full report, for the people who run it", { stroke: C.blue });
+    box(out, 640, 442, 460, 70, "public", "shorter; names and internal details removed", { stroke: C.orange });
+    hide(vague, vagueWhy, head, actions, flow, out);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["decide beforehand", "what counts, who leads"], ["respond in loops", "act, check, go round"], ["review the system", "not a culprit"], ["own the actions", "name, date, proof"]].map(([a, b], i) => {
+      const o = g(sRecap), x = 60 + i * 280;
+      box(o, x, 92, 240, 72, a, b, { stroke: i === 2 ? C.yellow : C.line, size: 16, subSize: 13 });
+      if (i) arrow(o, x - 35, 128, x - 5, 128);
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to(alarm, { autoAlpha: 1 }, "<")
+      .to([gridLabel, ...branches], { autoAlpha: 1, duration: 0.2, stagger: 0.015 })
+      .to(failing, { stroke: C.red, fill: C.redBg, duration: 0.25, stagger: 0.12 })
+      .to(gridFoot, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to([rulesHead, ...triggers], { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to([triggers[0]._rect, triggers[1]._rect], { stroke: C.green, duration: 0.3, stagger: 0.25 })
+      .to(ticks, { autoAlpha: 1, duration: 0.3, stagger: 0.25 }, "<")
+      .to(declared, { autoAlpha: 1 })
+      .to(absent, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sWhat, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(boss, { autoAlpha: 1 })
+      .to(cat, { autoAlpha: 1 })
+      .to(rows, { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "<0.2")
+      .to(down, { autoAlpha: 1, duration: 0.3 })
+      .to([calls[0], omar, calls[1], priya], { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to([calls[2], nobody], { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(others, { autoAlpha: 1 }, "+=0.2")
+      .to([helper, skill], { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sRoles, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(linear, { autoAlpha: 1, duration: 0.3 })
+      .to(linStrike, { scaleX: 1, duration: 0.4 })
+      .to(linLabel, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to([nNotice, e1, nDiag, e2, nAct, e3, nCheck, e4, e4Label], { autoAlpha: 1, duration: 0.25, stagger: 0.07 })
+      .to(shortcut, { autoAlpha: 1, duration: 0.4 })
+      .to([logHead, log[0]], { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(nDiag._rect, { stroke: C.yellow, duration: 0.3 }, "<")
+      .to(log[1], { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(nDiag._rect, { stroke: C.line, duration: 0.3 }, "<")
+      .to(nCheck._rect, { stroke: C.red, duration: 0.3 }, "<")
+      .to(log[2], { autoAlpha: 1, duration: 0.3 }, "+=0.4")
+      .to(e4.querySelector("line"), { stroke: C.yellow, duration: 0.3 }, "<")
+      .to(e4.querySelector("polygon"), { fill: C.yellow, duration: 0.3 }, "<")
+      .to(log[3], { autoAlpha: 1, duration: 0.3 }, "+=0.4")
+      .to(nCheck._rect, { stroke: C.line, duration: 0.3 }, "<")
+      .to(nDiag._rect, { stroke: C.yellow, duration: 0.3 }, "<");
+
+    step();
+    tl.to(sLoop, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([planHead, ...plan], { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(toBranch, { autoAlpha: 1 }, "+=0.3")
+      .to(toTeam, { autoAlpha: 1 }, "+=0.4")
+      .to(good, { autoAlpha: 1 }, "+=0.4")
+      .to(bad, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sTell, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(plateHead, { autoAlpha: 1, duration: 0.3 })
+      .to(tasks, { autoAlpha: 1, duration: 0.2, stagger: 0.12 })
+      .to(limit, { autoAlpha: 1, duration: 0.3 })
+      .to(tasks.slice(2).map((t) => t._rect), { stroke: C.red, duration: 0.3 }, "<")
+      .to(bins, { autoAlpha: 1, duration: 0.3, stagger: 0.1 });
+    /* where each card above the line lands: [x, y] of its new top-left corner */
+    [[874, 100], [874, 142], [874, 227], [874, 333], [874, 439]].forEach(([x, y], k) => {
+      const i = k + 2;
+      tl.to(tasks[i], { x: x - 80, y: y - (470 - i * 44), duration: 0.45, ease: "power2.inOut" }, k ? "<0.25" : "+=0.2")
+        .to(tasks[i]._rect, { stroke: C.line, duration: 0.3 }, "<0.2");
+    });
+    tl.to(pause, { autoAlpha: 1, duration: 0.3 })
+      .to(handover, { autoAlpha: 1, duration: 0.3 }, "+=0.2");
+
+    step();
+    tl.to(sLoad, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([axis, m1], { autoAlpha: 1 })
+      .to(fail, { scaleX: 0.8, duration: 1.4, ease: "none" })
+      .to([m2, failText], { autoAlpha: 1, duration: 0.3 }, "-=0.9")
+      .to(m3, { autoAlpha: 1, duration: 0.3 }, "+=0.2")
+      .to(fail, { scaleX: 1, duration: 0.4, ease: "none" })
+      .to([m4, okBar, okText], { autoAlpha: 1, duration: 0.3 })
+      .to(need, { autoAlpha: 1 }, "+=0.3")
+      .to(worse, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sBack, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(tlHead, { autoAlpha: 1 })
+      .to(sources, { autoAlpha: 1, duration: 0.3, stagger: 0.12 }, "<")
+      .to(feeds, { autoAlpha: 1, duration: 0.3, stagger: 0.12 })
+      .to(events, { autoAlpha: 1, duration: 0.3, stagger: 0.18 })
+      .to(rest, { autoAlpha: 1 }, "+=0.3")
+      .to(restItems, { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "<0.2")
+      .to(restFoot, { autoAlpha: 1, duration: 0.3 });
+
+    step();
+    tl.to(sEvid, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(fact, { autoAlpha: 1 })
+      .to([forks[0], ...wrong], { autoAlpha: 1, duration: 0.3, stagger: 0.18 })
+      .to([forks[1], ...right], { autoAlpha: 1, duration: 0.3, stagger: 0.18 }, "+=0.5")
+      .to(setup, { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "+=0.3")
+      .to([lead, malice], { autoAlpha: 1, duration: 0.3, stagger: 0.2 });
+
+    step();
+    tl.to(sBlame, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(chain, { autoAlpha: 1 })
+      .to(chainStrike, { scaleX: 1, duration: 0.5 }, "+=0.6")
+      .to(chain, { autoAlpha: 0.45, duration: 0.3 })
+      .to(effect, { autoAlpha: 1, duration: 0.3 })
+      .to([links[5], links[6], links[7], nRule, nTest, nRevert], { autoAlpha: 1, duration: 0.3, stagger: 0.08 })
+      .to([links[1], links[2], links[3], links[4], nRush, nOwner], { autoAlpha: 1, duration: 0.3, stagger: 0.08 }, "+=0.2")
+      .to([links[0], nGoal], { autoAlpha: 1, duration: 0.3 }, "+=0.2")
+      .to(asks, { autoAlpha: 1, duration: 0.3, stagger: 0.3 }, "+=0.3");
+
+    step();
+    tl.to(sWeb, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(vague, { autoAlpha: 1 })
+      .to(vagueStrike, { scaleX: 1, duration: 0.4 }, "+=0.3")
+      .to(vagueWhy, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to([head, ...actions], { autoAlpha: 1, duration: 0.3, stagger: 0.25 }, "+=0.2")
+      .to(flow, { autoAlpha: 1, duration: 0.3, stagger: 0.3 }, "+=0.3")
+      .to(out, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sAct, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 });
+  },
+});
+</script>
+</body>
+</html>

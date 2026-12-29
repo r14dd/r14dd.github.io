@@ -20,9 +20,10 @@ export const claims = {
   // homepage is prerendered once per locale (/, /ru/, /az/), and each piece of
   // writing is its own page. rss.xml is an endpoint, not a document, so it
   // isn't counted here. Six of them are the /lectures index and its five
-  // exported slide decks, copied as-is from public/lectures/, and one is
-  // /wrapped, a standalone page copied from public/wrapped/.
-  pages: 24,
+  // exported slide decks, copied as-is from public/lectures/, one is
+  // /wrapped, a standalone page copied from public/wrapped/, and 91 are the
+  // /pathway index and its 90 lessons, copied as-is from public/pathway/.
+  pages: 115,
 
   // exact: self-hosted woff2 faces and their combined weight
   fontFiles: 12,

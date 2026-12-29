@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>When a distributed step fails</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s5-12-when-a-step-fails",
+  minutes: 6,
+  credit: "After Richards, Ford & Gandhi, Software Architecture Patterns, Antipatterns, and Pitfalls, ch. 11 and 35. The new-joiner onboarding example is invented.",
+  steps: [
+    { title: "Two writes landed, the third failed",
+      text: "Onboarding Ada runs through three services, each with its own database. Her account is created and a licence seat assigned. Then the laptop order fails: no cost-centre code. The first two writes have committed, and no database transaction spans all three to roll them back." },
+    { title: "A compensating update is an undo you write",
+      text: "The orchestrator gets the error, tells the two services that succeeded to reverse their work, then returns failure to the caller. This pattern, also called a saga, makes your code deliver the all-or-nothing that one database transaction used to give you." },
+    { title: "The undo needs the old value",
+      text: "To restore a value, something has to remember it. Either each service keeps what it had before, or it hands the old value to the orchestrator with its first reply and gets it back with the undo. Either way, something must issue the undo with the right values." },
+    { title: "Without an orchestrator, errors get a path",
+      text: "Under choreography there is no central driver: each success event triggers the next service. So services also publish error events. An error processor listens for them, tells the services to compensate, and sends the failure back to whoever asked." },
+    { title: "The undo can fail too",
+      text: "If releasing seat 17 errors, the account is gone but Ada still holds a seat. That data is now wrong, and no generic recovery exists: it depends on the data. Report this as its own outcome. Many trading firms send such errors to a console for a person." },
+    { title: "What all-or-nothing costs",
+      text: "You gain consistent, correct data. Undo calls and retries (safe with idempotency keys) slow the reply, throughput and scaling suffer, and something must track the workflow's state. It only mimics atomicity, and you code every edge case yourself." },
+    { title: "Or let the bad request step aside",
+      text: "Rewind. Now laptop orders arrive on a topic and nobody is waiting on the line. In the <em>workflow event</em> pattern, a consumer that hits an error does not stop to solve it. It sends the event and the error details to an error queue, then takes the next order." },
+    { title: "A processor repairs it and resubmits",
+      text: "A <em>workflow processor</em> reads the error queue. It finds the team's cost centre in past orders, adds it and republishes the order at raised priority. Try deterministic fixes first. Call an AI agent only if those fail, since its answers can vary." },
+    { title: "When repair runs out, a person gets it",
+      text: "CC-4120 turns out to be closed, so the order returns to the error queue. The processor digs further, finds nothing, gives up and sends it to a dashboard. A person edits the payload and resubmits. In a plain dead letter queue it would just sit." },
+    { title: "The price: message order is lost",
+      text: "While Ada's order was aside, her later change went through first, and the repaired original then overwrote it. If order matters, hold other events with the same ID until the failed one succeeds, or add the Thread Delegate pattern on top." },
+    { title: "Undo it, or set it aside",
+      text: "Compensate when the work must be all or nothing. Use a workflow event when a bad request can be fixed while others carry on. Its extra parts pay off only if errors would otherwise cost you speed and scale; if not, let the consumer or a person handle them." },
+  ],
+  quiz: [
+    { q: "Step three fails after two have committed. What does compensating do?",
+      options: ["Sends new updates that restore the first two services", "Lets the databases roll back on their own", "Holds all three writes until step three passes"], answer: 0,
+      why: "No database spans them, so your code has to reverse each write." },
+    { q: "One of the undo calls fails. Where are you?",
+      options: ["Back where you started, since the rest were undone", "Fully committed, as if nothing had failed", "In a possibly unknown state that needs its own handling"], answer: 2,
+      why: "A failed undo is a third outcome, and its recovery depends on the data." },
+    { q: "A workflow event consumer hits a bad event. What does it do?",
+      options: ["Stops and repairs it before reading on", "Passes it to an error queue and takes the next one", "Drops it in a dead letter queue and forgets it"], answer: 1,
+      why: "Delegate and move on, so one bad event does not delay the others." },
+    { q: "Events for one account must stay in order. What do you add?",
+      options: ["A hold on that account's events until the failed one succeeds", "A higher priority on every repaired event", "More consumers, so the error queue drains faster"], answer: 0,
+      why: "Other accounts keep flowing while that one waits its turn." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, hide, tl, step }) {
+    const names = ["account service", "licence service", "laptop service"];
+    const X = [90, 480, 870];
+    const mark = (parent, x, y) => txt(parent, x, y, "✕", { anchor: "middle", fill: C.red, size: 22, weight: 700 });
+    /* two chips in one spot, so a state can change in place */
+    const swap = (parent, x, y, w, before, after, o1 = {}, o2 = {}) => {
+      const a = chip(parent, x, y, w, before, o1), b = chip(parent, x, y, w, after, o2);
+      return [a, b];
+    };
+    const good = { stroke: C.green, fill: C.greenBg }, bad = { stroke: C.red, fill: C.redBg }, undone = { stroke: C.yellow };
+
+    /* ---------- scene 0: the failure ---------- */
+    const s0 = g();
+    const req0 = chip(s0, 510, 88, 180, "onboard Ada", { h: 34 });
+    const svc0 = names.map((n, i) => box(s0, X[i], 160, 240, 66, n));
+    const flow0 = [arrow(s0, 336, 193, 474, 193), arrow(s0, 726, 193, 864, 193)];
+    const db0 = X.map((x) => {
+      const o = g(s0);
+      line(o, x + 120, 226, x + 120, 268, { stroke: C.line });
+      rect(o, x + 45, 268, 150, 44, { rx: 18 });
+      txt(o, x + 120, 295, "its own database", { anchor: "middle", size: 13, fill: C.muted });
+      return o;
+    });
+    const res0 = [["account created, committed", good], ["seat 17 assigned, committed", good], ["failed: no cost-centre code", bad]]
+      .map(([s, o], i) => chip(s0, X[i] + 5, 334, 230, s, o));
+    const span0 = g(s0);
+    const sp = rect(span0, 70, 254, 1060, 126, { fill: "none", stroke: C.muted, rx: 14 });
+    sp.setAttribute("stroke-dasharray", "7 6");
+    txt(span0, 600, 414, "one transaction around all three? there is no such thing here", { anchor: "middle", fill: C.muted });
+    mark(span0, 380, 415);
+    const half0 = txt(s0, 600, 482, "Ada is left half onboarded", { anchor: "middle", fill: C.yellow, size: 20, weight: 600 });
+    hide(req0, svc0, flow0, db0, res0, span0, half0);
+
+    /* ---------- scene 1: orchestrated undo ---------- */
+    const s1 = g();
+    const orch1 = box(s1, 480, 90, 240, 66, "orchestrator", "drives the workflow", { stroke: C.yellow });
+    const caller1 = box(s1, 90, 90, 210, 66, "HR portal", "asked for the onboarding");
+    const svc1 = names.map((n, i) => box(s1, X[i], 300, 240, 66, n));
+    const cmd1 = [arrow(s1, 530, 158, 220, 296), arrow(s1, 600, 158, 600, 296), arrow(s1, 680, 158, 970, 296)];
+    const st1a = swap(s1, X[0] + 20, 380, 200, "account: active", "account: removed", good, undone);
+    const st1b = swap(s1, X[1] + 20, 380, 200, "seat 17: Ada", "seat 17: free", good, undone);
+    const st1c = chip(s1, X[2] + 20, 380, 200, "no order made", bad);
+    const err1 = arrow(s1, 1040, 296, 726, 128, C.red);
+    const errT1 = txt(s1, 912, 188, "error", { fill: C.red, weight: 600 });
+    const undo1 = g(s1);
+    arrow(undo1, 488, 156, 150, 296, C.yellow);
+    arrow(undo1, 560, 158, 560, 296, C.yellow);
+    txt(undo1, 270, 220, "undo", { anchor: "end", fill: C.yellow, weight: 600 });
+    txt(undo1, 550, 236, "undo", { anchor: "end", fill: C.yellow, weight: 600 });
+    const fail1 = g(s1);
+    arrow(fail1, 474, 112, 306, 112, C.red);
+    txt(fail1, 390, 100, "failed", { anchor: "middle", fill: C.red, size: 14 });
+    const end1 = txt(s1, 600, 478, "end state: the same as before the request", { anchor: "middle", fill: C.green, size: 18, weight: 600 });
+    hide(orch1, caller1, svc1, cmd1, st1a, st1b, st1c, err1, errT1, undo1, fail1, end1);
+
+    /* ---------- scene 2: where the old value lives ---------- */
+    const s2 = g();
+    const keep = g(s2);
+    rect(keep, 50, 85, 520, 440, { rx: 14 });
+    txt(keep, 310, 120, "the service keeps it", { anchor: "middle", weight: 600, size: 17 });
+    const kOrch = box(keep, 190, 150, 240, 60, "orchestrator", null, { stroke: C.yellow });
+    const kSvc = box(keep, 190, 390, 240, 100, "", null);
+    txt(kSvc, 310, 414, "licence service", { anchor: "middle", weight: 600, size: 14 });
+    const kWas = txt(kSvc, 310, 440, "seat 17 before: free", { anchor: "middle", fill: C.yellow, size: 14 });
+    const kNow = swap(kSvc, 230, 450, 160, "now: Ada", "now: free", good, undone);
+    const kCall = g(keep);
+    arrow(kCall, 310, 214, 310, 386, C.yellow);
+    txt(kCall, 325, 305, "“undo”", { fill: C.yellow, size: 14 });
+    const carry = g(s2);
+    rect(carry, 630, 85, 520, 440, { rx: 14 });
+    txt(carry, 890, 120, "the orchestrator carries it", { anchor: "middle", weight: 600, size: 17 });
+    box(carry, 770, 150, 240, 60, "orchestrator", null, { stroke: C.yellow });
+    box(carry, 770, 430, 240, 60, "licence service", null);
+    line(carry, 890, 210, 890, 430, { stroke: C.line });
+    const reply = chip(s2, 790, 392, 200, "done. it was: free");
+    const restore = chip(s2, 790, 222, 200, "undo: set it to free", { stroke: C.yellow });
+    hide(keep, kWas, kNow, kCall, carry, reply, restore);
+
+    /* ---------- scene 3: choreography ---------- */
+    const s3 = g();
+    const svc3 = names.map((n, i) => box(s3, X[i], 130, 240, 70, n));
+    const ok3 = [[336, 474], [726, 864]].map(([a, b]) => {
+      const o = g(s3);
+      arrow(o, a, 165, b, 165, C.green);
+      txt(o, (a + b) / 2, 153, "success event", { anchor: "middle", fill: C.green, size: 12 });
+      return o;
+    });
+    const proc3 = box(s3, 480, 340, 240, 70, "error processor", "listens for every error event", { stroke: C.yellow });
+    const fail3 = g(s3);
+    arrow(fail3, 990, 204, 726, 364, C.red);
+    txt(fail3, 880, 300, "error event", { fill: C.red, weight: 600 });
+    const x3 = mark(s3, 1128, 172);
+    const undo3 = g(s3);
+    arrow(undo3, 520, 338, 250, 206, C.yellow);
+    arrow(undo3, 600, 338, 600, 206, C.yellow);
+    txt(undo3, 345, 290, "compensate", { anchor: "end", fill: C.yellow, weight: 600 });
+    txt(undo3, 612, 280, "compensate", { fill: C.yellow, weight: 600 });
+    const back3 = g(s3);
+    box(back3, 90, 440, 240, 60, "HR portal", "asked for the onboarding");
+    arrow(back3, 476, 392, 336, 462, C.red);
+    txt(back3, 420, 456, "failed", { fill: C.red, size: 14 });
+    hide(svc3, ok3, proc3, fail3, x3, undo3, back3);
+
+    /* ---------- scene 4: three ways to end ---------- */
+    const s4 = g();
+    const head4 = txt(s4, 600, 100, "three ways the workflow can now end", { anchor: "middle", weight: 600, size: 18 });
+    const card = (x, title, color, rows) => {
+      const o = g(s4);
+      rect(o, x, 130, 320, 230, { stroke: color, sw: 2 });
+      txt(o, x + 160, 164, title, { anchor: "middle", fill: color, weight: 600, size: 17 });
+      o._rows = rows.map(([s, style], i) => chip(o, x + 30, 190 + i * 50, 260, s, { h: 34, ...style }));
+      return o;
+    };
+    const cAll = card(60, "all done", C.green, [["account: active", good], ["seat 17: Ada", good], ["laptop: ordered", good]]);
+    const cNone = card(440, "all undone", C.yellow, [["account: removed", undone], ["seat 17: free", undone], ["laptop: no order", undone]]);
+    const cBad = card(820, "an undo failed", C.red, [["account: removed", undone], ["seat 17: still Ada", bad], ["laptop: no order", undone]]);
+    const toCon = arrow(s4, 980, 364, 980, 428, C.red);
+    const con = box(s4, 820, 432, 320, 70, "error console", "a person decides what to fix", { stroke: C.red });
+    const why4 = para(s4, 60, 450, 560, "Wrong means more than out of step: a service can hold a value that breaks a business rule, like a payment taken for an order never filled.", { fill: C.muted });
+    hide(head4, cAll, cNone, cBad, cBad._rows, toCon, con, why4);
+
+    /* ---------- scene 5: the price ---------- */
+    const s5 = g();
+    const wait = (y, label, blocks) => {
+      const o = g(s5);
+      txt(o, 60, y + 27, label, { size: 14, fill: C.muted });
+      let x = 230;
+      o._b = blocks.map(([s, w, style]) => {
+        const b = g(o);
+        rect(b, x, y, w, 44, { rx: 6, ...style });
+        txt(b, x + w / 2, y + 27, s, { anchor: "middle", size: 13 });
+        x += w + 6;
+        return b;
+      });
+      return o;
+    };
+    const head5 = txt(s5, 230, 98, "how long the caller waits", { weight: 600 });
+    const w1 = wait(114, "all goes well", [["account", 110, good], ["seat", 110, good], ["laptop", 110, good], ["reply", 90, {}]]);
+    const w2 = wait(178, "laptop fails", [["account", 110, good], ["seat", 110, good], ["laptop ✕", 110, bad], ["undo account", 120, undone],
+      ["undo seat", 100, undone], ["retry undo", 110, undone], ["error reply", 100, bad]]);
+    const gain = g(s5);
+    txt(gain, 60, 312, "you get", { fill: C.green, weight: 600, size: 18 });
+    const gains = ["data consistency", "data integrity"].map((s, i) => chip(gain, 230 + i * 230, 290, 215, s, { h: 34, ...good }));
+    const pay = g(s5);
+    txt(pay, 60, 382, "you give up", { fill: C.red, weight: 600, size: 18 });
+    const pays = ["responsiveness", "throughput", "scalability", "elasticity", "simplicity"]
+      .map((s, i) => chip(pay, 230 + i * 184, 360, 170, s, { h: 34, ...bad }));
+    const code5 = g(s5);
+    line(code5, 60, 430, 1140, 430, { stroke: C.line });
+    txt(code5, 60, 470, "Atomicity is imitated, never fully replaced.", { size: 17, weight: 600 });
+    txt(code5, 60, 500, "The database no longer does it for you, so the team writes it, edge cases included.", { fill: C.muted });
+    hide(head5, w1, w1._b, w2, w2._b, gain, gains, pay, pays, code5);
+
+    /* ---------- scenes 6 to 8: one board that stays on stage for the workflow event pattern ---------- */
+    const board = g();
+    const topic = g(board);
+    rect(topic, 40, 115, 400, 80);
+    txt(topic, 56, 138, "order topic", { size: 13, fill: C.muted });
+    const consumer = g(board);
+    const conRect = rect(consumer, 500, 95, 240, 100);
+    txt(consumer, 620, 120, "laptop order service", { anchor: "middle", weight: 600, size: 14 });
+    txt(consumer, 620, 138, "event consumer", { anchor: "middle", size: 12, fill: C.muted });
+    const done = g(board);
+    rect(done, 820, 115, 340, 80, { stroke: C.green });
+    txt(done, 836, 138, "laptops ordered", { size: 13, fill: C.green });
+    const inArrow = arrow(board, 446, 165, 494, 165), outArrow = arrow(board, 746, 165, 814, 165, C.green);
+    const errQ = g(board);
+    arrow(errQ, 620, 199, 620, 260, C.red);
+    rect(errQ, 500, 265, 240, 80, { stroke: C.red });
+    txt(errQ, 620, 288, "error queue", { anchor: "middle", size: 13, fill: C.red });
+    const note1 = txt(board, 620, 370, "sent with the error: no cost-centre code", { anchor: "middle", size: 13, fill: C.red });
+    const note2 = txt(board, 620, 370, "sent with the error: CC-4120 is closed", { anchor: "middle", size: 13, fill: C.red });
+
+    const wp = g(board);
+    arrow(wp, 496, 305, 446, 305);
+    const wpRect = rect(wp, 220, 250, 220, 100, { stroke: C.yellow });
+    txt(wp, 330, 275, "workflow processor", { anchor: "middle", weight: 600, size: 14 });
+    txt(wp, 330, 293, "tries to repair", { anchor: "middle", size: 12, fill: C.muted });
+    const republish = arrow(board, 330, 246, 330, 199, C.yellow);
+    const hist1 = chip(board, 100, 368, 290, "past orders: her team bills CC-4120", { stroke: C.yellow });
+    const hist2 = chip(board, 100, 368, 290, "older records: no other code", { stroke: C.red });
+    const how = g(board);
+    txt(how, 830, 262, "how it looks for a fix", { size: 13, fill: C.muted });
+    chip(how, 830, 274, 310, "first: rules, history, trend analysis", { h: 34 });
+    const aiChip = chip(how, 830, 318, 310, "only if those fail: an AI agent", { h: 34, stroke: C.blue });
+
+    const dash = g(board);
+    arrow(dash, 420, 354, 420, 416, C.red);
+    rect(dash, 220, 420, 520, 110);
+    txt(dash, 480, 448, "dashboard: a person reads the error and payload", { anchor: "middle", weight: 600, size: 14 });
+    const edit = txt(board, 480, 517, "types in the right code: CC-7300", { anchor: "middle", size: 13, fill: C.green });
+    const resub = g(board);
+    el("path", { d: "M 220 475 H 70 V 204", fill: "none", stroke: C.green, "stroke-width": 2 }, resub);
+    el("polygon", { points: "70,198 65,208 75,208", fill: C.green }, resub);
+    txt(resub, 82, 502, "resubmits", { size: 13, fill: C.green });
+    const dlq = g(board);
+    const dq = rect(dlq, 820, 420, 340, 110, { fill: "none", stroke: C.muted });
+    dq.setAttribute("stroke-dasharray", "7 6");
+    txt(dlq, 990, 448, "plain dead letter queue", { anchor: "middle", weight: 600, size: 14, fill: C.muted });
+    chip(dlq, 945, 462, 90, "Ada", { stroke: C.muted, ink: C.muted });
+    txt(dlq, 990, 517, "nothing downstream picks it up", { anchor: "middle", size: 13, fill: C.muted });
+
+    /* tokens. Each is drawn at its start on the topic and moved with x / y. */
+    const token = (x, name) => chip(board, x, 150, 96, name);
+    const cai = token(108, "Cai"), ben = token(218, "Ben"), ada = token(328, "Ada");
+    const adaLabel = ada._text;
+    const adaFix1 = txt(ada, 376, 170, "Ada CC-4120", { anchor: "middle", size: 13 });
+    const adaFix2 = txt(ada, 376, 170, "Ada CC-7300", { anchor: "middle", size: 13 });
+    const at = (tokenX, x, y) => ({ x: x - tokenX, y: y - 150 });
+    const inService = [572, 156], inQueue = [572, 300], inProc = [282, 305], inDash = [432, 466];
+    hide(topic, consumer, done, inArrow, outArrow, errQ, note1, note2, wp, republish, hist1, hist2, how, dash, edit, resub, dlq,
+      cai, ben, ada, adaFix1, adaFix2);
+
+    /* ---------- scene 9: order ---------- */
+    const s9 = g();
+    const rowName = (y, a, color) => txt(s9, 40, y + 22, a, { fill: color, weight: 600 });
+    const l1 = rowName(105, "sent", C.ink), l2 = rowName(215, "plain resubmit", C.red), l3 = rowName(345, "hold by joiner", C.green);
+    const msg = (x, y, s, o) => chip(s9, x, y, 270, s, { h: 36, ...o });
+    const sent = [msg(240, 105, "1. Ada: standard laptop", bad), msg(525, 105, "2. Ben: standard laptop"), msg(810, 105, "3. Ada: change to developer")];
+    const plain = [msg(240, 215, "2. Ben"), msg(525, 215, "3. Ada: developer"), msg(810, 215, "1. Ada: standard, repaired", bad)];
+    const plainEnd = txt(s9, 1080, 280, "Ada ends up with the standard laptop", { anchor: "end", fill: C.red, size: 14 });
+    const rule9 = line(s9, 40, 310, 1160, 310, { stroke: C.line });
+    const held = [msg(240, 345, "2. Ben", good), msg(525, 345, "1. Ada: standard, repaired", good), msg(810, 345, "3. Ada: developer", good)];
+    const wait9 = chip(s9, 810, 405, 270, "3 waits: same ID as 1", { h: 36, stroke: C.yellow });
+    const heldEnd = txt(s9, 1080, 420, "Ada ends up with the developer laptop", { anchor: "end", fill: C.green, size: 14 });
+    const td = txt(s9, 600, 500, "other option: layer the Thread Delegate pattern over the workflow event", { anchor: "middle", fill: C.muted });
+    hide(l1, l2, l3, sent, plain, plainEnd, rule9, held, wait9, heldEnd, td);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const s10 = g();
+    const recap = [
+      [100, "undo: compensating updates", "the work must be all or nothing", "costs speed, scale and hand-written code", C.yellow],
+      [630, "set aside: workflow event", "it can be fixed while others carry on", "costs message order and extra parts", C.green],
+    ].map(([x, a, b, c, color]) => {
+      const o = g(s10);
+      rect(o, x, 80, 470, 112, { stroke: color, sw: 2 });
+      txt(o, x + 235, 112, a, { anchor: "middle", fill: color, weight: 600, size: 17 });
+      txt(o, x + 235, 145, b, { anchor: "middle", size: 16 });
+      txt(o, x + 235, 174, c, { anchor: "middle", size: 14, fill: C.muted });
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to(req0, { autoAlpha: 1 }, "<")
+      .to([...svc0, ...flow0, ...db0], { autoAlpha: 1, duration: 0.3, stagger: 0.07 })
+      .to(res0[0], { autoAlpha: 1 }, "+=0.2")
+      .to(res0[1], { autoAlpha: 1 }, "+=0.3")
+      .to(res0[2], { autoAlpha: 1 }, "+=0.3")
+      .to(span0, { autoAlpha: 1 }, "+=0.4")
+      .to(half0, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(s0, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([orch1, caller1, ...svc1], { autoAlpha: 1, duration: 0.3, stagger: 0.05 })
+      .to([cmd1[0], st1a[0]], { autoAlpha: 1, duration: 0.3 })
+      .to([cmd1[1], st1b[0]], { autoAlpha: 1, duration: 0.3 })
+      .to([cmd1[2], st1c], { autoAlpha: 1, duration: 0.3 })
+      .to([err1, errT1], { autoAlpha: 1 }, "+=0.2")
+      .to(cmd1, { autoAlpha: 0, duration: 0.3 }, "+=0.3")
+      .to(undo1, { autoAlpha: 1 })
+      .to([st1a[0], st1b[0]], { autoAlpha: 0, duration: 0.3 }, "+=0.3")
+      .to([st1a[1], st1b[1]], { autoAlpha: 1, duration: 0.3 })
+      .to(fail1, { autoAlpha: 1 }, "+=0.2")
+      .to(end1, { autoAlpha: 1 });
+
+    step();
+    tl.to(s1, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([keep, kNow[0]], { autoAlpha: 1 })
+      .to(kWas, { autoAlpha: 1 }, "+=0.2")
+      .to(kCall, { autoAlpha: 1 }, "+=0.3")
+      .to(kNow[0], { autoAlpha: 0, duration: 0.2 }, "+=0.2")
+      .to(kNow[1], { autoAlpha: 1, duration: 0.3 })
+      .to(carry, { autoAlpha: 1 }, "+=0.4")
+      .to(reply, { autoAlpha: 1, duration: 0.3 })
+      .to(reply, { y: -170, duration: 0.9, ease: "power2.inOut" })
+      .to(reply, { autoAlpha: 0, duration: 0.2 }, "+=0.2")
+      .to(restore, { autoAlpha: 1, duration: 0.3 })
+      .to(restore, { y: 170, duration: 0.9, ease: "power2.inOut" });
+
+    step();
+    tl.to(s2, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(svc3, { autoAlpha: 1, duration: 0.3, stagger: 0.08 })
+      .to(ok3, { autoAlpha: 1, duration: 0.35, stagger: 0.35 })
+      .to([x3, svc3[2]._rect], { autoAlpha: 1, stroke: C.red, duration: 0.3 }, "+=0.2")
+      .to(proc3, { autoAlpha: 1 })
+      .to(fail3, { autoAlpha: 1 })
+      .to(undo3, { autoAlpha: 1 }, "+=0.5")
+      .to(back3, { autoAlpha: 1 }, "+=0.5");
+
+    step();
+    tl.to(s3, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([head4, cAll], { autoAlpha: 1 })
+      .to(cNone, { autoAlpha: 1 }, "+=0.3")
+      .to(cBad, { autoAlpha: 1 }, "+=0.5")
+      .to(cBad._rows[0], { autoAlpha: 1, duration: 0.3 })
+      .to(cBad._rows[2], { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(cBad._rows[1], { autoAlpha: 1, duration: 0.4 }, "+=0.4")
+      .to(why4, { autoAlpha: 1 }, "+=0.3")
+      .to([toCon, con], { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(s4, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([head5, w1], { autoAlpha: 1, duration: 0.3 })
+      .to(w1._b, { autoAlpha: 1, duration: 0.2, stagger: 0.18 })
+      .to(w2, { autoAlpha: 1, duration: 0.3 })
+      .to(w2._b, { autoAlpha: 1, duration: 0.2, stagger: 0.25 })
+      .to([gain, ...gains], { autoAlpha: 1, duration: 0.3, stagger: 0.1 }, "+=0.2")
+      .to([pay, ...pays], { autoAlpha: 1, duration: 0.3, stagger: 0.1 }, "+=0.2")
+      .to(code5, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(s5, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([topic, consumer, done, inArrow, outArrow, cai, ben, ada], { autoAlpha: 1, duration: 0.3 })
+      .to(ada, { ...at(328, ...inService), duration: 0.7, ease: "power2.inOut" }, "+=0.3")
+      .to([ada._rect, conRect], { stroke: C.red, duration: 0.3 })
+      .to(ada._rect, { fill: C.redBg, duration: 0.3 }, "<")
+      .to([errQ, note1], { autoAlpha: 1 }, "+=0.2")
+      .to(ada, { ...at(328, ...inQueue), duration: 0.7, ease: "power2.inOut" })
+      .to(conRect, { stroke: C.line, duration: 0.2 }, "<")
+      .to(ben, { ...at(218, ...inService), duration: 0.6, ease: "power2.inOut" }, "+=0.2")
+      .to(ben, { ...at(218, 836, 150), duration: 0.6, ease: "power2.inOut" }, "+=0.2")
+      .to(ben._rect, { stroke: C.green, fill: C.greenBg, duration: 0.2 })
+      .to(cai, { ...at(108, ...inService), duration: 0.6, ease: "power2.inOut" }, "<");
+
+    step();
+    tl.to(cai, { ...at(108, 944, 150), duration: 0.6, ease: "power2.inOut" }, "<")
+      .to(cai._rect, { stroke: C.green, fill: C.greenBg, duration: 0.2 })
+      .to(wp, { autoAlpha: 1 })
+      .to(ada, { ...at(328, ...inProc), duration: 0.7, ease: "power2.inOut" })
+      .to(note1, { autoAlpha: 0, duration: 0.2 }, "<")
+      .to(how, { autoAlpha: 1 })
+      .to(hist1, { autoAlpha: 1 }, "+=0.3")
+      .to(adaLabel, { autoAlpha: 0, duration: 0.2 }, "+=0.4")
+      .to(adaFix1, { autoAlpha: 1, duration: 0.2 })
+      .to(ada._rect, { stroke: C.yellow, fill: C.panel, duration: 0.2 }, "<")
+      .to(republish, { autoAlpha: 1 }, "+=0.2")
+      .to(ada, { ...at(328, 328, 150), duration: 0.8, ease: "power2.inOut" });
+
+    step();
+    tl.to([how, republish, hist1], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(ada, { ...at(328, ...inService), duration: 0.5, ease: "power2.inOut" })
+      .to(ada._rect, { stroke: C.red, fill: C.redBg, duration: 0.2 })
+      .to(ada, { ...at(328, ...inQueue), duration: 0.5, ease: "power2.inOut" }, "+=0.2")
+      .to(note2, { autoAlpha: 1, duration: 0.2 }, "<")
+      .to(ada, { ...at(328, ...inProc), duration: 0.5, ease: "power2.inOut" }, "+=0.2")
+      .to(hist2, { autoAlpha: 1, duration: 0.3 })
+      .to(dash, { autoAlpha: 1, duration: 0.3 }, "+=0.2")
+      .to(ada, { ...at(328, ...inDash), duration: 0.6, ease: "power2.inOut" })
+      .to(dlq, { autoAlpha: 1, duration: 0.3 })
+      .to(adaFix1, { autoAlpha: 0, duration: 0.2 }, "+=0.3")
+      .to(adaFix2, { autoAlpha: 1, duration: 0.2 })
+      .to(edit, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(ada._rect, { stroke: C.green, fill: C.panel, duration: 0.2 }, "<")
+      .to(resub, { autoAlpha: 1, duration: 0.3 })
+      .to(ada, { ...at(328, 32, 466), duration: 0.3, ease: "power2.in" })
+      .to(ada, { ...at(328, 56, 150), duration: 0.3, ease: "power2.out" })
+      .to(ada, { ...at(328, ...inService), duration: 0.4, ease: "power1.inOut" })
+      .to(ada, { ...at(328, 1052, 150), duration: 0.4, ease: "power2.inOut" })
+      .to(ada._rect, { fill: C.greenBg, duration: 0.2 });
+
+    step();
+    tl.to(board, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([l1, ...sent], { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to([l2, plain[0]], { autoAlpha: 1, duration: 0.3 }, "+=0.2")
+      .to(plain[1], { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(plain[2], { autoAlpha: 1, duration: 0.3 }, "+=0.5")
+      .to(plainEnd, { autoAlpha: 1, duration: 0.3 })
+      .to([rule9, l3, held[0]], { autoAlpha: 1, duration: 0.3 }, "+=0.4")
+      .to(wait9, { autoAlpha: 1, duration: 0.3 }, "+=0.2")
+      .to(held[1], { autoAlpha: 1, duration: 0.3 }, "+=0.4")
+      .to(wait9, { autoAlpha: 0, duration: 0.2 }, "+=0.2")
+      .to(held[2], { autoAlpha: 1, duration: 0.3 })
+      .to([heldEnd, td], { autoAlpha: 1, duration: 0.3 });
+
+    step();
+    tl.to(s9, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.5 });
+  },
+});
+</script>
+</body>
+</html>

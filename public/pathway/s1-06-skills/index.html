@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skills</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s1-06-skills",
+  minutes: 6,
+  credit: "After Osmani, Agentic Engineering, ch. 6, and Koenigstein, Harness Engineering, ch. 3. The folder-access example is invented.",
+  steps: [
+    { title: "“Done”, with three steps missing",
+      text: "A helpdesk ticket asks for access to a finance folder. The agent adds her to a group and replies that it is done. A senior admin would also ask the folder owner, open the folder as her and log both. Left alone, an agent takes the shortest route to finished." },
+    { title: "A skill is a folder that opens in layers",
+      text: "At session start the model holds only each skill’s name and description. When a task matches, the body of <code>SKILL.md</code> loads. Scripts and examples open only when the body points to them. So an idle skill costs very little context." },
+    { title: "Not every instruction belongs in a skill",
+      text: "Rules for all tasks stay in the agent’s standing instructions, such as <code>AGENTS.md</code>. A procedure for one kind of task becomes a skill. Facts about this request are assembled for this run only. Where text sits does not give it authority; the harness still enforces." },
+    { title: "The description decides when it fires",
+      text: "The agent matches descriptions against the task. A vague one gets passed over when needed, or triggers on unrelated tasks. Two skills claiming the same trigger is a bug: merge them or narrow one. If nothing matches, the agent carries on with its standing instructions." },
+    { title: "Write it backward from a real failure",
+      text: "Gather recent runs that cost someone time and find the step they skipped. Write the finish line first: evidence a person can check. Then the excuses for skipping it, each with an answer. Then the steps. A vague request or a broken tool needs a different fix." },
+    { title: "Give it a workflow, not advice",
+      text: "“Be careful” gives the agent nothing to measure, so it can simply declare success. Give each rule a number and a verb. End in evidence the model cannot just assert: command output, a log, a reviewer’s sign-off. If a step can run something, make it run." },
+    { title: "Test it on a real task, then patch it",
+      text: "The first draft never said who should test the access. The agent used its own admin account, which opens everything, and reported success. It takes any path your wording leaves open. Each miss becomes a gotcha: a fact about your system the model could not guess." },
+    { title: "A skill does not make the model predictable",
+      text: "The harness can reliably choose the instructions, block actions, test anything countable and control retries. The model still interprets, and runs differ. A limit that must hold belongs in the harness. If a skill keeps failing to hold a rule, make it a hook, a script that runs every time." },
+    { title: "Hand over only the part that applies",
+      text: "Keep variants in one skill, so a shared step is fixed once. The harness can pass on just the shared text and matching sections. Record the version a person set, plus digests (content fingerprints) of the file and of the exact text the model received." },
+    { title: "One owner, and every skill earns its place",
+      text: "Run a task with and without the skill. If nothing changes, it is dead weight. Check that its old failures stopped, and review the set each quarter. A team keeps one versioned source with an owner, and reviews each change like code against a real failure." },
+    { title: "What to remember",
+      text: "A skill puts a skipped step back into the agent’s work and ends in evidence. It loads only when needed, and it grows from your own failures. It guides the model while the harness enforces. Keep each one small, tested and owned." },
+  ],
+  quiz: [
+    { q: "Before any skill is triggered, what does the model hold?",
+      options: ["The full text of every skill", "Each skill’s name and description", "Nothing about skills at all"], answer: 1,
+      why: "Bodies and bundled files load only when the task calls for them." },
+    { q: "Which failure is a good reason to write a skill?",
+      options: ["The ticket was unclear", "The directory server was down", "The agent skipped the access test again"], answer: 2,
+      why: "A skill fits a skipped step. Other causes need other fixes." },
+    { q: "No grant may happen without the owner’s approval. Where does that go?",
+      options: ["A harness check, as well as the skill", "Only the skill, in bold", "The skill’s description"], answer: 0,
+      why: "A skill guides the model. The harness can block the action." },
+    { q: "The agent behaves the same with or without a skill. What now?",
+      options: ["Make the skill longer", "Repeat the test, then retire it", "Move it into the standing rules"], answer: 1,
+      why: "Runs vary, so confirm it once. A skill that changes nothing should go." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, prepDraw, tl, step }) {
+    const mid = { anchor: "middle" };
+    const cross = (parent, x, y, color = C.red) => {
+      const m = g(parent);
+      line(m, x - 7, y - 7, x + 7, y + 7, { stroke: color, sw: 2.5 });
+      line(m, x + 7, y - 7, x - 7, y + 7, { stroke: color, sw: 2.5 });
+      return m;
+    };
+    const tick = (parent, x, y) => el("path", { d: `M${x - 8} ${y} l5 6 l11 -13`, fill: "none", stroke: C.green, "stroke-width": 2.5 }, parent);
+    const dashed = (r) => { r.setAttribute("stroke-dasharray", "7 6"); return r; };
+
+    /* ---------- scene 0: what the agent did, and what it left out ---------- */
+    const sGap = g();
+    const rowA = txt(sGap, 60, 120, "what the agent did", { fill: C.blue, weight: 600 });
+    const ticket = box(sGap, 60, 135, 280, 70, "ticket", "new analyst needs the finance folder");
+    const did = box(sGap, 460, 135, 280, 70, "add her to a group", "the command succeeds", { stroke: C.blue });
+    const reply = box(sGap, 860, 135, 280, 70, "“Done, you have access.”", "ticket closed");
+    const da = arrow(sGap, 346, 170, 454, 170, C.blue), db = arrow(sGap, 746, 170, 854, 170, C.blue);
+    const rowB = txt(sGap, 60, 320, "what a senior admin does", { fill: C.muted, weight: 600 });
+    const senior = ["ask the folder owner", "add her to a group", "open the folder as her", "log both on the ticket"]
+      .map((s, i) => box(sGap, 60 + i * 285, 336, 225, 62, s));
+    const seniorArrows = [0, 1, 2].map((i) => arrow(sGap, 291 + i * 285, 367, 339 + i * 285, 367));
+    const skipped = [0, 2, 3].map((i) => {
+      const o = g(sGap), x = 60 + i * 285;
+      dashed(rect(o, x, 336, 225, 62, { fill: "none", stroke: C.red, sw: 2.5 }));
+      txt(o, x + 112, 426, "skipped", { ...mid, fill: C.red, weight: 600 });
+      return o;
+    });
+    const unseen = txt(sGap, 600, 486, "the reply reads the same with or without them", { ...mid, size: 17, fill: C.yellow });
+    hide(rowA, ticket, did, reply, da, db, rowB, senior, seniorArrows, skipped, unseen);
+
+    /* ---------- scene 1: three layers of a skill ---------- */
+    const sLayers = g();
+    const folder = g(sLayers);
+    rect(folder, 60, 100, 410, 400, { fill: "none", rx: 14 });
+    txt(folder, 80, 132, "grant-access/", { weight: 600, size: 17 });
+    const files = [
+      box(folder, 80, 148, 370, 74, "name + description", "“Use for shared folder access requests”"),
+      box(folder, 80, 252, 370, 110, "body of SKILL.md", "finish line, excuses, steps, gotchas"),
+      box(folder, 80, 392, 370, 86, "bundled files", "a test-access script, one worked example"),
+    ];
+    const ctx = g(sLayers);
+    rect(ctx, 710, 100, 430, 400, { fill: "none", stroke: C.blue, rx: 14 });
+    txt(ctx, 730, 132, "what the model is carrying", { fill: C.blue, weight: 600, size: 17 });
+    const index = ["grant-access: folder access requests", "reset-password: locked or forgotten", "new-laptop: hardware for joiners"]
+      .map((s, i) => chip(sLayers, 730, 150 + i * 33, 390, s, { h: 28, stroke: i ? C.line : C.yellow }));
+    const body = box(sLayers, 730, 258, 390, 100, "grant-access body", "loaded because the task matched", { stroke: C.yellow });
+    const script = box(sLayers, 730, 405, 390, 60, "test-access script", "opened because the body says to", { stroke: C.yellow });
+    const loads = [[186, "session start"], [308, "task matches"], [435, "body points to it"]].map(([y, s]) => {
+      const o = g(sLayers);
+      arrow(o, 478, y, 702, y, C.yellow);
+      txt(o, 590, y - 10, s, { ...mid, size: 13, fill: C.muted });
+      return o;
+    });
+    const stays = txt(sLayers, 590, 532, "the list grows with each skill; bodies and files cost only when used", { ...mid, fill: C.muted });
+    hide(folder, ctx, index, body, script, loads, stays);
+
+    /* ---------- scene 2: where an instruction lives ---------- */
+    const sPlace = g();
+    const homes = [["standing instructions", "apply to every task", "never ask a user for their password"],
+                   ["a skill", "one kind of task", "how to grant access to a shared folder"],
+                   ["context for this run", "this request only", "this ticket: the new analyst is a contractor"]].map(([a, b, ex], i) => {
+      const x = 60 + i * 370;
+      const head = box(sPlace, x, 100, 340, 66, a, b, { stroke: i === 1 ? C.yellow : C.line, size: 16 });
+      const card = note(sPlace, x + 55, 210, ex, { w: 230, tilt: i - 1 });
+      const down = arrow(sPlace, x + 170, 292, x + 170, 376);
+      return { head, card, down };
+    });
+    const run = g(sPlace);
+    rect(run, 60, 384, 1080, 80, { stroke: C.blue });
+    txt(run, 600, 408, "what the model sees on this run", { ...mid, fill: C.blue, weight: 600 });
+    const pieces = ["standing rule", "skill steps", "ticket facts"].map((s, i) => chip(sPlace, 130 + i * 370, 420, 200, s));
+    const gate = txt(sPlace, 600, 510, "permissions and approval gates stay in the harness, wherever the words sit", { ...mid, fill: C.green });
+    hide(homes.map((h) => [h.head, h.card, h.down]), run, pieces, gate);
+
+    /* ---------- scene 3: descriptions and routing ---------- */
+    const sRoute = g();
+    const panel = (x, title, color) => txt(sRoute, x + 170, 108, title, { ...mid, fill: color, weight: 600, size: 17 });
+    const card = (x, y, w, hh, name, desc, stroke) => {
+      const o = g(sRoute);
+      o._rect = rect(o, x, y, w, hh, { stroke });
+      txt(o, x + w / 2, y + 26, name, { ...mid, weight: 600, size: 14 });
+      para(o, x + w / 2, y + 52, w - 30, desc, { ...mid, size: 13, fill: C.muted });
+      return o;
+    };
+    const vague = [panel(60, "vague", C.red),
+      chip(sRoute, 60, 130, 160, "folder access"), chip(sRoute, 240, 130, 160, "password reset"),
+      card(60, 320, 340, 100, "grant-access", "“Helps with user accounts.”", C.red)];
+    const vArrows = [arrow(sRoute, 140, 166, 190, 314), arrow(sRoute, 320, 166, 270, 314, C.red)];
+    const vNote = txt(sRoute, 230, 456, "fires on a password reset", { ...mid, fill: C.red });
+    const tight = [panel(430, "tight", C.green),
+      chip(sRoute, 430, 130, 160, "folder access"), chip(sRoute, 610, 130, 160, "password reset"),
+      card(430, 320, 340, 100, "grant-access", "“Use when someone asks for access to a shared folder.”", C.green)];
+    const tArrows = [arrow(sRoute, 510, 166, 560, 314, C.green), arrow(sRoute, 690, 166, 690, 214)];
+    const tNone = para(sRoute, 690, 236, 150, "no match: standing instructions only", { ...mid, size: 13, fill: C.muted });
+    const tNote = txt(sRoute, 600, 456, "fires on its own work only", { ...mid, fill: C.green });
+    const clash = [panel(800, "overlapping", C.yellow),
+      chip(sRoute, 865, 130, 210, "new joiner needs a folder"),
+      card(800, 320, 162, 100, "grant-access", "“folder requests”", C.yellow),
+      card(978, 320, 162, 100, "onboarding", "“joiner setup and folders”", C.yellow)];
+    const cArrows = [arrow(sRoute, 935, 166, 881, 314, C.yellow), arrow(sRoute, 1005, 166, 1059, 314, C.yellow)];
+    const cNote = txt(sRoute, 970, 456, "two claim it: merge or narrow", { ...mid, fill: C.yellow });
+    hide(vague, vArrows, vNote, tight, tArrows, tNone, tNote, clash, cArrows, cNote);
+
+    /* ---------- scene 4: from failures to a skill, written finish line first ---------- */
+    const sWrite = g();
+    const pileTitle = txt(sWrite, 60, 108, "recent runs that went wrong", { weight: 600 });
+    const fails = [["granted access, never tried it", true], ["the request was unclear", false], ["closed the ticket, she was locked out", true],
+                   ["the directory tool was down", false], ["said it worked without looking", true]].map(([s, same], i) => {
+      const c = chip(sWrite, 60, 124 + i * 54, 290, s, { h: 40 });
+      return { c, same, y: 144 + i * 54 };
+    });
+    const others = [[1, "fix the request"], [3, "fix the tool"]].map(([i, s]) => txt(sWrite, 362, fails[i].y + 5, s, { size: 13, fill: C.muted }));
+    const shared = g(sWrite);
+    txt(shared, 60, 416, "same skipped step in three of them:", { fill: C.muted });
+    txt(shared, 60, 442, "nobody tested the access", { fill: C.yellow, weight: 600, size: 17 });
+    const parts = [["1. done means", "the ticket shows her listing the folder"],
+                   ["2. excuses and answers", "“the command succeeded”: list it anyway"],
+                   ["3. steps", "each one closes off an excuse"]]
+      .map(([a, b], i) => box(sWrite, 605, 100 + i * 108, 390, 84, a, b, { stroke: i ? C.line : C.green, size: 16, subSize: 13 }));
+    const down = g(sWrite);
+    arrow(down, 570, 118, 570, 376, C.yellow);
+    txt(down, 558, 250, "you write", { anchor: "end", size: 13, fill: C.yellow });
+    const up = g(sWrite);
+    arrow(up, 1032, 376, 1032, 118, C.blue);
+    txt(up, 1046, 250, "agent runs", { size: 13, fill: C.blue });
+    const also = g(sWrite);
+    txt(also, 60, 500, "also spell out", { fill: C.muted });
+    [["what must be true first", 185, 210], ["limits", 410, 90], ["tools and their errors", 515, 200], ["how the result is checked", 730, 220], ["what to do on failure", 965, 200]]
+      .forEach(([s, x, w]) => chip(also, x, 480, w, s));
+    const borrow = txt(sWrite, 600, 537, "borrowed skills help with general practice; only your failures know your system", { ...mid, size: 13, fill: C.muted });
+    hide(pileTitle, fails.map((f) => f.c), others, shared, parts, down, up, also, borrow);
+
+    /* ---------- scene 5: advice against workflow ---------- */
+    const sFlow = g();
+    const advHead = txt(sFlow, 250, 108, "advice", { ...mid, fill: C.red, weight: 600, size: 17 });
+    const adv = note(sFlow, 135, 126, "Grant access carefully and make sure it works.", { w: 230, tilt: -1 });
+    const aa = arrow(sFlow, 250, 200, 250, 236);
+    const ag = box(sFlow, 135, 242, 230, 60, "agent", "nothing to measure against", { stroke: C.blue });
+    const ab = arrow(sFlow, 250, 308, 250, 344);
+    const claim = chip(sFlow, 115, 350, 270, "“I was careful. It works.”", { h: 40 });
+    const selfy = txt(sFlow, 250, 424, "the agent agreeing with itself", { ...mid, fill: C.red });
+    const flowHead = txt(sFlow, 830, 108, "workflow", { ...mid, fill: C.green, weight: 600, size: 17 });
+    const rows = ["1. find the owner’s approval on the ticket", "2. add her to exactly one group",
+                  "3. list the folder signed in as her", "4. paste that listing into the ticket"].map((s, i) => {
+      const o = g(sFlow), y = 126 + i * 62;
+      rect(o, 610, y, 440, 46);
+      txt(o, 630, y + 28, s);
+      return o;
+    });
+    const ticks = rows.map((_, i) => tick(sFlow, 1080, 149 + i * 62));
+    const proof = box(sFlow, 610, 402, 440, 68, "evidence a person can read", "output from the file server, attached to the ticket", { stroke: C.green });
+    const split = line(sFlow, 500, 100, 500, 470, { stroke: C.line });
+    const scope = txt(sFlow, 830, 512, "a rule worth adding anywhere: touch only what was asked, note other fixes for later", { ...mid, size: 13, fill: C.yellow });
+    hide(advHead, adv, aa, ag, ab, claim, selfy, flowHead, rows, ticks, proof, split, scope);
+
+    /* ---------- scene 6: the test run finds a gap ---------- */
+    const sTest = g();
+    const draft = box(sTest, 410, 90, 380, 60, "first draft of step 3", "“check that the folder opens”", { stroke: C.yellow });
+    const asAdmin = g(sTest);
+    arrow(asAdmin, 430, 154, 300, 196, C.blue);
+    const adminBox = box(asAdmin, 140, 200, 290, 62, "tries it as admin", "the agent’s own account", { stroke: C.blue });
+    const opens = chip(sTest, 180, 280, 210, "the folder opens", { stroke: C.green });
+    const hollow = txt(sTest, 285, 338, "reports success, proves nothing", { ...mid, fill: C.red, weight: 600 });
+    const asHer = g(sTest);
+    arrow(asHer, 770, 154, 900, 196);
+    box(asHer, 770, 200, 290, 62, "the same folder, as her", "what the ticket is about");
+    const denied = chip(sTest, 810, 280, 210, "access denied", { stroke: C.red, fill: C.redBg });
+    const gotchas = g(sTest);
+    rect(gotchas, 140, 376, 920, 150);
+    txt(gotchas, 164, 406, "gotchas added to the skill", { fill: C.yellow, weight: 600 });
+    const lines = ["Test signed in as the requester. An admin can open any folder.",
+                   "A new group reaches the file server only after the next sync.",
+                   "An agent may propose entries after a task; a person decides which stay."].map((s, i) => txt(sTest, 164, 440 + i * 31, s, { fill: i === 2 ? C.muted : C.ink }));
+    hide(draft, asAdmin, opens, hollow, asHer, denied, gotchas, lines);
+
+    /* ---------- scene 7: runs differ, the harness gate does not ---------- */
+    const sVary = g();
+    const same = box(sVary, 50, 220, 200, 80, "same skill", "same ticket", { stroke: C.blue, size: 16, subSize: 13 });
+    const paths = [["M250 240 C 340 240, 340 140, 440 140 L 750 140", C.blue],
+                   ["M250 260 C 330 260, 350 235, 440 250 S 640 285, 750 260", C.blue],
+                   ["M250 282 C 340 282, 340 380, 440 380 L 750 380", C.red]]
+      .map(([d, c]) => prepDraw(el("path", { d, fill: "none", stroke: c, "stroke-width": 2 }, sVary)));
+    const runNames = [[480, 130, "run 1: asks the owner first"], [480, 227, "run 2: reads the team list, then asks"], [480, 370, "run 3: skips the owner"]]
+      .map(([x, y, s], i) => txt(sVary, x, y, s, { size: 13, fill: i === 2 ? C.red : C.ink }));
+    const hook = g(sVary);
+    rect(hook, 752, 100, 26, 320, { fill: C.yellowBg, stroke: C.yellow });
+    txt(hook, 765, 90, "hook: no grant without approval", { ...mid, fill: C.yellow, weight: 600 });
+    const through = [arrow(sVary, 778, 140, 906, 236, C.green), arrow(sVary, 778, 260, 906, 260, C.green)];
+    const granted = box(sVary, 912, 225, 220, 70, "access granted", "approval on file", { stroke: C.green });
+    const stop = cross(sVary, 736, 380);
+    const refused = txt(sVary, 794, 385, "refused, every time", { fill: C.red, weight: 600 });
+    const varies = g(sVary);
+    txt(varies, 60, 476, "can vary", { fill: C.blue, weight: 600 });
+    txt(varies, 60, 504, "how the model reads the task and what it writes");
+    const fixed = g(sVary);
+    txt(fixed, 640, 476, "the harness holds fixed", { fill: C.yellow, weight: 600 });
+    txt(fixed, 640, 504, "which instructions, permissions, checks, retries");
+    hide(same, paths, runNames, hook, through, granted, stop, refused, varies, fixed);
+
+    /* ---------- scene 8: scoping and what gets recorded ---------- */
+    const sScope = g();
+    const request = chip(sScope, 470, 80, 260, "request: contractor, finance data", { stroke: C.blue });
+    const file = g(sScope);
+    rect(file, 60, 120, 370, 330, { fill: "none", rx: 12 });
+    txt(file, 80, 150, "the maintained skill file", { weight: 600 });
+    const dest = g(sScope);
+    rect(dest, 770, 120, 370, 330, { fill: "none", stroke: C.blue, rx: 12 });
+    txt(dest, 790, 150, "what the model receives", { fill: C.blue, weight: 600 });
+    const sections = [["shared steps", true], ["requester: staff", false], ["requester: contractor", true], ["data: finance", true], ["data: public", false]]
+      .map(([s, used], i) => {
+        const y = 166 + i * 54;
+        return { used, src: chip(sScope, 80, y, 330, s, { h: 40 }), y, s };
+      });
+    const copies = sections.filter((x) => x.used).map((x, i) => {
+      const c = chip(sScope, 80, x.y, 330, x.s, { h: 40, stroke: C.yellow });
+      return { c, dx: 710, dy: 166 + i * 54 - x.y };
+    });
+    const picks = g(sScope);
+    arrow(picks, 444, 410, 756, 410, C.yellow);
+    txt(picks, 600, 398, "the harness picks by the request", { ...mid, size: 13, fill: C.muted });
+    const version = g(sScope);
+    txt(version, 60, 482, "version 1.4", { weight: 600 });
+    txt(version, 60, 504, "set by a person at review", { size: 13, fill: C.muted });
+    const fileDigest = g(sScope);
+    txt(fileDigest, 270, 482, "file digest a91f", { weight: 600 });
+    txt(fileDigest, 270, 504, "exposes a silent edit", { size: 13, fill: C.muted });
+    const surfDigest = g(sScope);
+    txt(surfDigest, 790, 482, "surface digest 7c02", { weight: 600, fill: C.yellow });
+    txt(surfDigest, 790, 504, "changes with the request, same version", { size: 13, fill: C.muted });
+    const traceNote = txt(sScope, 600, 535, "all of it goes into the run trace", { ...mid, fill: C.green });
+    hide(request, file, dest, sections.map((x) => x.src), copies.map((x) => x.c), picks, version, fileDigest, surfDigest, traceNote);
+
+    /* ---------- scene 9: does it work, and who keeps it ---------- */
+    const sLib = g();
+    const cmp = (x, name, withS, withoutS, verdict, color) => {
+      const head = txt(sLib, x + 240, 96, name, { ...mid, weight: 600 });
+      const a = box(sLib, x, 112, 232, 58, "with the skill", withS);
+      const b = box(sLib, x + 248, 112, 232, 58, "without it", withoutS);
+      const v = txt(sLib, x + 240, 200, verdict, { ...mid, fill: color, weight: 600 });
+      return { head, runs: [a, b], v };
+    };
+    const keep = cmp(60, "grant-access", "lists the folder as her", "replies “done”", "behaviour changes: keep", C.green);
+    const drop = cmp(660, "polite-replies", "polite, clear reply", "polite, clear reply", "no difference: repeat, then retire", C.red);
+    const rule = line(sLib, 60, 230, 1140, 230, { stroke: C.line });
+    const bad = g(sLib);
+    box(bad, 60, 262, 330, 62, "“add a security skill”", "no incident, no concrete steps", { stroke: C.red });
+    const good = g(sLib);
+    box(good, 60, 366, 330, 62, "one new gotcha", "linked to the ticket that broke", { stroke: C.green });
+    const review = box(sLib, 500, 262, 170, 166, "review", "like code", { stroke: C.yellow, size: 17 });
+    const ba = arrow(sLib, 394, 281, 494, 281), back = arrow(sLib, 496, 309, 396, 309, C.red);
+    const sentBack = txt(sLib, 446, 340, "sent back", { ...mid, size: 13, fill: C.red });
+    const ga = arrow(sLib, 394, 397, 494, 397, C.green), gb = arrow(sLib, 674, 397, 794, 397, C.green);
+    const repo = box(sLib, 800, 262, 340, 166, "shared skill library", "one versioned source, one owning team", { size: 17, subSize: 13 });
+    txt(repo, 970, 402, "define, plan, build, verify, review, ship", { ...mid, size: 13, fill: C.muted });
+    const history = txt(sLib, 600, 478, "the history shows who added each rule, when and why: something an auditor can read", { ...mid, fill: C.muted });
+    const personal = txt(sLib, 600, 506, "personal preferences sit in a separate layer on top", { ...mid, fill: C.muted });
+    const hires = txt(sLib, 600, 534, "a new hire learns how the team works from the same files", { ...mid, fill: C.muted });
+    hide(keep.head, keep.runs, keep.v, drop.head, drop.runs, drop.v, rule, bad, good, review, ba, back, sentBack, ga, gb, repo, history, personal, hires);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["a failure you had", false], ["a small skill with a finish line", true], ["evidence you can check", false]].map(([s, hot], i) => {
+      const o = g(sRecap), x = 100 + i * 345;
+      rect(o, x, 96, 310, 62, { stroke: hot ? C.yellow : C.line, sw: hot ? 2.5 : 1.5 });
+      txt(o, x + 155, 133, s, { ...mid, size: 17, weight: hot ? 600 : 400, fill: hot ? C.yellow : C.ink });
+      if (i) arrow(o, x - 31, 127, x - 5, 127);
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to([rowA, ticket], { autoAlpha: 1 }, "<")
+      .to([da, did], { autoAlpha: 1, stagger: 0.15 })
+      .to([db, reply], { autoAlpha: 1, stagger: 0.15 })
+      .to([rowB, ...senior, ...seniorArrows], { autoAlpha: 1, duration: 0.3, stagger: 0.07 }, "+=0.5")
+      .to(senior[1]._rect, { stroke: C.green, duration: 0.3 }, "+=0.2")
+      .to(skipped, { autoAlpha: 1, duration: 0.35, stagger: 0.25 })
+      .to(unseen, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sGap, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([folder, ...files, ctx], { autoAlpha: 1, duration: 0.3, stagger: 0.08 })
+      .to(loads[0], { autoAlpha: 1 }, "+=0.2")
+      .to(files[0]._rect, { stroke: C.yellow, duration: 0.3 }, "<")
+      .to(index, { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(loads[1], { autoAlpha: 1 }, "+=0.5")
+      .to(files[1]._rect, { stroke: C.yellow, duration: 0.3 }, "<")
+      .to(body, { autoAlpha: 1 })
+      .to(loads[2], { autoAlpha: 1 }, "+=0.5")
+      .to(files[2]._rect, { stroke: C.yellow, duration: 0.3 }, "<")
+      .to(script, { autoAlpha: 1 })
+      .to(stays, { autoAlpha: 1 });
+
+    step();
+    tl.to(sLayers, { autoAlpha: 0, duration: 0.3 }, "<");
+    homes.forEach((h, i) => {
+      tl.to(h.head, { autoAlpha: 1, duration: 0.3 }, i ? "+=0.2" : ">")
+        .to(h.card, { autoAlpha: 1, duration: 0.4 });
+    });
+    tl.to(run, { autoAlpha: 1 }, "+=0.2")
+      .to(homes.map((h) => h.down), { autoAlpha: 1, duration: 0.3, stagger: 0.12 })
+      .to(pieces, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(gate, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sPlace, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(vague, { autoAlpha: 1, duration: 0.3, stagger: 0.08 })
+      .to(vArrows, { autoAlpha: 1, stagger: 0.3 })
+      .to(vNote, { autoAlpha: 1 })
+      .to(tight, { autoAlpha: 1, duration: 0.3, stagger: 0.08 }, "+=0.4")
+      .to(tArrows, { autoAlpha: 1, stagger: 0.3 })
+      .to([tNone, tNote], { autoAlpha: 1 })
+      .to(clash, { autoAlpha: 1, duration: 0.3, stagger: 0.08 }, "+=0.4")
+      .to(cArrows, { autoAlpha: 1 })
+      .to(cNote, { autoAlpha: 1 });
+
+    step();
+    tl.to(sRoute, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([pileTitle, ...fails.map((f) => f.c)], { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to(fails.filter((f) => f.same).map((f) => f.c._rect), { stroke: C.yellow, fill: C.yellowBg, duration: 0.4 }, "+=0.2")
+      .to(others, { autoAlpha: 1 })
+      .to(shared, { autoAlpha: 1 })
+      .to([down, parts[0]], { autoAlpha: 1 }, "+=0.3")
+      .to(parts[1], { autoAlpha: 1 }, "+=0.3")
+      .to(parts[2], { autoAlpha: 1 }, "+=0.3")
+      .to(up, { autoAlpha: 1 })
+      .to([also, borrow], { autoAlpha: 1, stagger: 0.3 }, "+=0.2");
+
+    step();
+    tl.to(sWrite, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([advHead, adv], { autoAlpha: 1 })
+      .to([aa, ag, ab, claim], { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(claim._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 })
+      .to(selfy, { autoAlpha: 1 }, "<")
+      .to([split, flowHead], { autoAlpha: 1 }, "+=0.4");
+    rows.forEach((r, i) => {
+      tl.to(r, { autoAlpha: 1, duration: 0.3 })
+        .to(ticks[i], { autoAlpha: 1, duration: 0.2 });
+    });
+    tl.to(proof, { autoAlpha: 1 }, "+=0.2")
+      .to(scope, { autoAlpha: 1 });
+
+    step();
+    tl.to(sFlow, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(draft, { autoAlpha: 1 })
+      .to(asAdmin, { autoAlpha: 1 })
+      .to(opens, { autoAlpha: 1 })
+      .to(hollow, { autoAlpha: 1 }, "+=0.3")
+      .to(asHer, { autoAlpha: 1 }, "+=0.5")
+      .to(denied, { autoAlpha: 1 })
+      .to(gotchas, { autoAlpha: 1 }, "+=0.4")
+      .to(lines, { autoAlpha: 1, stagger: 0.5 })
+      .to(adminBox._rect, { stroke: C.red, duration: 0.3 }, "<");
+
+    step();
+    tl.to(sTest, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(same, { autoAlpha: 1 })
+      .to(paths, { autoAlpha: 1, strokeDashoffset: 0, duration: 0.9, stagger: 0.45, ease: "power1.inOut" })
+      .to(runNames, { autoAlpha: 1, duration: 0.3, stagger: 0.45 }, "<0.4")
+      .to(hook, { autoAlpha: 1 }, "+=0.3")
+      .to([...through, granted], { autoAlpha: 1, stagger: 0.12 }, "+=0.2")
+      .to([stop, refused], { autoAlpha: 1 }, "+=0.2")
+      .to([varies, fixed], { autoAlpha: 1, stagger: 0.4 }, "+=0.2");
+
+    step();
+    tl.to(sVary, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([file, ...sections.map((x) => x.src)], { autoAlpha: 1, duration: 0.3, stagger: 0.08 })
+      .to([request, dest, picks], { autoAlpha: 1, stagger: 0.2 })
+      .to(sections.filter((x) => x.used).map((x) => x.src._rect), { stroke: C.yellow, duration: 0.3 }, "+=0.2")
+      .to(copies.map((x) => x.c), { autoAlpha: 1, duration: 0.2 });
+    copies.forEach((x, i) => tl.to(x.c, { x: x.dx, y: x.dy, duration: 0.6, ease: "power2.inOut" }, i ? "<0.2" : ">"));
+    tl.to(sections.filter((x) => !x.used).map((x) => x.src), { autoAlpha: 0.3 })
+      .to([version, fileDigest, surfDigest], { autoAlpha: 1, stagger: 0.4 }, "+=0.2")
+      .to(traceNote, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sScope, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([keep.head, ...keep.runs], { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to(keep.v, { autoAlpha: 1 })
+      .to([drop.head, ...drop.runs], { autoAlpha: 1, duration: 0.3, stagger: 0.1 }, "+=0.2")
+      .to(drop.v, { autoAlpha: 1 })
+      .to([rule, review, repo], { autoAlpha: 1 }, "+=0.3")
+      .to([bad, ba], { autoAlpha: 1 })
+      .to([back, sentBack], { autoAlpha: 1 }, "+=0.2")
+      .to([good, ga], { autoAlpha: 1 }, "+=0.2")
+      .to(gb, { autoAlpha: 1 })
+      .to([history, personal, hires], { autoAlpha: 1, stagger: 0.25 });
+
+    step();
+    tl.to(sLib, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.7 });
+  },
+});
+</script>
+</body>
+</html>

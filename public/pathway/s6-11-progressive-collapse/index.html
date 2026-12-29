@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Progressive collapse</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s6-11-progressive-collapse",
+  minutes: 6,
+  credit: "After Newman, Building Resilient Distributed Systems, ch. 11. The bank helpdesk, document search and code review agent example is invented.",
+  steps: [
+    { title: "One crashed copy takes down the helpdesk",
+      text: "A bank's helpdesk chat and code review agent share a document search service: four copies, each handling 300 requests a minute and able to take 350. One crashes. The other three inherit its work, 400 each, and fall too." },
+    { title: "Progressive collapse: small start, huge end",
+      text: "One part fails, connected parts fail with it, and the final damage is far bigger than what started it. Bridges and towers do this too. Something will always go wrong. The job is to keep one failure from becoming many." },
+    { title: "A real one: AWS, October 2025",
+      text: "In the US-EAST-1 region, a Planner wrote DNS update plans and Enactors applied them. One Enactor ran very slowly. A second applied a newer plan. Then the slow one finished and overwrote it. DNS entries vanished, services failed, and people had to step in." },
+    { title: "Three places to break the chain",
+      text: "Reduce hazards, so fewer things set it off: rate limits, automation, and security controls that keep attackers from taking over. Strengthen each part, so it is less likely to fail. Reduce interconnection, so a failure cannot travel." },
+    { title: "Stronger parts: spare capacity",
+      text: "With a fifth copy, each takes 240. Lose one and four take 300, under the limit, so nothing cascades. You pay for that spare room even when nothing fails. Extra parts can also add new faults: AWS ran several Enactors for safety, and that allowed the race." },
+    { title: "Bulkhead: wall the failure in",
+      text: "A bulkhead stops failure spreading, like a sealed compartment in a ship. Give chat and code review their own search pools. A runaway review job can sink its pool while chat stays up. The wall does not save the flooded side; it saves the rest." },
+    { title: "Graceful degradation: keep what still works",
+      text: "The system offers less instead of failing outright. It needs two things: to know something is wrong, and to change what users see. The parts must be walled off first. In one big process, an exhausted CPU takes every feature with it." },
+    { title: "Spread copies across failure planes",
+      text: "A failure plane is what goes down together, such as one machine. Put copies on different planes. Wider planes isolate more and cost more, so widen gradually. They do not isolate a bug: AWS's zones ran the same code, so the race was not confined to one." },
+    { title: "Cells: a whole slice behind one wall",
+      text: "A cell is a walled-off set of services and their data. A router picks the cell, a gateway guards its way in and out, calls stay inside, and a control plane manages the cells. Lose one and only its users notice. You will likely build that control plane yourself." },
+    { title: "Critical standby: a bare second system",
+      text: "A second system for only what must not stop, sharing as little as possible, code included. Monzo's banking standby runs 18 services on Google Cloud; its primary runs over 3,000 on AWS. It serves some real users daily, so faults show before an emergency." },
+    { title: "What to remember",
+      text: "A small fault can take down far more than itself. Cut causes, strengthen parts, and wall things off. Start with spare copies and more than one zone. Reach for cells or a standby only when cheaper options leave a risk you cannot accept." },
+  ],
+  quiz: [
+    { q: "What makes a failure a progressive collapse?",
+      options: ["It starts with a hardware fault", "It spreads until the damage dwarfs the trigger", "Unrelated parts fail at once by chance"], answer: 1,
+      why: "One failure drags down connected parts, far past the original fault." },
+    { q: "Chat and code review share one search pool. What reduces interconnection?",
+      options: ["Add a fifth copy to the pool", "Test each release harder", "Give each caller its own pool"], answer: 2,
+      why: "Separate pools keep one caller's trouble from reaching the other." },
+    { q: "Copies run in three cloud zones on the same release. What can still hit all three?",
+      options: ["A bug in that release", "A fire at one zone's site", "One machine losing power"], answer: 0,
+      why: "Zones separate places, not code: the same bug runs in every one." },
+    { q: "Which critical standby would you trust?",
+      options: ["One with every feature of the primary", "A small separate one that gets daily use", "One on the primary's code, never switched on"], answer: 1,
+      why: "Little is shared, and real use shows it works before you need it." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, tl, step }) {
+    const cross = (parent, x, y, size = 30) => txt(parent, x, y, "✕", { anchor: "middle", fill: C.red, size, weight: 700 });
+
+    /* ---------- scene 0: the collapse ---------- */
+    const sFall = g();
+    const users = [["helpdesk chat", 190], ["code review agent", 340]].map(([s, y]) => box(sFall, 60, y, 220, 70, s));
+    const lb = box(sFall, 390, 265, 180, 70, "load balancer", "document search");
+    const feeds = [arrow(sFall, 282, 228, 386, 282), arrow(sFall, 282, 372, 386, 318)];
+    const limit = txt(sFall, 1020, 84, "limit 350", { anchor: "middle", size: 12, fill: C.yellow });
+    const copies = [0, 1, 2, 3].map((i) => {
+      const gg = g(sFall), y = 92 + i * 110;
+      const wire = arrow(gg, 574, 300, 716, y + 45);
+      const frame = rect(gg, 720, y, 420, 90);
+      txt(gg, 740, y + 30, `search copy ${i + 1}`, { weight: 600 });
+      const bar = rect(gg, 740, y + 48, 240, 18, { fill: C.green, stroke: "none", rx: 3 });
+      line(gg, 1020, y + 40, 1020, y + 74, { stroke: C.yellow, sw: 2 });
+      const before = txt(gg, 1120, y + 30, "300 a minute", { anchor: "end", size: 13, fill: C.muted });
+      const after = txt(gg, 1120, y + 30, i < 3 ? "400 a minute" : "crashed", { anchor: "end", size: 13, fill: C.red, weight: 600 });
+      const x = cross(gg, 1085, y + 70);
+      hide(after, x);
+      return { gg, wire, frame, bar, before, after, x };
+    });
+    const stuck = users.map((_, i) => txt(sFall, 170, 190 + i * 150 + 92, "waiting on search, stalled", { anchor: "middle", size: 13, fill: C.red }));
+    hide(users, lb, feeds, limit, copies.map((c) => c.gg), stuck);
+
+    /* ---------- scene 1: three chains ---------- */
+    const sChain = g();
+    const colHeads = [txt(sChain, 150, 112, "what started it", { anchor: "middle", fill: C.muted }),
+                      txt(sChain, 1005, 112, "where it ended", { anchor: "middle", fill: C.red })];
+    const chains = [["Baltimore bridge, 2024", ["a loose wire", "ship loses power", "it hits one pier", "the bridge falls"]],
+                    ["Ronan Point tower, 1968", ["a cracked nut", "gas explosion", "one wall blown out", "a corner of 22 floors falls"]],
+                    ["our search service", ["one copy crashes", "the rest overload", "search is gone", "chat and review stall"]]].map(([name, parts], r) => {
+      const y = 160 + r * 130;
+      const label = txt(sChain, 60, y - 14, name, { size: 13, fill: C.muted });
+      const links = parts.map((s, i) => {
+        const gg = g(sChain);
+        if (i < 3) box(gg, 60 + i * 260, y, 180, 56, s);
+        else box(gg, 870, y - 8, 270, 72, s, "", { stroke: C.red, fill: C.redBg, size: 16 });
+        if (i) arrow(gg, 60 + i * 260 - 76, y + 28, 60 + i * 260 - 4 + (i < 3 ? 0 : 26), y + 28);
+        return gg;
+      });
+      return [label, ...links];
+    });
+    hide(colHeads, chains);
+
+    /* ---------- scene 2: the AWS race ---------- */
+    const sAws = g();
+    const planner = box(sAws, 60, 255, 210, 70, "DNS Planner", "writes new plans");
+    const e1 = box(sAws, 440, 130, 240, 70, "Enactor 1", "applies plans");
+    const e2 = box(sAws, 440, 380, 240, 70, "Enactor 2", "another zone can run one");
+    const recs = g(sAws);
+    const recFrame = rect(recs, 870, 245, 270, 90);
+    txt(recs, 1005, 280, "DNS records", { anchor: "middle", weight: 600 });
+    const recWait = txt(recs, 1005, 310, "in use by internal services", { anchor: "middle", size: 13, fill: C.muted });
+    const recNew = txt(recs, 1005, 310, "newer plan applied", { anchor: "middle", size: 13, fill: C.green });
+    const recGone = txt(recs, 1005, 310, "entries removed", { anchor: "middle", size: 13, fill: C.red, weight: 600 });
+    const svcs = box(sAws, 870, 420, 270, 70, "internal AWS services", "need those records");
+    const svcArrow = arrow(sAws, 1005, 339, 1005, 416);
+    const wires = [arrow(sAws, 274, 272, 436, 175), arrow(sAws, 274, 308, 436, 405), arrow(sAws, 684, 175, 866, 268), arrow(sAws, 684, 405, 866, 312)];
+    const planA = chip(sAws, 70, 205, 170, "older plan", { stroke: C.yellow });
+    const planB = chip(sAws, 70, 345, 170, "newer plan", { stroke: C.green });
+    const slow = txt(sAws, 560, 258, "far slower than usual", { anchor: "middle", size: 13, fill: C.yellow });
+    const fast = txt(sAws, 560, 488, "finishes quickly", { anchor: "middle", size: 13, fill: C.green });
+    const over = txt(sAws, 1005, 176, "older plan overwrites newer", { anchor: "middle", size: 13, fill: C.red, weight: 600 });
+    const byHand = txt(sAws, 1005, 522, "failing: fixed by hand", { anchor: "middle", size: 13, fill: C.red });
+    hide(planner, e1, e2, recs, recNew, recGone, svcs, svcArrow, wires, planA, planB, slow, fast, over, byHand);
+
+    /* ---------- scene 3: three mitigations ---------- */
+    const sWays = g();
+    const links = [box(sWays, 70, 120, 260, 70, "something goes wrong", "the trigger"),
+                   box(sWays, 470, 120, 260, 70, "one part fails", "a search copy"),
+                   box(sWays, 870, 120, 260, 70, "others fail with it", "the collapse", { stroke: C.red })];
+    const linkArrows = [arrow(sWays, 336, 155, 464, 155), arrow(sWays, 736, 155, 864, 155)];
+    const ways = [[70, 200, 200, "1. reduce hazards", ["cap how fast callers send", "automate manual operations", "security controls"]],
+                  [470, 600, 600, "2. strengthen parts", ["more copies of search", "redundant power supplies"]],
+                  [830, 890, 800, "3. reduce interconnection", ["separate pools of workers", "clients drop a sick service", "a standby that shares nothing"]]].map(([x, from, to, title, items], k) => {
+      const gg = g(sWays);
+      /* the third measure cuts the link between parts, so it gets a wall there */
+      if (k === 2) line(gg, to, 128, to, 182, { stroke: C.yellow, sw: 7 });
+      arrow(gg, from, 276, to, k === 2 ? 188 : 196, C.yellow);
+      rect(gg, x, 280, 260, 190, { stroke: C.yellow });
+      txt(gg, x + 130, 312, title, { anchor: "middle", weight: 600, fill: C.yellow });
+      items.forEach((s, i) => chip(gg, x + 15, 332 + i * 42, 230, s));
+      return gg;
+    });
+    hide(links, linkArrows, ways);
+
+    /* ---------- scene 4: a fifth copy ---------- */
+    const sFive = g();
+    const base = 480, lim = base - 350;
+    const cols = [0, 1, 2, 3, 4].map((i) => {
+      const gg = g(sFive), x = 90 + i * 135;
+      const bar = rect(gg, x, base - 240, 90, 240, { fill: C.green, stroke: "none", rx: 3 });
+      txt(gg, x + 45, 506, `copy ${i + 1}`, { anchor: "middle", size: 13, fill: C.muted });
+      const n1 = txt(gg, x + 45, base - 250, "240", { anchor: "middle" });
+      const n2 = txt(gg, x + 45, base - 310, "300", { anchor: "middle" });
+      hide(n2);
+      return { gg, bar, n1, n2 };
+    });
+    const limLine = g(sFive);
+    line(limLine, 70, lim, 750, lim, { stroke: C.yellow, dash: "7 6", sw: 2 });
+    txt(limLine, 70, lim - 10, "limit: 350 requests a minute per copy", { size: 13, fill: C.yellow });
+    const dead = cross(sFive, 675, 450, 40);
+    const cost = g(sFive);
+    rect(cost, 810, 150, 330, 130);
+    txt(cost, 830, 182, "the price", { weight: 600, fill: C.yellow });
+    para(cost, 830, 212, 290, "Room you only need on a bad day, paid for every day.", { fill: C.muted });
+    const twist = g(sFive);
+    rect(twist, 810, 310, 330, 150, { stroke: C.red });
+    txt(twist, 830, 342, "the twist", { weight: 600, fill: C.red });
+    para(twist, 830, 372, 290, "A second Enactor was there for safety. Two of them at once is what made the race possible.", { fill: C.muted });
+    hide(cols.map((c) => c.gg), limLine, dead, cost, twist);
+
+    /* ---------- scene 5: bulkhead ---------- */
+    const sBulk = g();
+    function pool(parent, x, y, w, n) {
+      const gg = g(parent);
+      const frame = rect(gg, x, y, w, 60 + Math.ceil(n / 2) * 60, { stroke: C.green });
+      txt(gg, x + w / 2, y + 28, "search pool", { anchor: "middle", size: 13, fill: C.muted });
+      const cw = (w - 45) / 2;
+      const cells = Array.from({ length: n }, (_, i) => chip(gg, x + 15 + (i % 2) * (cw + 15), y + 46 + Math.floor(i / 2) * 60, cw, "copy", { h: 40, stroke: C.green }));
+      return { gg, frame, rects: cells.map((c) => c._rect) };
+    }
+    const oneHead = txt(sBulk, 300, 110, "one shared pool", { anchor: "middle", weight: 600 });
+    const oneUsers = [chip(sBulk, 110, 135, 170, "helpdesk chat", { h: 36 }), chip(sBulk, 320, 135, 170, "code review agent", { h: 36 })];
+    const shared = pool(sBulk, 130, 240, 340, 4);
+    const oneWires = [arrow(sBulk, 195, 175, 250, 236), arrow(sBulk, 405, 175, 350, 236, C.red)];
+    const oneBurst = txt(sBulk, 405, 212, "runaway job", { size: 13, fill: C.red });
+    const oneEnd = txt(sBulk, 300, 450, "both callers lose search", { anchor: "middle", fill: C.red, size: 14 });
+    const twoHead = txt(sBulk, 880, 110, "a bulkhead between two pools", { anchor: "middle", weight: 600 });
+    const twoUsers = [chip(sBulk, 665, 135, 170, "helpdesk chat", { h: 36 }), chip(sBulk, 925, 135, 170, "code review agent", { h: 36 })];
+    const poolChat = pool(sBulk, 640, 240, 220, 2), poolRev = pool(sBulk, 900, 240, 220, 2);
+    const twoWires = [arrow(sBulk, 750, 175, 750, 236), arrow(sBulk, 1010, 175, 1010, 236, C.red)];
+    const wall = line(sBulk, 880, 130, 880, 400, { stroke: C.yellow, sw: 8 });
+    const chatOk = txt(sBulk, 750, 390, "chat stays up", { anchor: "middle", fill: C.green, size: 14 });
+    const revDown = txt(sBulk, 1010, 390, "review is down", { anchor: "middle", fill: C.red, size: 14 });
+    const also = txt(sBulk, 600, 520, "A circuit breaker that stops calls to a sick service is a bulkhead too.", { anchor: "middle", size: 14, fill: C.muted });
+    hide(oneHead, oneUsers, shared.gg, oneWires, oneBurst, oneEnd, twoHead, twoUsers, poolChat.gg, poolRev.gg, twoWires, wall, chatOk, revDown, also);
+
+    /* ---------- scene 6: graceful degradation ---------- */
+    const sGrace = g();
+    const srch = box(sGrace, 60, 190, 220, 70, "document search", "its own pool");
+    const srchDown = txt(sGrace, 170, 290, "unavailable", { anchor: "middle", fill: C.red, weight: 600 });
+    const know = g(sGrace);
+    arrow(know, 286, 225, 424, 225, C.yellow);
+    txt(know, 355, 210, "1. know", { anchor: "middle", fill: C.yellow, weight: 600 });
+    txt(know, 355, 248, "breaker is open", { anchor: "middle", size: 12, fill: C.muted });
+    const ui = g(sGrace);
+    rect(ui, 430, 110, 380, 370, { rx: 12 });
+    txt(ui, 450, 144, "helpdesk assistant", { weight: 600 });
+    line(ui, 430, 162, 810, 162, { stroke: C.line });
+    const ask = box(ui, 450, 180, 340, 80, "ask the policy documents", "");
+    const askDown = box(sGrace, 450, 180, 340, 80, "document answers are unavailable", "you can still raise a ticket", { stroke: C.yellow, fill: C.yellowBg });
+    const rest = [["open a ticket", 285], ["check a ticket's status", 375]].map(([s, y]) => box(ui, 450, y, 340, 70, s));
+    const change = txt(sGrace, 620, 512, "2. change what people see", { anchor: "middle", fill: C.yellow, weight: 600 });
+    const mono = g(sGrace);
+    txt(mono, 1005, 144, "all in one process", { anchor: "middle", weight: 600 });
+    const monoFrame = rect(mono, 870, 180, 270, 265);
+    const monoParts = ["document answers", "open a ticket", "ticket status"].map((s, i) => chip(mono, 895, 200 + i * 56, 220, s, { h: 40 }));
+    const cpu = txt(mono, 1005, 405, "CPU exhausted", { anchor: "middle", fill: C.red, weight: 600 });
+    const allGone = txt(mono, 1005, 475, "every feature goes together", { anchor: "middle", size: 13, fill: C.red });
+    hide(srch, srchDown, know, ui, askDown, change, mono, cpu, allGone);
+
+    /* ---------- scene 7: failure planes ---------- */
+    const sPlane = g();
+    function machines(y, spread) {
+      const gg = g(sPlane);
+      const head = txt(gg, 60, y - 14, spread ? "one copy per machine" : "all copies on one machine", { weight: 600 });
+      const frames = [0, 1, 2].map((i) => {
+        const f = rect(gg, 60 + i * 190, y, 170, 120);
+        txt(gg, 145 + i * 190, y + 108, `machine ${i + 1}`, { anchor: "middle", size: 12, fill: C.muted });
+        return f;
+      });
+      const cps = [0, 1, 2].map((i) => chip(gg, spread ? 90 + i * 190 : 90, spread ? y + 36 : y + 8 + i * 28, 110, "copy", { h: 24, stroke: C.green }));
+      const x = cross(gg, 228, y + 34);
+      hide(x);
+      return { gg, head, frames, cps, x };
+    }
+    const stacked = machines(130, false), spreadM = machines(320, true);
+    const noneLeft = txt(sPlane, 60, 275, "nothing left", { size: 14, fill: C.red });
+    const twoLeft = txt(sPlane, 60, 465, "two copies still serving", { size: 14, fill: C.green });
+    const rungs = [["another machine", C.teal], ["another zone", C.green], ["another region", C.yellow], ["another cloud vendor", C.orange]]
+      .map(([s, c], i) => box(sPlane, 760 + i * 20, 390 - i * 80, 320, 58, s, "", { stroke: c }));
+    const up = g(sPlane);
+    arrow(up, 720, 448, 720, 150, C.yellow);
+    txt(up, 720, 130, "more isolation, more cost", { anchor: "middle", size: 13, fill: C.yellow });
+    const bug = txt(sPlane, 600, 525, "Same code on every plane: one bug can reach all of them.", { anchor: "middle", fill: C.red });
+    hide(stacked.gg, spreadM.gg, noneLeft, twoLeft, rungs, up, bug);
+
+    /* ---------- scene 8: cells ---------- */
+    const sCell = g();
+    const ctl = box(sCell, 400, 76, 740, 44, "control plane: adds, resizes, updates and shuts down cells", "", { stroke: C.muted });
+    const router = box(sCell, 60, 265, 180, 70, "cell router", "reads the department");
+    const rows = [["retail staff", 140], ["risk staff", 265], ["treasury staff", 390]].map(([who, y], i) => {
+      const gg = g(sCell);
+      const wire = arrow(gg, 244, 300, 396, y + 62);
+      const frame = rect(gg, 400, y, 740, 108, { stroke: C.blue, rx: 12 });
+      txt(gg, 418, y + 24, `cell ${i + 1}: ${who}`, { size: 13, fill: C.blue, weight: 600 });
+      const parts = [box(gg, 418, y + 40, 130, 52, "gateway", "", { stroke: C.yellow }), box(gg, 598, y + 40, 130, 52, "chat"),
+                     box(gg, 778, y + 40, 130, 52, "search"), box(gg, 958, y + 40, 164, 52, "its own data")];
+      [[552, 594], [732, 774], [912, 954]].forEach(([a, b]) => arrow(gg, a, y + 66, b, y + 66));
+      return { gg, wire, frame, parts };
+    });
+    const cellX = cross(sCell, 1090, 297);
+    const only = txt(sCell, 150, 380, "only risk staff notice", { anchor: "middle", size: 14, fill: C.red });
+    const creds = txt(sCell, 60, 525, "Security gain: a credential can be limited to one cell.", { size: 14, fill: C.green });
+    const again = txt(sCell, 1140, 525, "Same release, same bug: it can recur in the next cell.", { anchor: "end", size: 14, fill: C.red });
+    hide(ctl, router, rows.map((r) => r.gg), cellX, only, creds, again);
+
+    /* ---------- scene 9: critical standby ---------- */
+    const sStand = g();
+    const staff = box(sStand, 60, 260, 170, 70, "bank staff");
+    const prim = g(sStand);
+    const primFrame = rect(prim, 440, 90, 420, 270);
+    txt(prim, 460, 122, "primary: everything", { weight: 600 });
+    ["chat answers", "document search", "open a ticket", "read help pages", "ticket history", "suggested fixes"]
+      .forEach((s, i) => chip(prim, 460 + (i % 2) * 196, 145 + Math.floor(i / 2) * 50, 184, s, { h: 36 }));
+    const primNote = txt(prim, 460, 334, "one codebase, one hosting provider", { size: 13, fill: C.muted });
+    const stand = g(sStand);
+    rect(stand, 440, 390, 420, 140, { stroke: C.green });
+    txt(stand, 460, 422, "standby: only what must not stop", { weight: 600, fill: C.green });
+    chip(stand, 460, 438, 184, "open a ticket", { h: 36, stroke: C.green });
+    chip(stand, 656, 438, 184, "read help pages", { h: 36, stroke: C.green });
+    txt(stand, 460, 510, "different code, hosted elsewhere", { size: 13, fill: C.muted });
+    const toPrim = arrow(sStand, 234, 280, 436, 225);
+    const toStand = arrow(sStand, 234, 310, 436, 450, C.green);
+    const primX = cross(sStand, 830, 128);
+    const switched = txt(sStand, 245, 405, "switch over", { anchor: "middle", fill: C.green, weight: 600 });
+    const sync = g(sStand);
+    line(sync, 930, 320, 930, 440, { stroke: C.yellow, sw: 2 });
+    arrow(sync, 930, 440, 864, 440, C.yellow);
+    arrow(sync, 930, 320, 864, 320, C.yellow);
+    para(sync, 950, 372, 200, "Tickets raised here must flow back. Two-way sync is the hard part.", { size: 13, fill: C.yellow });
+    hide(staff, prim, stand, toPrim, toStand, primX, switched, sync);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recapWays = ["reduce hazards", "strengthen parts", "reduce interconnection"].map((s, i) =>
+      box(sRecap, 100 + i * 345, 82, 310, 46, s, "", { stroke: C.yellow, size: 16 }));
+    const recapPats = [["bulkhead", 110], ["graceful degradation", 190], ["failure planes", 160], ["cells", 90], ["critical standby", 170]];
+    let px = 180;
+    const pats = recapPats.map(([s, w]) => {
+      const c = chip(sRecap, px, 156, w, s, { h: 34, stroke: C.green });
+      px += w + 30;
+      return c;
+    });
+    hide(recapWays, pats);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to([...users, lb, ...feeds, limit, ...copies.map((c) => c.gg)], { autoAlpha: 1, duration: 0.3, stagger: 0.07 }, "<")
+      .to(copies[3].frame, { stroke: C.red, fill: C.redBg }, "+=0.7")
+      .to([copies[3].x, copies[3].after], { autoAlpha: 1, duration: 0.3 }, "<")
+      .to([copies[3].before, copies[3].wire], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(copies[3].bar, { attr: { width: 0 }, duration: 0.4 }, "<")
+      .to(copies.slice(0, 3).map((c) => c.bar), { attr: { width: 320 }, fill: C.red, duration: 0.9 }, "+=0.4")
+      .to(copies.slice(0, 3).map((c) => c.before), { autoAlpha: 0, duration: 0.2 }, "<")
+      .to(copies.slice(0, 3).map((c) => c.after), { autoAlpha: 1, duration: 0.2 }, ">")
+      .to(copies.slice(0, 3).map((c) => c.frame), { stroke: C.red, fill: C.redBg, duration: 0.3, stagger: 0.3 }, "+=0.5")
+      .to(copies.slice(0, 3).map((c) => c.x), { autoAlpha: 1, duration: 0.3, stagger: 0.3 }, "<")
+      .to([lb._rect, ...users.map((u) => u._rect)], { stroke: C.red, duration: 0.3, stagger: 0.2 })
+      .to(stuck, { autoAlpha: 1, duration: 0.3 }, "<0.2");
+
+    step();
+    tl.to(sFall, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(colHeads, { autoAlpha: 1 })
+      .to(chains[0], { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(chains[1], { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "+=0.2")
+      .to(chains[2], { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "+=0.2");
+
+    step();
+    tl.to(sChain, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([planner, e1, e2, recs, svcs, svcArrow, ...wires], { autoAlpha: 1, duration: 0.3, stagger: 0.04 })
+      .to(planA, { autoAlpha: 1, duration: 0.3 })
+      .to(planA, { x: 405, y: 0, duration: 0.6, ease: "power2.inOut" })
+      .to(slow, { autoAlpha: 1, duration: 0.3 })
+      .to(planB, { autoAlpha: 1, duration: 0.3 })
+      .to(planB, { x: 405, duration: 0.5, ease: "power2.inOut" })
+      .to(planB, { x: 850, y: -140, duration: 0.6, ease: "power2.inOut" })
+      .to(fast, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(recWait, { autoAlpha: 0, duration: 0.2 })
+      .to(recNew, { autoAlpha: 1, duration: 0.2 })
+      .to(planA, { x: 850, duration: 0.9, ease: "power2.inOut" }, "+=0.5")
+      .to([planB, recNew], { autoAlpha: 0, duration: 0.3 }, ">-0.2")
+      .to([recGone, over], { autoAlpha: 1, duration: 0.3 })
+      .to([recFrame, planA._rect], { stroke: C.red, duration: 0.3 }, "<")
+      .to(svcs._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "+=0.2")
+      .to(byHand, { autoAlpha: 1, duration: 0.3 }, "<");
+
+    step();
+    tl.to(sAws, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([links[0], linkArrows[0], links[1], linkArrows[1], links[2]], { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(ways[0], { autoAlpha: 1 }, "+=0.4")
+      .to(ways[1], { autoAlpha: 1 }, "+=0.7")
+      .to(ways[2], { autoAlpha: 1 }, "+=0.7");
+
+    step();
+    tl.to(sWays, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([...cols.map((c) => c.gg), limLine], { autoAlpha: 1, duration: 0.3, stagger: 0.08 })
+      .to(cols[4].bar, { attr: { y: base, height: 0 }, duration: 0.6 }, "+=0.7")
+      .to(cols[4].n1, { autoAlpha: 0, duration: 0.2 }, "<")
+      .to(dead, { autoAlpha: 1, duration: 0.3 })
+      .to(cols.slice(0, 4).map((c) => c.n1), { autoAlpha: 0, duration: 0.2 }, "+=0.2")
+      .to(cols.slice(0, 4).map((c) => c.bar), { attr: { y: base - 300, height: 300 }, duration: 0.9 }, "<")
+      .to(cols.slice(0, 4).map((c) => c.n2), { autoAlpha: 1, duration: 0.3 })
+      .to(cost, { autoAlpha: 1 }, "+=0.3")
+      .to(twist, { autoAlpha: 1 }, "+=0.6");
+
+    step();
+    tl.to(sFive, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([oneHead, ...oneUsers, shared.gg, oneWires[0]], { autoAlpha: 1, duration: 0.3 })
+      .to([oneWires[1], oneBurst], { autoAlpha: 1, duration: 0.3 }, "+=0.2")
+      .to([shared.frame, ...shared.rects], { stroke: C.red, fill: C.redBg, duration: 0.3, stagger: 0.12 })
+      .to(oneEnd, { autoAlpha: 1, duration: 0.3 })
+      .to([twoHead, ...twoUsers, poolChat.gg, poolRev.gg, twoWires[0]], { autoAlpha: 1, duration: 0.3 }, "+=0.6")
+      .to(wall, { autoAlpha: 1, duration: 0.4 })
+      .to(twoWires[1], { autoAlpha: 1, duration: 0.3 })
+      .to([poolRev.frame, ...poolRev.rects], { stroke: C.red, fill: C.redBg, duration: 0.3, stagger: 0.12 })
+      .to([chatOk, revDown], { autoAlpha: 1, duration: 0.3 })
+      .to(also, { autoAlpha: 1, duration: 0.3 }, "+=0.3");
+
+    step();
+    tl.to(sBulk, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([srch, ui], { autoAlpha: 1 })
+      .to(srch._rect, { stroke: C.red, fill: C.redBg }, "+=0.4")
+      .to(srchDown, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(know, { autoAlpha: 1 }, "+=0.3")
+      .to(ask, { autoAlpha: 0, duration: 0.3 }, "+=0.3")
+      .to([askDown, change], { autoAlpha: 1 })
+      .to(rest.map((r) => r._rect), { stroke: C.green, duration: 0.3, stagger: 0.15 })
+      .to(mono, { autoAlpha: 1 }, "+=0.5")
+      .to(cpu, { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to([monoFrame, ...monoParts.map((p) => p._rect)], { stroke: C.red, fill: C.redBg, duration: 0.4 })
+      .to(allGone, { autoAlpha: 1, duration: 0.3 });
+
+    step();
+    tl.to(sGrace, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([stacked.gg, spreadM.gg], { autoAlpha: 1, stagger: 0.15 })
+      .to([stacked.frames[0], spreadM.frames[0]], { stroke: C.red, fill: C.redBg }, "+=0.3")
+      .to([stacked.x, spreadM.x], { autoAlpha: 1, duration: 0.3 }, "<")
+      .to([...stacked.cps.map((c) => c._rect), spreadM.cps[0]._rect], { stroke: C.red, duration: 0.3 }, "<")
+      .to([noneLeft, twoLeft], { autoAlpha: 1, duration: 0.3 })
+      .to(up, { autoAlpha: 1 }, "+=0.4")
+      .to(rungs, { autoAlpha: 1, duration: 0.3, stagger: 0.3 }, "<")
+      .to(bug, { autoAlpha: 1 }, "+=0.5");
+
+    step();
+    tl.to(sPlane, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(rows.map((r) => r.gg), { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(router, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(ctl, { autoAlpha: 1 }, "+=0.3")
+      .to(rows[1].frame, { stroke: C.red, fill: C.redBg }, "+=0.7")
+      .to(rows[1].parts.map((p) => p._rect), { stroke: C.red, duration: 0.3 }, "<")
+      .to([cellX, only], { autoAlpha: 1, duration: 0.3 })
+      .to([rows[0].frame, rows[2].frame], { stroke: C.green, duration: 0.3 }, "<")
+      .to(creds, { autoAlpha: 1 }, "+=0.5")
+      .to(again, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(sCell, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([staff, prim, toPrim], { autoAlpha: 1, stagger: 0.15 })
+      .to(stand, { autoAlpha: 1 }, "+=0.4")
+      .to(primFrame, { stroke: C.red, fill: C.redBg }, "+=0.7")
+      .to(primX, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(toPrim, { autoAlpha: 0, duration: 0.3 })
+      .to([toStand, switched], { autoAlpha: 1 })
+      .to(sync, { autoAlpha: 1 }, "+=0.6");
+
+    step();
+    tl.to(sStand, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recapWays, { autoAlpha: 1, stagger: 0.25 })
+      .to(pats, { autoAlpha: 1, duration: 0.3, stagger: 0.15 });
+  },
+});
+</script>
+</body>
+</html>

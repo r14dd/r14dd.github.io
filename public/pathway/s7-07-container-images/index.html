@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Container images</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s7-07-container-images",
+  minutes: 7,
+  credit: "After Rice, Container Security, 2nd ed., ch. 6. The bank platform that runs model-written code is invented.",
+  steps: [
+    { title: "The deleted token is still in the image",
+      text: "A bank's platform runs model-written code in containers. Building its image took a token for internal packages, and a later line deleted the file. No running container shows it. Anyone who holds the image can still read it. To see why, open the image up." },
+    { title: "An image is a filesystem plus configuration",
+      text: "The <em>root filesystem</em> is what the container sees as <code>/</code>. The <em>configuration</em> holds runtime defaults. In a Dockerfile, <code>FROM</code>, <code>ADD</code>, <code>COPY</code> and <code>RUN</code> change files; <code>USER</code>, <code>PORT</code> and <code>ENV</code> change config. <code>docker inspect</code> shows it." },
+    { title: "The configuration is only a default",
+      text: "Whoever starts the container can override it: <code>docker run -e</code> or <code>--user</code>, or <code>env</code> and <code>securityContext.runAsUser</code> in a Kubernetes pod spec. <code>runAsUser</code> set on the pod covers every container in it. What the image says is not the last word." },
+    { title: "Standard formats, from registry to runtime",
+      text: "OCI standards define the image and how it is pushed and pulled. The runtime unpacks it into a root filesystem and a <code>config.json</code> listing mounts and namespaces. A multiplatform image holds a separate image per CPU type: scan each one. Your own registry controls who pushes and pulls." },
+    { title: "A build is root access to the build machine",
+      text: "<code>docker</code> only sends an API request over the Docker socket. A daemon running as root does the work, including every <code>RUN</code> line. Here the coding agent writes the Dockerfile, so it may as well be root. An audit log records the daemon's process, not who asked." },
+    { title: "Build without the shared root daemon",
+      text: "BuildKit can run a build inside its own container, apart from the host, or rootless, with <code>buildkitd</code> as an ordinary user (opt-in when the book was written). podman and buildah also build without privileges. In production, run the builder from your CI/CD pipeline." },
+    { title: "Deleting in a later layer removes nothing",
+      text: "Each instruction adds a filesystem layer or changes the config, and layers are stored separately. Unpack the image and the token sits in the layer that wrote it. The config history also shows each command, secrets typed into it included. A leaked secret must be rotated, not just removed." },
+    { title: "BuildKit mounts the secret for one step",
+      text: "Pass it with <code>docker build --secret id=…,src=…</code> and request it on the one line that needs it with <code style=\"white-space:nowrap\">RUN --mount=type=secret</code>. It appears as a file for that step only, lives only in memory and is never written to a layer. Then delete the source file from the build machine." },
+    { title: "One careless command undoes the mount",
+      text: "The mount protects the file it provides, and nothing else the step writes. Copy the value into another file, even by redirecting <code>cat</code>, and that file becomes part of the image. When you review a Dockerfile, follow where each mounted value ends up." },
+    { title: "Tags move, digests do not",
+      text: "A tag is a label that can be moved to another image. A <em>digest</em> is a hash of the image's manifest, the list of its layers, so any change gives a new one. Use digests for scan records and production deploys. Immutable tags stop moves, but then a version tag cannot follow patches." },
+    { title: "What to remember",
+      text: "An image is files plus default settings, and every layer in it can be read. Treat the right to build as root unless the builder says otherwise. Mount build secrets and write them nowhere. Name what you deploy by digest. Then try the four questions." },
+  ],
+  quiz: [
+    { q: "A later Dockerfile line deletes a token file. Who can still read it?",
+      options: ["Nobody: running containers have no such file", "Only someone with root on the build machine", "Anyone who has the image"], answer: 2,
+      why: "Layers are stored separately, so unpacking the image reveals the file." },
+    { q: "A shared build machine runs the standard Docker daemon. Who is as good as root there?",
+      options: ["Anyone who can run a build", "Only people with an admin login", "Only whoever maintains the base image"], answer: 0,
+      why: "A RUN line runs any command through a daemon that is root." },
+    { q: "A build step needs an API token. What keeps it out of the image?",
+      options: ["Copy it in, use it, delete it on the next line", "Secret mount, and write the value nowhere", "Secret mount, then save a copy for later steps"], answer: 1,
+      why: "The mount is temporary, but files the step writes stay in the image." },
+    { q: "A deploy check must match the exact image that was scanned. Record what?",
+      options: ["The version tag", "The repository name and push date", "The digest"], answer: 2,
+      why: "A tag can be moved. A digest changes whenever the image does." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, hide, tl, step }) {
+    /* ---------- scene 0: the problem ---------- */
+    const sHook = g();
+    const hookHead = txt(sHook, 60, 170, "the code runner's Dockerfile", { fill: C.muted });
+    const hookLines = ["1. write the package token to a file", "2. install the bank's internal packages", "3. delete the token file"].map((s, i) => {
+      const o = g(sHook);
+      rect(o, 60, 190 + i * 70, 340, 52);
+      txt(o, 78, 221 + i * 70, s);
+      return o;
+    });
+    const built = g(sHook);
+    arrow(built, 406, 286, 464, 286);
+    box(built, 470, 241, 150, 90, "the image", "snippet-runner", { stroke: C.yellow, size: 16 });
+    const running = g(sHook);
+    arrow(running, 590, 236, 674, 200);
+    rect(running, 680, 140, 440, 120, { stroke: C.green });
+    txt(running, 900, 180, "inside a running container", { anchor: "middle", weight: 600 });
+    txt(running, 900, 224, "token file: not found", { anchor: "middle", fill: C.green, size: 17 });
+    const pulled = g(sHook);
+    arrow(pulled, 590, 336, 674, 400, C.red);
+    rect(pulled, 680, 340, 440, 130, { stroke: C.red, fill: C.redBg });
+    txt(pulled, 900, 380, "someone who pulls the image", { anchor: "middle", weight: 600 });
+    txt(pulled, 900, 412, "unpacks it, without running it", { anchor: "middle", fill: C.muted });
+    txt(pulled, 900, 448, "token: readable", { anchor: "middle", fill: C.red, size: 17, weight: 600 });
+    hide(hookHead, hookLines, built, running, pulled);
+
+    /* ---------- scene 1: the two parts ---------- */
+    const sParts = g();
+    const frame = g(sParts);
+    rect(frame, 70, 205, 1060, 300, { fill: "none", stroke: C.yellow, rx: 14 });
+    txt(frame, 90, 232, "container image: snippet-runner", { fill: C.yellow, weight: 600 });
+    const fsBox = g(sParts);
+    rect(fsBox, 100, 250, 480, 230);
+    txt(fsBox, 340, 282, "root filesystem", { anchor: "middle", size: 18, weight: 600 });
+    ["bin", "etc", "home", "usr", "var", "tmp"].forEach((d, i) => chip(fsBox, 130 + i * 72, 420, 62, d + "/"));
+    const cfgBox = g(sParts);
+    rect(cfgBox, 620, 250, 480, 230);
+    txt(cfgBox, 860, 282, "configuration", { anchor: "middle", size: 18, weight: 600 });
+    txt(cfgBox, 860, 428, "environment variables, user ID, ports", { anchor: "middle" });
+    txt(cfgBox, 860, 456, "defaults applied when the image runs", { anchor: "middle", fill: C.muted, size: 13 });
+    const fromHead = txt(sParts, 600, 95, "Dockerfile instructions", { anchor: "middle", fill: C.muted });
+    const fsCmds = ["FROM", "ADD", "COPY", "RUN"].map((s, i) => chip(sParts, 144 + i * 100, 120, 90, s, { stroke: C.blue }));
+    const cfgCmds = ["USER", "PORT", "ENV"].map((s, i) => chip(sParts, 715 + i * 100, 120, 90, s, { stroke: C.teal }));
+    hide(frame, fsBox, cfgBox, fromHead, fsCmds, cfgCmds);
+
+    /* ---------- scene 2: overriding the defaults ---------- */
+    const sOver = g();
+    const overHeads = [["set in the image", 230, C.muted], ["set at launch", 600, C.yellow], ["what the process gets", 970, C.ink]]
+      .map(([s, x, c]) => txt(sOver, x, 140, s, { anchor: "middle", fill: c, weight: 600 }));
+    const rows = [["user: root", "user: 1000", "user: 1000"], ["MODE=open", "MODE=sandboxed", "MODE=sandboxed"], ["TIMEOUT=30", null, "TIMEOUT=30"]]
+      .map(([a, b, c], i) => {
+        const y = 165 + i * 72;
+        const img = chip(sOver, 100, y, 260, a, { h: 46, size: 15 });
+        const over = g(sOver), res = g(sOver);
+        if (b) {
+          chip(over, 470, y, 260, b, { h: 46, size: 15, stroke: C.yellow });
+          arrow(res, 736, y + 23, 834, y + 23, C.yellow);
+        } else {
+          txt(over, 600, y + 28, "nothing set", { anchor: "middle", fill: C.muted, size: 13 });
+          arrow(res, 366, y + 23, 480, y + 23);
+          line(res, 486, y + 23, 545, y + 23, { dash: "5 5" });
+          line(res, 655, y + 23, 714, y + 23, { dash: "5 5" });
+          arrow(res, 720, y + 23, 834, y + 23);
+        }
+        chip(res, 840, y, 260, c, { h: 46, size: 15, stroke: b ? C.yellow : C.line });
+        const strike = b ? line(sOver, 160, y + 23, 300, y + 23, { stroke: C.red, sw: 2.5 }) : null;
+        if (strike) gsap.set(strike, { scaleX: 0, transformOrigin: "0% 50%" });
+        return { img, over, res, strike };
+      });
+    const ways = g(sOver);
+    txt(ways, 600, 424, "docker run flags: -e and --user", { anchor: "middle" });
+    txt(ways, 600, 452, "Kubernetes pod YAML: env and securityContext.runAsUser", { anchor: "middle" });
+    txt(ways, 600, 500, "with containerd and runc, the pod's values end up in an OCI config.json", { anchor: "middle", fill: C.muted, size: 13 });
+    hide(overHeads, rows.map((r) => [r.img, r.over, r.res]), ways);
+
+    /* ---------- scene 3: registry to runtime ---------- */
+    const sOci = g();
+    const reg = g(sOci);
+    box(reg, 60, 215, 250, 110, "your registry", "you decide who pushes and pulls", { size: 17 });
+    txt(reg, 185, 352, "lock down its storage too", { anchor: "middle", fill: C.yellow, size: 13 });
+    const multi = g(sOci);
+    arrow(multi, 316, 270, 424, 270);
+    txt(multi, 370, 258, "pull", { anchor: "middle", fill: C.muted, size: 13 });
+    rect(multi, 430, 165, 280, 210);
+    txt(multi, 570, 195, "manifest list", { anchor: "middle", weight: 600 });
+    txt(multi, 570, 217, "one image per CPU type", { anchor: "middle", fill: C.muted, size: 13 });
+    const amd = chip(multi, 460, 240, 220, "image for amd64", { h: 44 });
+    chip(multi, 460, 305, 220, "image for arm64", { h: 44 });
+    const bundle = g(sOci);
+    arrow(bundle, 716, 262, 834, 262, C.yellow);
+    txt(bundle, 775, 250, "unpack", { anchor: "middle", fill: C.muted, size: 13 });
+    rect(bundle, 840, 140, 300, 270, { stroke: C.blue });
+    txt(bundle, 990, 170, "runtime bundle", { anchor: "middle", weight: 600, fill: C.blue });
+    box(bundle, 865, 195, 250, 80, "rootfs/", "the root filesystem");
+    box(bundle, 865, 300, 250, 80, "config.json", "mounts and namespaces to create");
+    const scanAll = txt(sOci, 570, 410, "contents can differ: scan every one", { anchor: "middle", fill: C.yellow, size: 13 });
+    const specs = g(sOci);
+    line(specs, 60, 455, 1140, 455, { stroke: C.line });
+    txt(specs, 600, 488, "Open Container Initiative (OCI): Image Format Spec 1.0 (2017), Distribution Spec 1.0 (2021)", { anchor: "middle", fill: C.muted });
+    hide(reg, multi, bundle, scanAll, specs);
+
+    /* ---------- scene 4: what a build can do ---------- */
+    const sBuild = g();
+    const agent = box(sBuild, 50, 170, 250, 90, "coding agent", "writes a Dockerfile to add a library", { stroke: C.blue, size: 16 });
+    const sock = g(sBuild);
+    arrow(sock, 306, 215, 384, 215);
+    chip(sock, 390, 195, 180, "Docker socket", { h: 40, size: 15 });
+    txt(sock, 480, 262, "as an escape route: a later lesson", { anchor: "middle", fill: C.muted, size: 12 });
+    const daemon = g(sBuild);
+    arrow(daemon, 576, 215, 634, 215);
+    box(daemon, 640, 170, 230, 90, "Docker daemon", "runs as root", { stroke: C.red, size: 16 });
+    const runIt = g(sBuild);
+    arrow(runIt, 876, 215, 924, 215, C.red);
+    box(runIt, 930, 170, 220, 90, "build machine", "any RUN command, as root", { stroke: C.red, fill: C.redBg, size: 16 });
+    const also = txt(sBuild, 600, 130, "anyone who can trigger a build can also use docker run for any command", { anchor: "middle", fill: C.red });
+    const log = g(sBuild);
+    rect(log, 250, 310, 700, 190);
+    txt(log, 275, 342, "audit log", { weight: 600 });
+    txt(log, 275, 376, "what happened", { fill: C.muted, size: 13 });
+    txt(log, 640, 376, "recorded as", { fill: C.muted, size: 13 });
+    line(log, 275, 388, 925, 388, { stroke: C.line });
+    const entries = ["an image was built", "a container was started", "a command ran inside it"].map((s, i) => {
+      const o = g(sBuild);
+      txt(o, 275, 416 + i * 30, s);
+      txt(o, 640, 416 + i * 30, "the daemon's process ID", { fill: C.yellow });
+      return o;
+    });
+    hide(agent, sock, daemon, runIt, also, log, entries);
+
+    /* ---------- scene 5: other builders ---------- */
+    const sAlt = g();
+    const old = box(sAlt, 430, 100, 340, 66, "shared daemon, running as root", "the standard Docker approach", { stroke: C.red });
+    const cross = line(sAlt, 450, 133, 750, 133, { stroke: C.red, sw: 3 });
+    gsap.set(cross, { scaleX: 0, transformOrigin: "0% 50%" });
+    const cards = [["BuildKit in a container", "The docker-container driver keeps the build isolated from the host."],
+                   ["Rootless mode", "buildkitd runs as a non-root user. You have to opt in."],
+                   ["podman and buildah", "Builds that need no privileges."]].map(([a, b], i) => {
+      const o = g(sAlt), x = 80 + i * 360;
+      rect(o, x, 215, 320, 140, { stroke: C.green });
+      txt(o, x + 160, 250, a, { anchor: "middle", weight: 600, size: 17 });
+      para(o, x + 160, 285, 280, b, { anchor: "middle", fill: C.muted });
+      return o;
+    });
+    const others = g(sAlt);
+    txt(others, 80, 400, "also outside the daemon", { fill: C.muted, size: 13 });
+    [[80, 250, "Bazel: reproducible images"], [350, 340, "Nix: reproducible, steep to learn"], [710, 200, "ko: simple Go apps"], [930, 190, "Jib: Java apps"]]
+      .forEach(([x, w, s]) => chip(others, x, 415, w, s, { h: 36 }));
+    const ci = txt(sAlt, 600, 510, "for production builds, automate whichever you pick in CI/CD", { anchor: "middle", fill: C.muted });
+    hide(old, cards, others, ci);
+
+    /* ---------- scene 6: layers ---------- */
+    const sLayer = g();
+    const layers = [["layer 3: token file deleted", 215, C.line], ["layer 2: token file written", 285, C.red], ["layer 1: base filesystem", 355, C.line]]
+      .map(([s, y, c]) => {
+        const o = g(sLayer);
+        rect(o, 80, y, 360, 58, { stroke: c });
+        txt(o, 260, y + 34, s, { anchor: "middle" });
+        return o;
+      });
+    const stackHead = txt(sLayer, 260, 448, "stored separately, all shipped", { anchor: "middle", fill: C.muted, size: 13 });
+    const view = g(sLayer);
+    arrow(view, 260, 209, 260, 162);
+    chip(view, 80, 116, 360, "running container: no token file", { h: 40, stroke: C.green, size: 14 });
+    const dug = g(sLayer);
+    arrow(dug, 446, 314, 634, 260, C.red);
+    txt(dug, 535, 262, "docker save, untar", { anchor: "middle", fill: C.muted, size: 13 });
+    box(dug, 640, 200, 480, 90, "layer 2's own tar file", "the token file, in plain text", { stroke: C.red, fill: C.redBg, size: 16, subSize: 14 });
+    const hist = g(sLayer);
+    box(hist, 640, 325, 480, 90, "history, stored in the config", "every command that built the image, as typed", { stroke: C.yellow, size: 16, subSize: 14 });
+    const fixIt = g(sLayer);
+    txt(fixIt, 600, 490, "found one? fix the build, then rotate the secret: old image versions still hold it", { anchor: "middle", fill: C.yellow, size: 16 });
+    txt(fixIt, 600, 518, "some image scanners can spot these (see the vulnerabilities lesson)", { anchor: "middle", fill: C.muted, size: 13 });
+    hide(layers, stackHead, view, dug, hist, fixIt);
+
+    /* ---------- scene 7: secret mount ---------- */
+    const sMount = g();
+    const src = box(sMount, 80, 100, 300, 70, "token file", "on the build machine");
+    const srcCross = line(sMount, 100, 135, 360, 135, { stroke: C.red, sw: 3 });
+    gsap.set(srcCross, { scaleX: 0, transformOrigin: "0% 50%" });
+    const srcNote = txt(sMount, 230, 196, "delete it after the build", { anchor: "middle", fill: C.muted, size: 13 });
+    const steps3 = [["base filesystem", 90], ["install internal packages", 450], ["add the code runner", 810]].map(([s, x], i) => {
+      const o = g(sMount);
+      box(o, x, 300, 300, 66, "build step " + (i + 1), s, { stroke: i === 1 ? C.yellow : C.line, subSize: 13 });
+      if (i) arrow(o, x - 56, 333, x - 4, 333);
+      return o;
+    });
+    const layers3 = [90, 450, 810].map((x) => {
+      const o = g(sMount);
+      arrow(o, x + 150, 372, x + 150, 414);
+      chip(o, x + 40, 420, 220, "layer: no token", { h: 38, stroke: C.green, fill: C.greenBg, size: 14 });
+      return o;
+    });
+    const slot = rect(sMount, 500, 222, 200, 40, { fill: "none", stroke: C.muted, rx: 20 });
+    slot.setAttribute("stroke-dasharray", "6 5");
+    const tie = line(sMount, 600, 266, 600, 296, { dash: "4 4" });
+    const slotLabel = txt(sMount, 716, 247, "mounted for this step only, in memory", { fill: C.muted, size: 13 });
+    const token = chip(sMount, 500, 222, 200, "token", { h: 40, stroke: C.yellow, fill: C.yellowBg, size: 15 });
+    gsap.set(token, { x: -370, y: -87 });
+    const cmds = g(sMount);
+    txt(cmds, 600, 495, "docker build --secret id=…,src=…", { anchor: "middle" });
+    txt(cmds, 600, 522, "RUN --mount=type=secret,id=… (on step 2 only)", { anchor: "middle" });
+    hide(src, srcNote, steps3, layers3, slot, tie, slotLabel, token, cmds);
+
+    /* ---------- scene 8: undoing the mount ---------- */
+    const sLeak = g();
+    function lane(y, head, color, middle, sub, end, endSub, bg) {
+      const h = txt(sLeak, 80, y - 14, head, { fill: color, weight: 600 });
+      const a = box(sLeak, 80, y, 260, 80, "mounted secret", "gone after the step", { stroke: C.yellow });
+      const m = g(sLeak);
+      arrow(m, 346, y + 40, 444, y + 40);
+      box(m, 450, y, 320, 80, middle, sub);
+      const e = g(sLeak);
+      arrow(e, 776, y + 40, 854, y + 40, color);
+      box(e, 860, y, 280, 80, end, endSub, { stroke: color, fill: bg });
+      return [h, a, m, e];
+    }
+    const good = lane(150, "used and forgotten", C.green, "the command reads the token", "and writes no copy of it", "layer is clean", "nothing to find", C.greenBg);
+    const bad = lane(340, "copied by accident", C.red, "cat the secret > out.txt", "a new, ordinary file", "out.txt is in the image", "token and all", C.redBg);
+    const ask = txt(sLeak, 600, 490, "review question: where does the mounted value end up?", { anchor: "middle", fill: C.yellow, size: 16 });
+    hide(good, bad, ask);
+
+    /* ---------- scene 9: tags and digests ---------- */
+    const sTag = g();
+    const addr = g(sTag);
+    txt(addr, 600, 100, "registry.bank.internal/platform/snippet-runner, ending in :tag or @sha256:digest", { anchor: "middle", size: 17 });
+    txt(addr, 600, 124, "leave out the registry and Docker Hub (docker.io) is assumed, unless the image is local", { anchor: "middle", fill: C.muted, size: 13 });
+    const oldImg = box(sTag, 140, 240, 320, 80, "last week's build", "@sha256:9c1f…", { size: 16, subSize: 14 });
+    const newImg = box(sTag, 740, 240, 320, 80, "today's rebuild", "@sha256:47ab…", { size: 16, subSize: 14 });
+    const tag = g(sTag);
+    chip(tag, 240, 165, 120, ":1.4", { h: 36, stroke: C.yellow, fill: C.yellowBg, size: 16 });
+    arrow(tag, 300, 203, 300, 236, C.yellow);
+    const moved = txt(sTag, 600, 196, "the tag moves", { anchor: "middle", fill: C.yellow });
+    const recBad = g(sTag);
+    rect(recBad, 80, 360, 500, 90, { stroke: C.red });
+    txt(recBad, 330, 396, "scan record: “:1.4 passed”", { anchor: "middle", weight: 600 });
+    txt(recBad, 330, 426, "which build was that?", { anchor: "middle", fill: C.red });
+    const recGood = g(sTag);
+    rect(recGood, 620, 360, 500, 90, { stroke: C.green });
+    txt(recGood, 870, 396, "scan record: “9c1f… passed”", { anchor: "middle", weight: 600 });
+    txt(recGood, 870, 426, "only last week's build, never today's", { anchor: "middle", fill: C.green });
+    const semver = txt(sTag, 600, 500, "moving can be the point: maintainers retag a patched build so your next pull gets it", { anchor: "middle", fill: C.muted });
+    hide(addr, oldImg, newImg, tag, moved, recBad, recGood, semver);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["files + default config", "what an image is"], ["a build is root work", "unless the builder is not"],
+                   ["every layer is readable", "mount secrets, copy none"], ["deploy by digest", "a tag can move"]].map(([a, b], i) => {
+      return box(sRecap, 60 + i * 280, 92, 250, 78, a, b, { size: 16, subSize: 13 });
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to(hookHead, { autoAlpha: 1 }, "<")
+      .to(hookLines, { autoAlpha: 1, duration: 0.4, stagger: 0.55 })
+      .to(built, { autoAlpha: 1 }, "+=0.2")
+      .to(running, { autoAlpha: 1 }, "+=0.3")
+      .to(pulled, { autoAlpha: 1 }, "+=1");
+
+    step();
+    tl.to(sHook, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([frame, fsBox, cfgBox], { autoAlpha: 1, stagger: 0.2 })
+      .to([fromHead, ...fsCmds, ...cfgCmds], { autoAlpha: 1, duration: 0.25, stagger: 0.08 })
+      .to(fsCmds, { y: 200, duration: 0.8, stagger: 0.15, ease: "power2.inOut" }, "+=0.5")
+      .to(cfgCmds, { y: 200, duration: 0.8, stagger: 0.15, ease: "power2.inOut" }, "+=0.2")
+      .to(fromHead, { autoAlpha: 0, duration: 0.3 });
+
+    step();
+    tl.to(sParts, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([overHeads[0], ...rows.map((r) => r.img)], { autoAlpha: 1, duration: 0.3, stagger: 0.12 })
+      .to([overHeads[1], ...rows.map((r) => r.over)], { autoAlpha: 1, duration: 0.3, stagger: 0.25 }, "+=0.4")
+      .to(rows.map((r) => r.strike).filter(Boolean), { scaleX: 1, duration: 0.35, stagger: 0.2 }, "+=0.2")
+      .to([overHeads[2], ...rows.map((r) => r.res)], { autoAlpha: 1, duration: 0.3, stagger: 0.25 })
+      .to(ways, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sOver, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(specs, { autoAlpha: 1 })
+      .to(reg, { autoAlpha: 1 }, "+=0.2")
+      .to(multi, { autoAlpha: 1 }, "+=0.5")
+      .to(amd._rect, { stroke: C.yellow, fill: C.yellowBg }, "+=0.4")
+      .to(bundle, { autoAlpha: 1 })
+      .to(scanAll, { autoAlpha: 1 }, "+=0.5");
+
+    step();
+    tl.to(sOci, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(agent, { autoAlpha: 1 })
+      .to(sock, { autoAlpha: 1 }, "+=0.2")
+      .to(daemon, { autoAlpha: 1 }, "+=0.2")
+      .to(runIt, { autoAlpha: 1 }, "+=0.2")
+      .to(also, { autoAlpha: 1 }, "+=0.3")
+      .to(log, { autoAlpha: 1 }, "+=0.3")
+      .to(entries, { autoAlpha: 1, duration: 0.3, stagger: 0.3 });
+
+    step();
+    tl.to(sBuild, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(old, { autoAlpha: 1 })
+      .to(cross, { scaleX: 1, duration: 0.5 }, "+=0.3")
+      .to(cards, { autoAlpha: 1, stagger: 0.7 }, "+=0.2")
+      .to(others, { autoAlpha: 1 }, "+=0.3")
+      .to(ci, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sAlt, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([...layers].reverse(), { autoAlpha: 1, duration: 0.3, stagger: 0.35 })
+      .to(stackHead, { autoAlpha: 1, duration: 0.3 })
+      .to(view, { autoAlpha: 1 })
+      .to(dug, { autoAlpha: 1 }, "+=0.8")
+      .to(hist, { autoAlpha: 1 }, "+=0.6")
+      .to(fixIt, { autoAlpha: 1 }, "+=0.6");
+
+    step();
+    tl.to(sLayer, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([src, ...steps3], { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to([cmds, slot, tie, slotLabel, token], { autoAlpha: 1, duration: 0.3 })
+      .to(token, { x: 0, y: 0, duration: 1, ease: "power2.inOut" }, "+=0.2")
+      .to(layers3[0], { autoAlpha: 1, duration: 0.3 })
+      .to(layers3[1], { autoAlpha: 1, duration: 0.3 }, "+=0.5")
+      .to(token, { autoAlpha: 0 }, "<")
+      .to(layers3[2], { autoAlpha: 1, duration: 0.3 }, "+=0.2")
+      .to(srcCross, { scaleX: 1, duration: 0.4 }, "+=0.3")
+      .to(srcNote, { autoAlpha: 1, duration: 0.3 }, "<");
+
+    step();
+    tl.to(sMount, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(good, { autoAlpha: 1, duration: 0.35, stagger: 0.3 })
+      .to(bad, { autoAlpha: 1, duration: 0.35, stagger: 0.55 }, "+=0.6")
+      .to(ask, { autoAlpha: 1 }, "+=0.5");
+
+    step();
+    tl.to(sLeak, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(addr, { autoAlpha: 1 })
+      .to([oldImg, tag], { autoAlpha: 1, stagger: 0.2 })
+      .to(newImg, { autoAlpha: 1 }, "+=0.4")
+      .to(tag, { x: 600, duration: 1.2, ease: "power2.inOut" }, "+=0.3")
+      .to(moved, { autoAlpha: 1, duration: 0.3 }, "<0.3")
+      .to(recBad, { autoAlpha: 1 }, "+=0.3")
+      .to(recGood, { autoAlpha: 1 }, "+=0.5")
+      .to(semver, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sTag, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.3 });
+  },
+});
+</script>
+</body>
+</html>

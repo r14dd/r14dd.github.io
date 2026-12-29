@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Container threats and boundaries</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s7-01-container-threats",
+  minutes: 6,
+  credit: "After Rice, Container Security, 2nd ed., ch. 1. The bank's code-running platform is invented.",
+  steps: [
+    { title: "A model wrote the code in this container",
+      text: "A bank's internal platform runs model-written code in containers, on hosts that also run payments. Attackers want what they always did: to steal data, change behavior or borrow compute. Containers change how software runs, so the risks change too." },
+    { title: "Risk, threat, mitigation",
+      text: "A <em>risk</em> is harm that could happen, with its effects. A <em>threat</em> is a path that leads there. A <em>mitigation</em> blocks a path or makes it less likely to work. Organizations fear different harms, a bank stolen money most, so their priorities differ." },
+    { title: "Start the threat model with who can act",
+      text: "A <em>threat model</em> goes through the system and lists how it could be attacked. No single one fits everybody. Begin with the actors, including ordinary processes such as the model's code, and ask what each one holds." },
+    { title: "Ways in before anything runs",
+      text: "Code and its third-party packages carry flaws, and new ones keep turning up, so image scanning is never one-off. A careless build leaves the container running as root. Whoever can alter the source, the build or the image can run their code in production." },
+    { title: "Ways in once it is running",
+      text: "Settings can grant privileges nobody planned, so read downloaded YAML before running it. Hosts may run old software. Network links and secrets can be handled badly. Runtimes are battle-hardened, yet a runtime or kernel bug could still let code escape." },
+    { title: "A container is a boundary, a weak one",
+      text: "Crossing a <em>security boundary</em>, or trust boundary, takes a different set of permissions. A container is one, though not a strong one: code inside should reach nothing outside unless you grant it, say through a mounted volume. So it needs more boundaries around it." },
+    { title: "Attackers chain flaws across boundaries",
+      text: "A flawed dependency lets an attacker run code in the container. An escape bug or bad settings gets them to the host. Root there may be trivial if the app ran as root inside. Then they reach all that the host and its containers reach. Each added boundary makes this harder." },
+    { title: "Who shares the hardware with you",
+      text: "<em>Multitenancy</em> here means different users running on shared hardware, and the less they trust each other, the stronger the walls must be. VMs are considered well isolated. Where a breach is very costly, as in finance, separate physical machines may be justified." },
+    { title: "A Kubernetes namespace stops at the API",
+      text: "Namespaces split a cluster between teams, and role-based access control (RBAC) limits who can act in each through the Kubernetes API. Pods on one host are kept apart by container isolation alone. After an escape, the namespace makes no difference." },
+    { title: "Five principles, one container at a time",
+      text: "Containers are small enough to apply each principle separately. The gain is theoretical until earned: bad configuration, poor image hygiene or insecure habits easily outweigh it, and the orchestrator added to run it all brings its own attack surface." },
+    { title: "What to remember",
+      text: "Say what you stand to lose, list who could cause it and by which paths, then put mitigations and boundaries in the way. A container is one boundary and a weak one, so never let it be the only one. Now the four questions." },
+  ],
+  quiz: [
+    { q: "The risk is customer records leaking. What is a malicious package in the image?",
+      options: ["The risk itself", "A mitigation", "A threat"], answer: 2,
+      why: "A threat is a path to the harm. The leak itself is the risk." },
+    { q: "Two teams share a host in separate Kubernetes namespaces. Code escapes. What does the namespace do for the other team?",
+      options: ["Nothing: it only governs actions through the API", "RBAC stops the process on the host", "It keeps the process out of their pods"], answer: 0,
+      why: "RBAC controls API calls, not a process that is loose on the host." },
+    { q: "How strong a security boundary is a container?",
+      options: ["It is not a boundary at all", "Real but weak, so add others", "As strong as a VM if configured well"], answer: 1,
+      why: "Container isolation is weaker than the isolation between VMs." },
+    { q: "An attacker has escaped to the host. What may make root there trivial?",
+      options: ["A noisy neighbor on the machine", "A registry without image scanning", "The app running as root in the container"], answer: 2,
+      why: "A root process that gets out can carry that power onto the host." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, hide, tl, step }) {
+    const dashed = (r) => { r.setAttribute("stroke-dasharray", "8 6"); return r; };
+
+    /* ---------- scene 0: the problem ---------- */
+    const s0 = g();
+    const ask = box(s0, 50, 195, 210, 70, "analyst", "“reconcile these ledgers”");
+    const mdl = box(s0, 330, 195, 180, 70, "model", "writes Python", { stroke: C.blue });
+    const host = g(s0);
+    rect(host, 600, 100, 550, 400, { fill: "none", rx: 14 });
+    txt(host, 618, 128, "one host in the bank's cluster", { fill: C.muted });
+    const kern = box(host, 630, 420, 490, 54, "one kernel, shared by every container");
+    const sand = g(s0);
+    dashed(rect(sand, 630, 160, 230, 140, { stroke: C.yellow }));
+    txt(sand, 745, 188, "sandbox container", { anchor: "middle", weight: 600 });
+    const code = chip(sand, 655, 220, 180, "model-written code", { stroke: C.blue });
+    const pay = g(s0);
+    rect(pay, 890, 160, 230, 140);
+    txt(pay, 1005, 188, "payments container", { anchor: "middle", weight: 600 });
+    chip(pay, 915, 220, 180, "customer records");
+    const job = box(s0, 890, 320, 230, 70, "another team's job");
+    const a01 = arrow(s0, 266, 230, 324, 230), a02 = arrow(s0, 516, 230, 649, 234, C.blue);
+    const wonder = g(s0);
+    line(wonder, 838, 235, 912, 235, { stroke: C.red, sw: 2.5, dash: "5 4" });
+    txt(wonder, 935, 142, "what stops it getting there?", { anchor: "middle", fill: C.red, weight: 600 });
+    line(wonder, 875, 152, 875, 228, { stroke: C.red });
+    const goals = ["steal data", "change how the system behaves", "mine cryptocurrency"].map((s, i) => chip(s0, 110, 340 + i * 44, 280, s, { stroke: C.red }));
+    hide(ask, mdl, host, sand, pay, job, a01, a02, wonder, goals);
+
+    /* ---------- scene 1: risk, threat, mitigation ---------- */
+    const s1 = g();
+    const h1 = [["threats: paths to the harm", 210], ["mitigations", 610], ["risk: the harm", 1010]].map(([s, x]) => txt(s1, x, 100, s, { anchor: "middle", fill: C.muted }));
+    const risk = box(s1, 880, 225, 260, 120, "records leave the bank", "money, reputation, fines", { stroke: C.red });
+    const threats = [["the code finds a password", "left within its reach"], ["a package in the image", "is malicious"], ["an admin applies", "an unsafe setting"]]
+      .map(([a, b], i) => box(s1, 80, 130 + i * 130, 260, 66, a, b));
+    const paths = [arrow(s1, 346, 163, 874, 260, C.red), arrow(s1, 346, 293, 874, 286, C.red), arrow(s1, 346, 423, 874, 312, C.red)];
+    const mits = [["pass secrets only where needed", 196], ["scan every image", 274], ["keep settings in version control", 357]]
+      .map(([s, y]) => chip(s1, 490, y, 260, s, { stroke: C.green, fill: C.greenBg }));
+    hide(h1, risk, threats, paths, mits);
+
+    /* ---------- scene 2: actors and what they hold ---------- */
+    const s2 = g();
+    const actors = [["external attacker", "tries to get in from outside"], ["internal attacker", "already inside some part"], ["malicious insider", "developer or admin with privilege"], ["careless insider", "causes harm by accident"], ["application process", "here, the model's code"]]
+      .map(([a, b], i) => box(s2, 60, 90 + i * 88, 290, 66, a, b, i === 4 ? { stroke: C.blue } : {}));
+    const askHead = txt(s2, 610, 148, "for each one, ask", { anchor: "middle", fill: C.yellow, weight: 600 });
+    const holds = [["which credentials?", "a login on the host machines?"], ["which permissions?", "Kubernetes RBAC, cloud IAM"], ["which network access?", "private network, network policies"]]
+      .map(([a, b], i) => box(s2, 470, 166 + i * 92, 280, 66, a, b, { stroke: C.yellow }));
+    const plat = box(s2, 870, 200, 270, 180, "the platform", "hosts, cluster, containers");
+    const b1 = arrow(s2, 360, 291, 462, 291), b2 = arrow(s2, 758, 291, 862, 291);
+    hide(actors, askHead, holds, plat, b1, b2);
+
+    /* ---------- scene 3: attack routes before the container runs ---------- */
+    const s3 = g();
+    const stages = [["source code", "plus third-party packages"], ["image build", "on a build machine"], ["registry", "stores the image"], ["pull and run", "in production"]]
+      .map(([a, b], i) => box(s3, 60 + i * 290, 140, 210, 70, a, b));
+    const flow = [0, 1, 2].map((i) => arrow(s3, 276 + i * 290, 175, 344 + i * 290, 175));
+    const flaw = g(s3);
+    rect(flaw, 60, 250, 210, 86, { stroke: C.red });
+    para(flaw, 165, 278, 180, "vulnerable code and dependencies", { anchor: "middle", size: 14 });
+    const cfg = g(s3);
+    rect(cfg, 350, 250, 210, 86, { stroke: C.red });
+    para(cfg, 455, 278, 180, "badly configured image, such as one that runs as root", { anchor: "middle", size: 14 });
+    const scan = g(s3);
+    rect(scan, 640, 250, 210, 86, { stroke: C.green });
+    para(scan, 745, 288, 180, "scan images repeatedly", { anchor: "middle", size: 14, fill: C.green });
+    const chain = g(s3);
+    rect(chain, 60, 380, 1080, 116, { fill: C.redBg, stroke: C.red });
+    txt(chain, 600, 408, "supply chain and build machine attacks", { anchor: "middle", weight: 600, fill: C.red });
+    const tricks = ["change the source", "tamper with the build", "swap the stored image", "get the wrong one pulled"]
+      .map((s, i) => chip(chain, 80 + i * 265, 432, 245, s, { stroke: C.red }));
+    hide(stages, flow, flaw, cfg, scan, chain, tricks);
+
+    /* ---------- scene 4: attack routes on the running system ---------- */
+    const s4 = g();
+    const h4 = g(s4);
+    rect(h4, 340, 100, 520, 370, { fill: "none", rx: 14 });
+    txt(h4, 358, 128, "host", { fill: C.muted });
+    box(h4, 370, 180, 210, 100, "sandbox container", "model-written code", { stroke: C.blue });
+    box(h4, 620, 180, 210, 100, "payments container", "holds a database login");
+    box(h4, 370, 370, 460, 66, "container runtime and kernel", "meant to keep code inside its container");
+    const routes = [
+      [60, 130, "insecure settings", "unplanned privileges", 286, 163, 364, 205],
+      [60, 270, "exposed secrets", "passwords, tokens", 286, 303, 618, 270],
+      [60, 390, "vulnerable host", "old, unpatched software", 286, 423, 338, 423],
+      [920, 190, "insecure networking", "who can talk to whom", 914, 223, 836, 228],
+      [920, 370, "runtime exploit", "escape onto the host", 914, 403, 836, 403],
+    ].map(([x, y, a, b, x1, y1, x2, y2]) => {
+      const gg = g(s4);
+      box(gg, x, y, 220, 66, a, b, { stroke: C.red });
+      if (a === "exposed secrets") {
+        el("path", { d: "M286 303 L600 303 L600 255 L612 255", fill: "none", stroke: C.red, "stroke-width": 2 }, gg);
+        el("polygon", { points: "618,255 611,251.5 611,258.5", fill: C.red }, gg);
+      } else arrow(gg, x1, y1, x2, y2, C.red);
+      return gg;
+    });
+    const also = txt(s4, 600, 518, "also control access to source repositories, registries, hosts, build machines and the orchestrator", { anchor: "middle", fill: C.muted, size: 14 });
+    hide(h4, routes, also);
+
+    /* ---------- scene 5: what a boundary is ---------- */
+    const s5 = g();
+    const wall = g(s5);
+    dashed(rect(wall, 390, 130, 330, 320, { fill: "none", stroke: C.yellow, rx: 14, sw: 2.5 }));
+    txt(wall, 410, 160, "container boundary", { fill: C.yellow, weight: 600 });
+    const inside = box(s5, 450, 240, 200, 76, "model's code", "runs in here", { stroke: C.blue });
+    const t1 = box(s5, 890, 130, 250, 60, "payments records");
+    const t2 = box(s5, 890, 230, 250, 60, "other containers");
+    const t3 = box(s5, 890, 380, 250, 60, "this run's ledger folder", null, { stroke: C.green });
+    const no = [[264, 160], [278, 260]].map(([y1, y2]) => {
+      const gg = g(s5);
+      line(gg, 656, y1, 884, y2, { stroke: C.red, dash: "5 5", sw: 2 });
+      txt(gg, 790, (y1 + y2) / 2 - 8, "✕", { anchor: "middle", fill: C.red, size: 20, weight: 700 });
+      return gg;
+    });
+    const yes = g(s5);
+    arrow(yes, 656, 300, 884, 405, C.green);
+    txt(yes, 1015, 468, "mounted volume: granted on purpose", { anchor: "middle", fill: C.green, size: 13 });
+    const admin = g(s5);
+    txt(admin, 50, 236, "Another kind of boundary", { weight: 600 });
+    para(admin, 50, 264, 290, "An administrator changes a Linux user's groups, and with them the files that user can reach.", { fill: C.muted });
+    hide(wall, inside, t1, t2, t3, no, yes, admin);
+
+    /* ---------- scene 6: the chain ---------- */
+    const s6 = g();
+    const hops = [["code runs", "inside the container"], ["escape", "onto the host"], ["root", "on the host machine"], ["everything", "host and containers reach"]]
+      .map(([a, b], i) => box(s6, 60 + i * 290, 220, 210, 90, a, b, { size: 16, subSize: 13 }));
+    const links = [0, 1, 2].map((i) => arrow(s6, 276 + i * 290, 265, 344 + i * 290, 265));
+    const entry = g(s6);
+    txt(entry, 165, 130, "flaw in a dependency", { anchor: "middle", fill: C.red, weight: 600 });
+    arrow(entry, 165, 142, 165, 214, C.red);
+    const walls = [[310, "container boundary"], [600, "root privilege"]].map(([x, s]) => {
+      const gg = g(s6);
+      const a = line(gg, x, 180, x, 250, { stroke: C.yellow, sw: 3, dash: "7 6" });
+      const b = line(gg, x, 282, x, 380, { stroke: C.yellow, sw: 3, dash: "7 6" });
+      txt(gg, x, 166, s, { anchor: "middle", fill: C.yellow, size: 13 });
+      gg._lines = [a, b];
+      return gg;
+    });
+    const how = [["escape bug or bad settings", 310], ["easy if the app ran as root", 600]].map(([s, x]) => txt(s6, x, 406, s, { anchor: "middle", fill: C.red }));
+    const dot = el("circle", { cx: 165, cy: 340, r: 11, fill: C.red }, s6);
+    const more = txt(s6, 600, 480, "every boundary added or strengthened is one more thing to get past", { anchor: "middle", fill: C.green, size: 16, weight: 600 });
+    hide(hops, links, entry, walls, how, dot, more);
+
+    /* ---------- scene 7: shared hardware ---------- */
+    const s7 = g();
+    function column(x, title) {
+      const gg = g(s7);
+      rect(gg, x, 100, 340, 390, { fill: "none", rx: 12 });
+      txt(gg, x + 170, 132, title, { anchor: "middle", weight: 600 });
+      return gg;
+    }
+    const c1 = column(50, "one Linux machine, many users");
+    ["user a", "user b", "user c"].forEach((s, i) => chip(c1, 70 + i * 104, 160, 92, s));
+    para(c1, 220, 228, 290, "Separate logins and file permissions keep each user in their own directories.", { anchor: "middle", fill: C.muted, size: 14 });
+    const docker = g(c1);
+    rect(docker, 70, 340, 300, 76, { fill: C.redBg, stroke: C.red });
+    para(docker, 220, 372, 270, "docker command access is effectively root", { anchor: "middle", size: 14 });
+    const c2 = column(430, "one physical machine, many VMs");
+    box(c2, 450, 160, 145, 80, "your VM");
+    box(c2, 605, 160, 145, 80, "stranger's VM");
+    box(c2, 450, 252, 300, 44, "hypervisor", null, { stroke: C.green });
+    txt(c2, 600, 332, "considered strongly isolated", { anchor: "middle", fill: C.green, size: 14 });
+    para(c2, 600, 366, 300, "Still possible: hypervisor bugs, which providers harden against, and noisy neighbors that slow you down.", { anchor: "middle", fill: C.muted, size: 14 });
+    const c3 = column(810, "a physical machine to yourself");
+    ["bare metal", "a VM host with no other customer", "a private cloud"].forEach((s, i) => chip(c3, 850, 160 + i * 44, 260, s));
+    txt(c3, 980, 332, "stronger still", { anchor: "middle", fill: C.green, size: 14, weight: 600 });
+    para(c3, 980, 366, 290, "No noisy neighbor, and physical separation between you and everyone else.", { anchor: "middle", fill: C.muted, size: 14 });
+    const step3 = arrow(s7, 774, 327, 806, 327, C.green);
+    const strict = txt(s7, 600, 524, "By the accepted definition VMs are not even multitenancy: guests cannot reach the shared hypervisor.", { anchor: "middle", fill: C.muted, size: 14 });
+    hide(c1, docker, c2, c3, step3, strict);
+
+    /* ---------- scene 8: namespaces and the shared host ---------- */
+    const s8 = g();
+    const api = box(s8, 180, 80, 840, 52, "Kubernetes API, guarded by RBAC");
+    const node = g(s8);
+    rect(node, 180, 170, 840, 280, { fill: "none", rx: 14 });
+    const kbar = rect(node, 210, 386, 780, 46);
+    const klabel = txt(node, 600, 414, "one host, one shared kernel", { anchor: "middle" });
+    const ns = [[210, "namespace: assistant"], [650, "namespace: payments"]].map(([x, s]) => {
+      const gg = g(s8);
+      dashed(rect(gg, x, 190, 340, 170, { fill: "none", stroke: C.teal }));
+      txt(gg, x + 14, 214, s, { fill: C.teal, size: 13 });
+      return gg;
+    });
+    const podA = box(s8, 280, 238, 200, 76, "pod", "model-written code", { stroke: C.blue });
+    const podB = box(s8, 720, 238, 200, 76, "pod", "payments");
+    const call = g(s8);
+    arrow(call, 440, 234, 440, 138, C.red);
+    txt(call, 456, 160, "✕ RBAC refuses the API call", { fill: C.red, size: 13 });
+    const down = arrow(s8, 330, 318, 330, 382, C.red), up = arrow(s8, 820, 386, 820, 320, C.red);
+    const rented = txt(s8, 600, 490, "Rented container services (Azure Container Instances, AWS Fargate) hide the machine.", { anchor: "middle", fill: C.muted, size: 14 });
+    const rented2 = txt(s8, 600, 514, "In theory you could share a VM with other customers, so ask the provider.", { anchor: "middle", fill: C.muted, size: 14 });
+    hide(api, node, ns, podA, podB, call, down, up, rented, rented2);
+
+    /* ---------- scene 9: the principles ---------- */
+    const s9 = g();
+    const rows = [
+      ["least privilege", "only what the job needs", "the sandbox gets read-only access to one ledger extract"],
+      ["defense in depth", "layers of protection", "the container adds one more place to enforce a protection"],
+      ["smaller attack surface", "less that can be attacked", "small clean interfaces, few callers, as little code as possible"],
+      ["limited blast radius", "damage stays in one cell", "controls help hold a hijacked run inside its own container"],
+      ["segregation of duties", "nobody holds it all", "payments secrets go only to payments containers, and some actions need two people"],
+    ].map(([a, b, c], i) => {
+      const gg = g(s9), y = 88 + i * 90;
+      const p = box(gg, 60, y, 290, 72, a, b, { stroke: C.yellow });
+      const link = arrow(gg, 356, y + 36, 424, y + 36);
+      const use = g(gg);
+      rect(use, 430, y, 710, 72);
+      txt(use, 456, y + 41, c);
+      return { p, link, use };
+    });
+    rows.forEach((r) => hide(r.p, r.link, r.use));
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sR = g();
+    const recap = [["name the harm", false], ["list actors and paths", false], ["put boundaries in the way", true], ["keep privileges small", false]].map(([s, hot], i) => {
+      const o = g(sR), x = 60 + i * 285;
+      rect(o, x, 96, 225, 62, { stroke: hot ? C.yellow : C.line, sw: hot ? 2.5 : 1.5 });
+      txt(o, x + 112.5, 133, s, { anchor: "middle", size: 16, weight: hot ? 600 : 400, fill: hot ? C.yellow : C.ink });
+      if (i) arrow(o, x - 54, 127, x - 6, 127);
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to(ask, { autoAlpha: 1 }, "<")
+      .to([a01, mdl], { autoAlpha: 1, stagger: 0.2 })
+      .to([host, sand, a02], { autoAlpha: 1, stagger: 0.2 })
+      .to([pay, job], { autoAlpha: 1, stagger: 0.2 })
+      .to(goals, { autoAlpha: 1, duration: 0.3, stagger: 0.25 }, "+=0.3")
+      .to(wonder, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(s0, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([h1[2], risk], { autoAlpha: 1 })
+      .to(h1[0], { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(threats, { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "<")
+      .to(paths, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(h1[1], { autoAlpha: 1, duration: 0.3 }, "+=0.5")
+      .to(mits, { autoAlpha: 1, duration: 0.3, stagger: 0.3 });
+
+    step();
+    tl.to(s1, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(plat, { autoAlpha: 1 })
+      .to(actors, { autoAlpha: 1, duration: 0.3, stagger: 0.3 })
+      .to([b1, askHead], { autoAlpha: 1 }, "+=0.2")
+      .to(holds, { autoAlpha: 1, duration: 0.3, stagger: 0.35 })
+      .to(b2, { autoAlpha: 1 });
+
+    step();
+    tl.to(s2, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(stages, { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(flow, { autoAlpha: 1, duration: 0.2 }, "<0.3")
+      .to(flaw, { autoAlpha: 1 }, "+=0.2")
+      .to(scan, { autoAlpha: 1 }, "+=0.5")
+      .to(cfg, { autoAlpha: 1 }, "+=0.5")
+      .to(chain, { autoAlpha: 1 }, "+=0.5")
+      .to(tricks, { autoAlpha: 1, duration: 0.3, stagger: 0.3 }, "<0.2");
+
+    step();
+    tl.to(s3, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(h4, { autoAlpha: 1 })
+      .to(routes, { autoAlpha: 1, duration: 0.4, stagger: 0.55 }, "+=0.2")
+      .to(also, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(s4, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([wall, inside], { autoAlpha: 1, stagger: 0.2 })
+      .to([t1, t2, t3], { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(no, { autoAlpha: 1, stagger: 0.4 }, "+=0.4")
+      .to(yes, { autoAlpha: 1 }, "+=0.5")
+      .to(admin, { autoAlpha: 1 }, "+=0.6");
+
+    step();
+    tl.to(s5, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([...hops, ...links, ...walls], { autoAlpha: 1, duration: 0.3, stagger: 0.05 })
+      .to([entry, dot], { autoAlpha: 1 })
+      .to(hops[0]._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 })
+      .to(how[0], { autoAlpha: 1 }, "+=0.3")
+      .to(dot, { x: 290, duration: 0.7, ease: "power1.inOut" })
+      .to(walls[0]._lines, { stroke: C.red, duration: 0.3 }, "<0.2")
+      .to(hops[1]._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 })
+      .to(how[1], { autoAlpha: 1 }, "+=0.3")
+      .to(dot, { x: 580, duration: 0.7, ease: "power1.inOut" })
+      .to(walls[1]._lines, { stroke: C.red, duration: 0.3 }, "<0.2")
+      .to(hops[2]._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 })
+      .to(dot, { x: 870, duration: 0.6, ease: "power1.inOut" }, "+=0.2")
+      .to(hops[3]._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 })
+      .to(more, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(s6, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(c1, { autoAlpha: 1 })
+      .to(docker, { autoAlpha: 1 }, "+=0.5")
+      .to(c2, { autoAlpha: 1 }, "+=0.7")
+      .to([step3, c3], { autoAlpha: 1 }, "+=1")
+      .to(strict, { autoAlpha: 1 }, "+=0.7");
+
+    step();
+    tl.to(s7, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([node, ...ns, podA, podB], { autoAlpha: 1, duration: 0.3, stagger: 0.08 })
+      .to(api, { autoAlpha: 1 })
+      .to(call, { autoAlpha: 1 }, "+=0.5")
+      .to(down, { autoAlpha: 1 }, "+=0.8")
+      .to(kbar, { stroke: C.red, fill: C.redBg, duration: 0.3 })
+      .to(klabel, { fill: C.red, duration: 0.3 }, "<")
+      .to(up, { autoAlpha: 1 }, "+=0.2")
+      .to(podB._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 })
+      .to([rented, rented2], { autoAlpha: 1 }, "+=0.5");
+
+    step();
+    tl.to(s8, { autoAlpha: 0, duration: 0.3 }, "<");
+    rows.forEach((r) => tl.to(r.p, { autoAlpha: 1, duration: 0.3 }, "+=0.35").to([r.link, r.use], { autoAlpha: 1, duration: 0.3 }));
+
+    step();
+    tl.to(s9, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 });
+  },
+});
+</script>
+</body>
+</html>

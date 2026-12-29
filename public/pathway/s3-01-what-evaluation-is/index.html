@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What evaluation is</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s3-01-what-evaluation-is",
+  minutes: 6,
+  credit: "After Shankar & Husain, Evals for AI Engineers, ch. 1. The deploy-failure agent and its numbers are invented.",
+  steps: [
+    { title: "Three good demos, then a wrong diagnosis",
+      text: "An agent reads the log of a failed deploy and posts why it failed. It got all three logs you tried. In production, one post blames the database; the real cause was an expired certificate. Someone lost an hour on it, and nobody knows how many other posts are wrong." },
+    { title: "The same log can get different answers",
+      text: "Ordinary code gives the same output for the same input, and a spec says what that should be. An agent can answer differently on every run and has no formal spec. An answer can be right yet unfit to post, or convincing and false. Tests check your code; evals check the agent." },
+    { title: "Evaluation: find the failures, count them",
+      text: "Evaluation is systematic work to understand and measure quality: describe the patterns of failure, then find how often each occurs. Results must be readable and lead to action. Model makers test their models; this pathway tests your application, where defining success is your job." },
+    { title: "Three gulfs, three places it breaks",
+      text: "Picture you, your data and the agent. A gulf is a gap between two of them. Every application has all three and must bridge them afresh, so what worked on one does not settle the next. Saying which gulf a bug sits in beats saying \"the model is not working\"." },
+    { title: "Comprehension: you and your data",
+      text: "Write the prompt from three tidy logs and you design for a task that does not exist. This gulf covers outputs too: a few good answers can hide failures that only show at scale. Closing it means finding ways to describe inputs and behaviour without reading every one by hand." },
+    { title: "Specification: you and the agent",
+      text: "What you meant and what you wrote differ. Each choice you leave open gets guessed, and the guesses vary between runs: format, detail, edge cases. Close the gulf by stating what you expect, in terms that fit the logs the agent will actually get." },
+    { title: "Generalization: your data and the agent",
+      text: "You know the logs and the rule is written down. It still slips: a log full of another service's errors makes it name that service's team. Mostly it obeys, so this surfaces only across the variety of real inputs. However good models get, some inputs will still get wrong answers." },
+    { title: "Analyze: read traces, name the failures",
+      text: "The work runs as a loop: analyze, measure, improve. Analyze starts with <em>traces</em>: one complete record per request of every step the agent took. Read them, ask people who know what correct looks like, and list the ways it fails. No counting yet. A later lesson has the method." },
+    { title: "Measure: how often does each one happen?",
+      text: "A handful of traces can mislead in either direction, so count. An <em>evaluator</em> is an automated check that scores traces with no person reading: a code rule, or a second LLM as judge. Point it at failures that persist despite a clear prompt. Plain gaps in the prompt you just fix." },
+    { title: "Improve: the gulf picks the fix",
+      text: "Not understood yet: read more traces before changing anything. Never said: tighten the prompt or agent logic. Said clearly and still failing: add examples, improve retrieval, fine-tune or redesign. Then feed the results into the next round of analysis." },
+    { title: "What to remember",
+      text: "Find how it fails, count how often, fix by cause, go round again. Before you change anything, ask which gulf you are in: you have not seen the data, you have not said what you want, or the agent does not reliably do it." },
+  ],
+  quiz: [
+    { q: "The prompt never says if “owner” means a team or a person. Which gulf?",
+      options: ["Generalization", "Specification", "Comprehension"], answer: 1,
+      why: "Your intent never reached the instruction, so the agent guesses." },
+    { q: "You know your logs and the rule is clear, yet some runs break it. Next?",
+      options: ["Rewrite the whole prompt", "Wait for a better model", "Measure how often it happens"], answer: 2,
+      why: "The rate tells a rare annoyance from a systematic problem." },
+    { q: "You wrote the prompt after reading three clean logs. What is the risk?",
+      options: ["You designed for logs unlike the real ones", "The answers stop varying between runs", "A test suite can no longer run"], answer: 0,
+      why: "That is the comprehension gulf: real inputs are messier than you think." },
+    { q: "What should the Analyze stage produce?",
+      options: ["A failure rate for each problem", "A list of the ways the system fails", "A fix for each bad trace"], answer: 1,
+      why: "Analyze names failure modes. Counting them is the Measure stage." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, hide, tl, step }) {
+    const mid = { anchor: "middle" };
+
+    /* ---------- scene 0: three good demos, then production ---------- */
+    const sDemo = g();
+    const agent0 = box(sDemo, 60, 90, 320, 68, "deploy-failure agent", "reads the log, posts why it failed", { stroke: C.blue });
+    const demoHead = txt(sDemo, 60, 215, "the demo: three logs you picked", { fill: C.muted });
+    const demos = ["expired certificate  ✓", "missing setting  ✓", "full disk  ✓"]
+      .map((s, i) => chip(sDemo, 60, 232 + i * 44, 320, s, { stroke: C.green }));
+    const prodHead = txt(sDemo, 480, 100, "production: every failed deploy since, none of them checked", { fill: C.muted });
+    const tiles = [];
+    for (let r = 0; r < 6; r++) for (let c = 0; c < 12; c++) tiles.push(rect(sDemo, 480 + c * 54, 118 + r * 42, 46, 34, { rx: 4 }));
+    const bad = tiles[5 * 12 + 4];
+    const call = g(sDemo);
+    line(call, 719, 362, 719, 388, { stroke: C.red, sw: 2 });
+    rect(call, 480, 390, 640, 92, { stroke: C.red });
+    txt(call, 500, 424, "posted: “database timeout, ask the data team”", { size: 17 });
+    txt(call, 500, 458, "real cause: an expired certificate", { fill: C.red, weight: 600 });
+    const unknown = txt(sDemo, 800, 524, "how many of the grey ones are also wrong: unknown", { ...mid, fill: C.yellow, size: 17 });
+    hide(agent0, demoHead, demos, prodHead, tiles, call, unknown);
+
+    /* ---------- scene 1: one log, three answers ---------- */
+    const sVary = g();
+    const src = box(sVary, 60, 245, 240, 80, "one failed-deploy log", "sent three times");
+    const agent1 = box(sVary, 390, 245, 200, 80, "agent", "same prompt each time", { stroke: C.blue });
+    const inA = arrow(sVary, 306, 285, 384, 285);
+    const answers = [["“Cause: the gateway certificate expired.”", "right", C.green],
+                     ["“Expired certificate. Someone slept again.”", "right, but you would not want it posted", C.yellow],
+                     ["“Cause: database timeout during migration.”", "convincing and wrong", C.red]].map(([s, v, c], i) => {
+      const o = g(sVary), y = 100 + i * 130;
+      arrow(o, 594, 285, 714, y + 43);
+      rect(o, 720, y, 430, 86, { stroke: c });
+      txt(o, 740, y + 36, s);
+      txt(o, 740, y + 66, v, { fill: c, size: 14, weight: 600 });
+      txt(o, 1134, y + 66, "run " + (i + 1), { anchor: "end", fill: C.muted, size: 12 });
+      return o;
+    });
+    const plain = txt(sVary, 600, 515, "ordinary code: same input, same output, and a spec to test it against", { ...mid, fill: C.muted });
+    hide(src, agent1, inA, answers, plain);
+
+    /* ---------- scene 2: describe, then count ---------- */
+    const sDef = g();
+    const h1 = txt(sDef, 60, 110, "1. describe what goes wrong", { size: 17, weight: 600 });
+    const h2 = txt(sDef, 560, 110, "2. count how often, per 100 runs", { size: 17, weight: 600 });
+    const patterns = ["blames a step that passed on retry", "names the wrong team", "too vague to act on"]
+      .map((s, i) => box(sDef, 60, 135 + i * 76, 420, 58, s, null, { stroke: C.red }));
+    const bars = [14, 7, 3].map((n, i) => {
+      const y = 147 + i * 76, bar = rect(sDef, 560, y, n * 30, 34, { fill: C.redBg, stroke: C.red, rx: 4 });
+      gsap.set(bar, { scaleX: 0, transformOrigin: "0% 50%" });
+      const num = txt(sDef, 574 + n * 30, y + 23, String(n), { size: 17, weight: 600 });
+      hide(num);
+      return { bar, num };
+    });
+    const goodHead = txt(sDef, 600, 402, "a good result is", { ...mid, fill: C.muted });
+    const goods = [chip(sDef, 220, 418, 360, "interpretable: you can tell what it means", { stroke: C.green }),
+                   chip(sDef, 620, 418, 360, "actionable: you know what to do next", { stroke: C.green })];
+    const rated = txt(sDef, 600, 505, "some qualities, such as tone or usefulness, are rated by people", { ...mid, fill: C.muted });
+    hide(h1, h2, patterns, goodHead, goods, rated);
+
+    /* ---------- scene 3: the three gulfs ---------- */
+    const sTri = g();
+    const you = box(sTri, 480, 90, 240, 70, "you", "the developer", { size: 17 });
+    const data = box(sTri, 70, 430, 280, 76, "your data", "logs coming in, posts going out", { size: 17 });
+    const agent3 = box(sTri, 850, 430, 280, 76, "the agent", "the model doing the work", { size: 17, stroke: C.blue });
+    const gulfs = [[510, 164, 230, 426, "Comprehension", "have you seen what arrives?", 0.34],
+                   [690, 164, 970, 426, "Specification", "did you say what you meant?", 0.34],
+                   [354, 468, 846, 468, "Generalization", "does it hold on every log?", 0.29]].map(([x1, y1, x2, y2, name, ask, cut]) => {
+      const o = g(sTri), at = (k) => [x1 + (x2 - x1) * k, y1 + (y2 - y1) * k];
+      const [ax, ay] = at(cut), [bx, by] = at(1 - cut), [mx, my] = at(0.5);
+      line(o, x1, y1, ax, ay, { stroke: C.yellow, sw: 2.5 });
+      line(o, bx, by, x2, y2, { stroke: C.yellow, sw: 2.5 });
+      txt(o, mx, my - 3, name, { ...mid, size: 19, weight: 600, fill: C.yellow });
+      txt(o, mx, my + 19, ask, { ...mid, size: 13, fill: C.muted });
+      return o;
+    });
+    hide(you, data, agent3, gulfs);
+
+    /* A small copy of the triangle, top right, with the gulf in question lit. */
+    function mini(parent, which) {
+      const o = g(parent), P = { you: [1090, 100], data: [1040, 170], agent: [1140, 170] };
+      [["you", "data"], ["you", "agent"], ["data", "agent"]].forEach(([a, b], i) =>
+        line(o, ...P[a], ...P[b], { stroke: i === which ? C.yellow : C.line, sw: i === which ? 4 : 2 }));
+      Object.values(P).forEach(([x, y], i) => el("circle", { cx: x, cy: y, r: 6, fill: i === 2 ? C.blue : C.ink }, o));
+      txt(o, 1090, 86, "you", { ...mid, size: 12, fill: C.muted });
+      txt(o, 1040, 192, "data", { ...mid, size: 12, fill: C.muted });
+      txt(o, 1140, 192, "agent", { ...mid, size: 12, fill: C.muted });
+      return o;
+    }
+    const gulfTitle = (parent, s) => txt(parent, 60, 110, s, { size: 22, weight: 600, fill: C.yellow });
+
+    /* ---------- scene 4: comprehension ---------- */
+    const sComp = g();
+    const compHead = g(sComp);
+    gulfTitle(compHead, "Comprehension");
+    mini(compHead, 0);
+    const pictured = g(sComp);
+    txt(pictured, 60, 205, "the log you pictured", { fill: C.muted });
+    rect(pictured, 60, 220, 300, 180);
+    txt(pictured, 80, 264, "build: ok");
+    txt(pictured, 80, 310, "test: ok");
+    txt(pictured, 80, 356, "deploy: certificate expired", { fill: C.red });
+    const realHead = txt(sComp, 430, 205, "logs that actually arrive", { fill: C.muted });
+    const real = [["a step that failed, then passed", "the error is still in the log"], ["a very long stack trace", "the cause is one line in thousands"],
+                  ["parallel jobs", "their lines arrive mixed together"], ["loud warnings", "harmless, but worded like failures"]]
+      .map(([a, b], i) => box(sComp, 430 + (i % 2) * 360, 220 + Math.floor(i / 2) * 100, 340, 80, a, b, { subSize: 13 }));
+    const outs = g(sComp);
+    txt(outs, 60, 465, "and what comes out:", { fill: C.muted });
+    chip(outs, 230, 445, 320, "usually the right cause", { stroke: C.green });
+    chip(outs, 570, 445, 320, "sometimes the error a retry fixed", { stroke: C.red });
+    const cant = txt(sComp, 600, 524, "you cannot read every post, but you need to know the common ways it fails", { ...mid, fill: C.yellow });
+    hide(compHead, pictured, realHead, real, outs, cant);
+
+    /* ---------- scene 5: specification ---------- */
+    const sSpec = g();
+    const specHead = g(sSpec);
+    gulfTitle(specHead, "Specification");
+    mini(specHead, 1);
+    const instr = g(sSpec);
+    txt(instr, 600, 142, "the whole instruction", { ...mid, size: 13, fill: C.muted });
+    rect(instr, 330, 156, 540, 60, { stroke: C.ink });
+    txt(instr, 600, 192, "“Say why this deploy failed and name the owner.”", { ...mid, size: 17 });
+    const asks = ["owner: a team or a person?", "one cause, or every error?", "one line, or a full report?", "unsure: guess, or say so?"].map((s, i) => {
+      const o = g(sSpec), x = 70 + i * 270;
+      arrow(o, 420 + i * 120, 220, x + 125, 260, C.yellow);
+      chip(o, x, 264, 250, s, { stroke: C.yellow });
+      return o;
+    });
+    const runs = [["run 1", "Cause: expired certificate.", "Owner: platform team."],
+                  ["run 2", "Three errors found, starting with a lint warning.", "Ask Dana, who committed last."]].map(([a, b, c], i) => {
+      const o = g(sSpec), x = 90 + i * 560;
+      rect(o, x, 340, 460, 130);
+      txt(o, x + 20, 370, a, { size: 13, fill: C.muted });
+      txt(o, x + 20, 408, b);
+      txt(o, x + 20, 444, c);
+      return o;
+    });
+    const guess = txt(sSpec, 600, 518, "same log, same instruction, two different guesses", { ...mid, fill: C.yellow, size: 17 });
+    hide(specHead, instr, asks, runs, guess);
+
+    /* ---------- scene 6: generalization ---------- */
+    const sGen = g();
+    const genHead = g(sGen);
+    gulfTitle(genHead, "Generalization");
+    mini(genHead, 2);
+    const rule = g(sGen);
+    rect(rule, 60, 135, 640, 56, { stroke: C.green });
+    txt(rule, 80, 169, "written down: owner = the team of the service being deployed");
+    const log = g(sGen);
+    rect(log, 60, 220, 370, 160);
+    txt(log, 80, 254, "deploying: payments-api", { weight: 600 });
+    ["auth-service refused the call", "auth-service certificate check failed", "auth-service: retries used up"]
+      .forEach((s, i) => txt(log, 80, 292 + i * 32, s, { fill: C.muted }));
+    const agent6 = g(sGen);
+    arrow(agent6, 436, 300, 494, 300);
+    box(agent6, 500, 264, 170, 72, "agent", "has the rule", { stroke: C.blue });
+    const wrong = g(sGen);
+    arrow(wrong, 676, 300, 734, 300, C.red);
+    rect(wrong, 740, 250, 390, 100, { stroke: C.red });
+    txt(wrong, 760, 290, "posted: “owner: identity team”", { size: 17 });
+    txt(wrong, 760, 324, "the rule says: payments team", { fill: C.red, weight: 600 });
+    const runHead = txt(sGen, 60, 432, "the same rule, log after log", { fill: C.muted });
+    const results = [];
+    for (let i = 0; i < 30; i++) results.push(rect(sGen, 60 + i * 36, 448, 28, 28, { rx: 4 }));
+    const misses = [results[11], results[24]];
+    const hits = results.filter((r) => !misses.includes(r));
+    const only = txt(sGen, 600, 518, "a few misses, hidden among many correct answers", { ...mid, fill: C.yellow, size: 17 });
+    hide(genHead, rule, log, agent6, wrong, runHead, results, only);
+
+    /* ---------- the loop header: stays on stage for steps 8 to 10 ---------- */
+    const sCycle = g();
+    const stages = [["Analyze", "what fails"], ["Measure", "how often"], ["Improve", "fix it"]]
+      .map(([a, b], i) => box(sCycle, 250 + i * 250, 78, 200, 54, a, b, { size: 16 }));
+    const links = [arrow(sCycle, 456, 105, 494, 105), arrow(sCycle, 706, 105, 744, 105)];
+    const back = g(sCycle);
+    el("path", { d: "M 850 136 V 154 H 350 V 142", fill: "none", stroke: C.muted, "stroke-width": 2 }, back);
+    el("polygon", { points: "350,135 346,144 354,144", fill: C.muted }, back);
+    txt(back, 600, 172, "next round", { ...mid, size: 12, fill: C.muted });
+    hide(stages, links, back);
+
+    /* ---------- scene 7: analyze ---------- */
+    const sAn = g();
+    const trace = g(sAn);
+    txt(trace, 60, 212, "one trace: one request, start to finish", { fill: C.muted });
+    rect(trace, 60, 226, 510, 284);
+    const rows = ["request: diagnose run 204", "read the end of the log", "looked up a service owner", "posted: “auth-service failed, ask identity”"].map((s, i) => {
+      const o = g(sAn);
+      rect(o, 80, 244 + i * 64, 470, 48, { stroke: i === 3 ? C.red : C.line });
+      txt(o, 100, 273 + i * 64, s);
+      return o;
+    });
+    const listHead = txt(sAn, 660, 212, "ways it fails (no counts yet)", { fill: C.muted });
+    const modes = ["blames a step that passed on retry", "names another service's team", "too vague to act on"]
+      .map((s, i) => box(sAn, 660, 226 + i * 68, 470, 52, s, null, { stroke: C.red }));
+    const found = arrow(sAn, 554, 460, 654, 322, C.red);
+    const experts = chip(sAn, 660, 450, 470, "ask: what would a correct post have said?", { stroke: C.yellow, h: 40 });
+    hide(trace, rows, listHead, modes, found, experts);
+
+    /* ---------- scene 8: measure ---------- */
+    const sMe = g();
+    const evalBox = box(sMe, 60, 205, 420, 76, "evaluator: an automated check", "scores every trace, no person reading", { stroke: C.yellow, size: 16, subSize: 13 });
+    const kinds = [chip(sMe, 60, 298, 200, "a code rule", { stroke: C.yellow }), chip(sMe, 280, 298, 200, "another LLM as judge")];
+    const ruleUsed = g(sMe);
+    rect(ruleUsed, 60, 350, 420, 100);
+    txt(ruleUsed, 80, 380, "the rule used here", { size: 13, fill: C.muted });
+    txt(ruleUsed, 80, 408, "flag any post whose team differs from");
+    txt(ruleUsed, 80, 432, "the team in the deploy record");
+    const cells = [];
+    for (let i = 0; i < 100; i++) cells.push(rect(sMe, 560 + (i % 10) * 28, 200 + Math.floor(i / 10) * 28, 24, 24, { rx: 3 }));
+    const flagged = [8, 23, 31, 47, 62, 76, 94].map((i) => cells[i]);
+    const cellNote = txt(sMe, 697, 510, "each square is 1% of runs scored", { ...mid, size: 13, fill: C.muted });
+    const rate = g(sMe);
+    txt(rate, 880, 280, "7%", { size: 48, weight: 700, fill: C.red });
+    txt(rate, 880, 314, "name the wrong team");
+    const enough = para(sMe, 880, 366, 250, "Is that low enough to use? Weigh what a miss costs and who would catch it.", { fill: C.yellow });
+    hide(evalBox, kinds, ruleUsed, cells, cellNote, rate, enough);
+
+    /* ---------- scene 9: improve ---------- */
+    const sIm = g();
+    const cols = [txt(sIm, 60, 206, "what you found", { fill: C.muted }), txt(sIm, 582, 206, "gulf", { ...mid, fill: C.muted }),
+                  txt(sIm, 720, 206, "fix", { fill: C.muted })];
+    const fixes = [["logs from parallel jobs are news to you", "Comprehension", "read more traces", "before changing anything"],
+                   ["owner is a person one run, a team the next", "Specification", "tighten the prompt or agent logic", "say “the owning team”"],
+                   ["rule is clear, still names another team", "Generalization", "redesign: owner from the deploy record", "or examples, retrieval, fine-tuning"]]
+      .map(([a, b, c, d], i) => {
+        const y = 220 + i * 88;
+        const what = box(sIm, 60, y, 390, 70, a, null);
+        const gulf = g(sIm);
+        arrow(gulf, 456, y + 35, 486, y + 35);
+        chip(gulf, 492, y + 20, 180, b, { stroke: C.yellow });
+        const fix = g(sIm);
+        arrow(fix, 678, y + 35, 714, y + 35);
+        box(fix, 720, y, 410, 70, c, d, { stroke: C.green, subSize: 13 });
+        return { what, gulf, fix };
+      });
+    const again = txt(sIm, 600, 520, "then read new traces, and see what the fix changed", { ...mid, fill: C.yellow, size: 17 });
+    hide(cols, fixes.map((f) => [f.what, f.gulf, f.fix]), again);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const loopRow = [["analyze", "what fails"], ["measure", "how often"], ["improve", "fix by gulf"]].map(([a, b], i) => {
+      const o = g(sRecap), x = 120 + i * 350;
+      box(o, x, 76, 260, 54, a, b, { size: 17, subSize: 13 });
+      if (i) arrow(o, x - 84, 103, x - 6, 103);
+      return o;
+    });
+    const gulfRow = g(sRecap);
+    rect(gulfRow, 120, 146, 960, 48, { stroke: C.yellow });
+    txt(gulfRow, 600, 176, "which gulf:  comprehension (not seen)  ·  specification (not said)  ·  generalization (not done)", { ...mid, fill: C.yellow });
+    hide(loopRow, gulfRow);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to(agent0, { autoAlpha: 1 }, "<")
+      .to(demoHead, { autoAlpha: 1, duration: 0.3 })
+      .to(demos, { autoAlpha: 1, duration: 0.3, stagger: 0.3 })
+      .to(prodHead, { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(tiles, { autoAlpha: 1, duration: 0.2, stagger: 0.012 })
+      .to(bad, { fill: C.redBg, stroke: C.red, duration: 0.3 }, "+=0.3")
+      .to(call, { autoAlpha: 1 })
+      .to(unknown, { autoAlpha: 1 }, "+=0.5");
+
+    step();
+    tl.to(sDemo, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([src, inA, agent1], { autoAlpha: 1, stagger: 0.12 })
+      .to(answers, { autoAlpha: 1, duration: 0.5, stagger: 0.9 }, "+=0.2")
+      .to(plain, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(sVary, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(h1, { autoAlpha: 1, duration: 0.3 })
+      .to(patterns, { autoAlpha: 1, duration: 0.3, stagger: 0.3 })
+      .to(h2, { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(bars.map((b) => b.bar), { scaleX: 1, stagger: 0.25 })
+      .to(bars.map((b) => b.num), { autoAlpha: 1, duration: 0.3, stagger: 0.15 }, "-=0.3")
+      .to([goodHead, ...goods], { autoAlpha: 1, stagger: 0.2 }, "+=0.3")
+      .to(rated, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sDef, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([you, data, agent3], { autoAlpha: 1, stagger: 0.2 })
+      .to(gulfs, { autoAlpha: 1, duration: 0.6, stagger: 0.9 }, "+=0.3");
+
+    step();
+    tl.to(sTri, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(compHead, { autoAlpha: 1 })
+      .to(pictured, { autoAlpha: 1 })
+      .to(realHead, { autoAlpha: 1, duration: 0.3 }, "+=0.4")
+      .to(real, { autoAlpha: 1, duration: 0.3, stagger: 0.4 })
+      .to(outs, { autoAlpha: 1 }, "+=0.3")
+      .to(cant, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sComp, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([specHead, instr], { autoAlpha: 1 })
+      .to(asks, { autoAlpha: 1, duration: 0.3, stagger: 0.4 }, "+=0.3")
+      .to(runs, { autoAlpha: 1, stagger: 0.7 }, "+=0.4")
+      .to(guess, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sSpec, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([genHead, rule], { autoAlpha: 1 })
+      .to(log, { autoAlpha: 1 })
+      .to(agent6, { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(wrong, { autoAlpha: 1 }, "+=0.3")
+      .to([runHead, ...results], { autoAlpha: 1, duration: 0.2, stagger: 0.03 }, "+=0.4")
+      .to(hits, { fill: C.greenBg, stroke: C.green, duration: 0.2, stagger: 0.03 })
+      .to(misses, { fill: C.redBg, stroke: C.red, duration: 0.3 })
+      .to(only, { autoAlpha: 1 });
+
+    step();
+    tl.to(sGen, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([stages[0], links[0], stages[1], links[1], stages[2]], { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(back, { autoAlpha: 1, duration: 0.3 })
+      .to(stages[0]._rect, { stroke: C.yellow, fill: C.yellowBg, duration: 0.3 })
+      .to(trace, { autoAlpha: 1 })
+      .to(rows, { autoAlpha: 1, duration: 0.3, stagger: 0.35 })
+      .to([listHead, found, modes[1]], { autoAlpha: 1 }, "+=0.3")
+      .to([modes[0], modes[2]], { autoAlpha: 1, stagger: 0.3 }, "+=0.2")
+      .to(experts, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sAn, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(stages[0]._rect, { stroke: C.line, fill: C.panel, duration: 0.3 }, "<")
+      .to(stages[1]._rect, { stroke: C.yellow, fill: C.yellowBg, duration: 0.3 })
+      .to(evalBox, { autoAlpha: 1 })
+      .to(kinds, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(ruleUsed, { autoAlpha: 1 })
+      .to([...cells, cellNote], { autoAlpha: 1, duration: 0.2, stagger: 0.008 })
+      .to(flagged, { fill: C.red, stroke: C.red, duration: 0.3, stagger: 0.15 }, "+=0.2")
+      .to(rate, { autoAlpha: 1 })
+      .to(enough, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(sMe, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(stages[1]._rect, { stroke: C.line, fill: C.panel, duration: 0.3 }, "<")
+      .to(stages[2]._rect, { stroke: C.yellow, fill: C.yellowBg, duration: 0.3 })
+      .to(cols, { autoAlpha: 1, duration: 0.3 });
+    fixes.forEach((f) => {
+      tl.to(f.what, { autoAlpha: 1, duration: 0.3 }, "+=0.2")
+        .to(f.gulf, { autoAlpha: 1, duration: 0.3 })
+        .to(f.fix, { autoAlpha: 1, duration: 0.3 });
+    });
+    tl.to(back.querySelector("path"), { stroke: C.yellow, duration: 0.3 }, "+=0.3")
+      .to(back.querySelector("polygon"), { fill: C.yellow, duration: 0.3 }, "<")
+      .to(again, { autoAlpha: 1 }, "<");
+
+    step();
+    tl.to([sIm, sCycle], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(loopRow, { autoAlpha: 1, stagger: 0.25 })
+      .to(gulfRow, { autoAlpha: 1 }, "+=0.2");
+  },
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Event sourcing</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s5-15-event-sourcing",
+  minutes: 6,
+  credit: "After Richards, Ford & Gandhi, Software Architecture Patterns, Antipatterns, and Pitfalls, ch. 16. The service-account permissions example is invented.",
+  steps: [
+    { title: "An update erases how you got here",
+      text: "A bank tool keeps each service account's roles in one row. A role was granted, then removed, and the update overwrote the row. Weeks later an auditor asks about 3 March. Should you capture data as a stream of events instead?" },
+    { title: "A history table only half answers",
+      text: "Keep the row and add a history table, and you store things twice: one write can fail, and which copy is true? A database trigger logs row changes, so moving a role between bots shows as two unrelated edits. The reason is lost." },
+    { title: "Make the log of events the truth",
+      text: "Event sourcing saves each change as an event in an append-only log that is never edited. An event says what happened, in the past tense, and why. These four belong to one <em>aggregate</em>: things that change as one unit, here one service account." },
+    { title: "Current state is a replay",
+      text: "To get the state, load the account's events and apply them in order. Stop early and you have the state at that moment: on 3 March the bot could read payments, and event 3 says why. This serves audits, debugging and forensics." },
+    { title: "A command may be refused",
+      text: "A <em>command</em> asks for a change. Its handler replays the stream into the aggregate, which checks its business rules, called <em>invariants</em>. If they hold, a new event is appended. If not, nothing is written. Events are facts; commands are requests." },
+    { title: "Two writers want the same number",
+      text: "Each write states the version it read. Alice's event takes number 6, so the store rejects Bob's 6. His handler reloads, replays, checks the rules again and writes 7. If his change no longer makes sense, it fails. This is <em>optimistic concurrency</em>." },
+    { title: "Snapshots cut the replay short",
+      text: "Replaying a long stream on every read gets slow and costly. A <em>snapshot</em> saves the state at one event, so only later events are replayed, as with agent run histories earlier. The events stay the truth: a lost snapshot can be rebuilt." },
+    { title: "Query views run behind the log",
+      text: "A <em>projection</em> is a view built from the events and shaped for one kind of question, the read side of CQRS. It usually updates after the write, so for a while it shows old data. Your screens and business logic must cope with that lag." },
+    { title: "Old events keep their old shape",
+      text: "Code changes, stored events cannot, so give each event a version from day one. An <em>upcaster</em> converts an old version to the current one as it is read. Additive-only changes and assumed defaults also work, each at a price." },
+    { title: "What you gain and what you pay",
+      text: "The book rates auditability and debuggability much higher and testability a little higher. Simplicity falls hardest and cost rises. Reads lag, and integrity weakens across aggregates. Choose it on purpose, where history must be provable." },
+    { title: "What to remember",
+      text: "Events are the source of truth and state is derived from them. You get history with reasons. You pay with lagging reads, event versions that live forever and more machinery to run. Then try the four questions." },
+  ],
+  quiz: [
+    { q: "In event sourcing, where does current state come from?",
+      options: ["A row that each change overwrites", "Replaying its events in order", "The newest event on its own"], answer: 1,
+      why: "The events are the truth; state is computed from them." },
+    { q: "The store rejects your event: that number exists. What next?",
+      options: ["Overwrite the event that got there first", "Append yours with the same number anyway", "Reload, replay, recheck rules, then retry"], answer: 2,
+      why: "The other write may have changed whether yours is still valid." },
+    { q: "A revoked role still shows on the access screen. Likely cause?",
+      options: ["The projection has not caught up yet", "The event log was edited", "The snapshot became the source of truth"], answer: 0,
+      why: "Reads usually lag behind writes in an event-sourced system." },
+    { q: "New code needs a field that old events lack. What fits?",
+      options: ["Rewrite the stored events as version 2", "Upcast old versions as they are read", "Delete the old events"], answer: 1,
+      why: "Upcasting adapts old events and leaves history untouched." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, hide, tl, step }) {
+    const slotX = (i) => 39 + i * 162;
+
+    /* ---------- the event log. Lives outside the scene groups so it stays on stage for steps 3 to 6. ---------- */
+    const log = g();
+    const slots = [4, 5, 6].map((i) => {
+      const r = rect(log, slotX(i), 100, 150, 104, { fill: "none" });
+      r.setAttribute("stroke-dasharray", "6 5");
+      return r;
+    });
+    const cards = [["1 · 1 Mar", "AccountCreated", "svc-report-bot", "why: nightly reports"],
+                   ["2 · 1 Mar", "RoleGranted", "reports.read", "why: build reports"],
+                   ["3 · 2 Mar", "RoleGranted", "payments.read", "why: month-end checks"],
+                   ["4 · 5 Mar", "RoleRevoked", "payments.read", "why: checks are done"],
+                   ["5 · 9 Mar", "RoleGranted", "ledger.read", "why: ledger report"],
+                   ["6 · 12 Mar", "RoleGranted", "fx.read", "why: currency report"],
+                   ["7 · 12 Mar", "RoleRevoked", "ledger.read", "why: report retired"]].map(([n, type, what, why], i) => {
+      const c = g(log), x = slotX(i) + 10;
+      c._rect = rect(c, slotX(i), 100, 150, 104);
+      txt(c, x, 120, n, { size: 12, fill: C.muted });
+      txt(c, x, 143, type, { size: 13, weight: 600 });
+      txt(c, x, 165, what, { size: 13, fill: C.yellow });
+      txt(c, x, 190, why, { size: 12, fill: C.muted });
+      return c;
+    });
+    hide(slots, cards);
+
+    /* ---------- scene 0: the overwritten row ---------- */
+    const sRow = g();
+    const table = g(sRow);
+    txt(table, 180, 120, "accounts table", { fill: C.muted });
+    rect(table, 180, 134, 840, 38, { rx: 4 });
+    txt(table, 200, 159, "account", { size: 13, fill: C.muted });
+    txt(table, 480, 159, "roles held", { size: 13, fill: C.muted });
+    rect(table, 180, 172, 840, 66, { rx: 4, fill: "none" });
+    txt(table, 200, 211, "svc-report-bot", { weight: 600 });
+    chip(table, 480, 190, 160, "reports.read");
+    const gone = chip(sRow, 660, 190, 160, "payments.read", { stroke: C.yellow });
+    const upd = txt(sRow, 740, 280, "5 Mar: UPDATE removes the role, old value gone", { anchor: "middle", fill: C.red, size: 14 });
+    const ask = g(sRow);
+    rect(ask, 260, 340, 680, 76, { stroke: C.yellow });
+    txt(ask, 600, 371, "auditor, weeks later", { anchor: "middle", size: 13, fill: C.muted });
+    txt(ask, 600, 397, "“Could this bot read payments on 3 March, and why?”", { anchor: "middle", size: 17 });
+    const noans = txt(sRow, 600, 462, "the row holds only today's value", { anchor: "middle", fill: C.red, weight: 600 });
+    hide(table, gone, upd, ask, noans);
+
+    /* ---------- scene 1: the history table ---------- */
+    const sHist = g();
+    const app = box(sHist, 50, 240, 150, 70, "application", "writes twice");
+    const cur = box(sHist, 360, 130, 220, 70, "accounts table", "current state");
+    const his = box(sHist, 360, 350, 220, 70, "history table", "every past state");
+    const w1 = arrow(sHist, 206, 260, 354, 172, C.green);
+    const w2 = arrow(sHist, 206, 290, 354, 378, C.red);
+    const fail = g(sHist);
+    txt(fail, 280, 350, "✕", { anchor: "middle", fill: C.red, size: 24, weight: 700 });
+    txt(fail, 280, 376, "fails", { anchor: "middle", fill: C.red, size: 13 });
+    const which = txt(sHist, 470, 275, "now they disagree", { anchor: "middle", fill: C.yellow, weight: 600 });
+    const trig = g(sHist);
+    txt(trig, 700, 150, "what a trigger records", { weight: 600 });
+    txt(trig, 700, 174, "you moved one role from an old bot to a new one", { size: 13, fill: C.muted });
+    const r1 = chip(sHist, 700, 200, 380, "row removed: old-bot, payments.read", { h: 38 });
+    const r2 = chip(sHist, 700, 270, 380, "row added: svc-report-bot, payments.read", { h: 38 });
+    const nolink = g(sHist);
+    line(nolink, 1110, 219, 1110, 289, { stroke: C.red, dash: "5 5", sw: 2 });
+    txt(nolink, 1110, 260, "✕", { anchor: "middle", fill: C.red, size: 20, weight: 700 });
+    txt(nolink, 890, 350, "nothing says these were one handover, or why", { anchor: "middle", fill: C.red, size: 14 });
+    hide(app, cur, his, w1, w2, fail, which, trig, r1, r2, nolink);
+
+    /* ---------- scene 2: one event up close ---------- */
+    const sEvent = g();
+    const span = g(sEvent);
+    line(span, 39, 222, 675, 222, { stroke: C.blue, sw: 2 });
+    txt(span, 357, 244, "one stream, for one aggregate: svc-report-bot", { anchor: "middle", fill: C.blue, size: 13 });
+    const appendOnly = g(sEvent);
+    arrow(appendOnly, 900, 152, 700, 152, C.green);
+    txt(appendOnly, 915, 148, "new events only go", { size: 14, fill: C.green });
+    txt(appendOnly, 915, 168, "on the end", { size: 14, fill: C.green });
+    const big = g(sEvent);
+    txt(big, 250, 282, "event 3, as stored", { size: 13, fill: C.muted });
+    rect(big, 250, 292, 380, 228, { stroke: C.yellow });
+    const fields = [["aggregate: ServiceAccount svc-report-bot", "which thing it belongs to"],
+                    ["sequence: 3", "its place in that thing's history"],
+                    ["type: RoleGranted", "what happened, past tense"],
+                    ["event version: v1", "which shape this event has"],
+                    ["role: payments.read", "the data of the change"],
+                    ["why: month-end checks", "the business reason"]].map(([a, b], i) => {
+      const f = g(sEvent), y = 322 + i * 35;
+      txt(f, 268, y, a);
+      line(f, 640, y - 5, 690, y - 5);
+      txt(f, 700, y, b, { fill: C.muted });
+      return f;
+    });
+    hide(span, appendOnly, big, fields);
+
+    /* ---------- scene 3: replay ---------- */
+    const sReplay = g();
+    const head = rect(sReplay, slotX(0) - 4, 96, 158, 112, { fill: "none", stroke: C.yellow, sw: 3 });
+    const panel = (x, title, sub) => {
+      const p = g(sReplay);
+      rect(p, x, 260, 470, 220);
+      txt(p, x + 20, 292, title, { weight: 600, size: 17 });
+      txt(p, x + 20, 316, sub, { size: 13, fill: C.muted });
+      return p;
+    };
+    const then = panel(80, "state on 3 March", "apply events 1 to 3, then stop");
+    const now = panel(650, "state today", "apply events 1 to 4, the whole stream");
+    const t1 = chip(sReplay, 100, 344, 200, "reports.read", { stroke: C.green, h: 36 });
+    const t2 = chip(sReplay, 100, 394, 200, "payments.read", { stroke: C.green, h: 36 });
+    const thenWhy = txt(sReplay, 316, 417, "why: month-end checks", { size: 13, fill: C.yellow });
+    const n1 = chip(sReplay, 670, 344, 200, "reports.read", { stroke: C.green, h: 36 });
+    const n2 = chip(sReplay, 670, 394, 200, "payments.read", { h: 36, ink: C.muted });
+    const n2x = g(sReplay);
+    line(n2x, 690, 412, 850, 412, { stroke: C.red, sw: 2.5 });
+    txt(n2x, 886, 417, "removed by event 4", { size: 13, fill: C.red });
+    hide(head, then, now, t1, t2, thenWhy, n1, n2, n2x);
+
+    /* ---------- scene 4: command, rules, event ---------- */
+    const sCmd = g();
+    const cmdHead = txt(sCmd, 60, 280, "commands (requests)", { size: 13, fill: C.muted });
+    const agg = box(sCmd, 450, 320, 320, 150, "aggregate, replayed", "", { stroke: C.blue, size: 17 });
+    agg._title.setAttribute("y", 352);
+    txt(agg, 610, 390, "rules it enforces:", { anchor: "middle", size: 13, fill: C.muted });
+    txt(agg, 610, 418, "every grant names a reason", { anchor: "middle", size: 14 });
+    txt(agg, 610, 444, "a bot never holds an approve role", { anchor: "middle", size: 14 });
+    const c1 = chip(sCmd, 50, 325, 270, "GrantRole ledger.read", { h: 40 });
+    const c2 = chip(sCmd, 50, 420, 270, "GrantRole payments.approve", { h: 40 });
+    const emit = arrow(sCmd, 660, 314, 742, 212, C.green);
+    const emitLabel = txt(sCmd, 722, 278, "passes: event 5 is appended", { size: 14, fill: C.green });
+    const refused = g(sCmd);
+    txt(refused, 800, 436, "refused: breaks a rule.", { fill: C.red, weight: 600 });
+    txt(refused, 800, 458, "No event is written.", { fill: C.red });
+    hide(cmdHead, agg, c1, c2, emit, emitLabel, refused);
+
+    /* ---------- scene 5: two writers ---------- */
+    const sTwo = g();
+    const alice = box(sTwo, 780, 300, 300, 62, "Alice: grant fx.read", "read the stream at version 5");
+    const bob = box(sTwo, 780, 420, 300, 62, "Bob: revoke ledger.read", "read the stream at version 5");
+    const aTry = chip(sTwo, 848, 316, 152, "my event is 6", { stroke: C.green, fill: C.greenBg });
+    const bTry = chip(sTwo, 848, 436, 152, "my event is 6", { stroke: C.yellow });
+    const taken = txt(sTwo, 924, 288, "rejected: 6 is taken", { anchor: "middle", fill: C.red, weight: 600 });
+    const retryHead = txt(sTwo, 60, 298, "Bob's command handler retries", { weight: 600 });
+    const retry = ["reload the stream, now 6 events", "replay: is ledger.read still held? yes", "append his event as number 7"]
+      .map((s, i) => chip(sTwo, 60, 316 + i * 56, 380, s, { h: 40, size: 14 }));
+    hide(alice, bob, aTry, bTry, taken, retryHead, retry);
+
+    /* ---------- scene 6: snapshots ---------- */
+    const sSnap = g();
+    const snapHead = txt(sSnap, 60, 112, "one busy account, 40 events", { fill: C.muted });
+    const dots = Array.from({ length: 40 }, (_, i) => rect(sSnap, 60 + i * 27, 160, 21, 34, { rx: 4, stroke: C.muted }));
+    const all = g(sSnap);
+    line(all, 60, 148, 1134, 148, { stroke: C.red, sw: 2 });
+    txt(all, 600, 138, "no snapshot: every read replays all 40", { anchor: "middle", fill: C.red, size: 14 });
+    const snap = g(sSnap);
+    line(snap, 921, 154, 921, 240, { stroke: C.yellow, sw: 3 });
+    rect(snap, 621, 240, 300, 56, { stroke: C.yellow });
+    txt(snap, 771, 264, "snapshot", { anchor: "middle", weight: 600, fill: C.yellow });
+    txt(snap, 771, 284, "state saved after event 32", { anchor: "middle", size: 13, fill: C.muted });
+    const tail = g(sSnap);
+    line(tail, 924, 210, 1134, 210, { stroke: C.green, sw: 2 });
+    txt(tail, 1029, 232, "replay only these 8", { anchor: "middle", fill: C.green, size: 14 });
+    const when = txt(sSnap, 60, 356, "when do you take one?", { weight: 600 });
+    const pol = [box(sSnap, 60, 374, 520, 78, "nightly, for every account", "easy to run; you pay to store snapshots nobody reads", { subSize: 13 }),
+                 box(sSnap, 620, 374, 520, 78, "on demand, for accounts being read", "cheaper to store; reads respond more slowly", { subSize: 13 })];
+    hide(snapHead, dots, all, snap, tail, when, pol);
+
+    /* ---------- scene 7: projections and lag ---------- */
+    const sProj = g();
+    const store = g(sProj);
+    txt(store, 60, 112, "event store (write side)", { weight: 600 });
+    chip(store, 60, 132, 300, "6 · RoleGranted fx.read", { h: 40 });
+    chip(store, 60, 184, 300, "7 · RoleRevoked ledger.read", { h: 40 });
+    const e8 = chip(sProj, 60, 236, 300, "8 · RoleRevoked fx.read", { h: 40, stroke: C.yellow });
+    const views = g(sProj);
+    txt(views, 660, 112, "projections (read side)", { weight: 600 });
+    rect(views, 660, 132, 480, 110);
+    txt(views, 680, 162, "roles per account", { size: 13, fill: C.muted });
+    txt(views, 680, 208, "svc-report-bot");
+    chip(views, 822, 188, 140, "reports.read");
+    rect(views, 660, 282, 480, 110);
+    txt(views, 680, 312, "who can read currency data?", { size: 13, fill: C.muted });
+    const fx1 = chip(sProj, 974, 188, 140, "fx.read");
+    const fx2 = chip(sProj, 680, 336, 180, "svc-report-bot");
+    const feed = [arrow(sProj, 370, 180, 652, 180), arrow(sProj, 370, 210, 652, 320)];
+    const stale = g(sProj);
+    txt(stale, 660, 428, "event 8 is saved, the views still show the old role", { fill: C.red, weight: 600 });
+    const caught = g(sProj);
+    line(caught, 988, 203, 1100, 203, { stroke: C.red, sw: 2.5 });
+    line(caught, 696, 351, 844, 351, { stroke: C.red, sw: 2.5 });
+    const caughtText = txt(sProj, 660, 462, "moments later: the views catch up", { fill: C.green });
+    hide(store, e8, views, fx1, fx2, feed, stale, caught, caughtText);
+
+    /* ---------- scene 8: schema evolution ---------- */
+    const sVer = g();
+    const card = (x, title, rows, color) => {
+      const c = g(sVer);
+      rect(c, x, 112, 280, 136, { stroke: color });
+      txt(c, x + 18, 142, title, { weight: 600 });
+      rows.forEach((s, i) => txt(c, x + 18, 172 + i * 26, s, { size: 14, fill: i === 2 ? C.yellow : C.muted }));
+      return c;
+    };
+    const v1 = card(60, "stored: RoleGranted v1", ["role: payments.read", "why: month-end checks"], C.line);
+    const up = box(sVer, 480, 145, 220, 70, "upcaster", "runs on read", { stroke: C.yellow });
+    const v2 = card(840, "what the code sees: v2", ["role: payments.read", "why: month-end checks", "expires: none (default)"], C.green);
+    const u1 = arrow(sVer, 346, 180, 474, 180), u2 = arrow(sVer, 706, 180, 834, 180);
+    const same = txt(sVer, 200, 274, "the stored event is not touched", { anchor: "middle", size: 13, fill: C.green });
+    const opts = [["only ever add fields", "old readers keep working; unused fields pile up"],
+                  ["drop a field, readers assume a default", "two consumers may assume different defaults"],
+                  ["rewrite the whole stream as v2", "history has been altered, so audits suffer"]].map(([a, b], i) => {
+      const o = g(sVer), y = 330 + i * 66;
+      rect(o, 60, y, 1080, 52, { stroke: i === 2 ? C.red : C.line });
+      txt(o, 82, y + 32, a, { weight: 600 });
+      txt(o, 520, y + 32, b, { fill: C.muted });
+      return o;
+    });
+    const strike = line(sVer, 82, 488, 330, 488, { stroke: C.red, sw: 2.5 });
+    hide(v1, up, v2, u1, u2, same, opts, strike);
+
+    /* ---------- scene 9: ratings and the bill ---------- */
+    const sRate = g();
+    const rHead = g(sRate);
+    txt(rHead, 244, 100, "without", { size: 13, fill: C.muted });
+    txt(rHead, 414, 100, "with the pattern", { size: 13, fill: C.muted });
+    const before = [], after = [], labels = [];
+    const pips = (x, y, n, color) => {
+      const p = g(sRate);
+      for (let i = 0; i < 5; i++) rect(p, x + i * 24, y - 13, 18, 16, { rx: 3, fill: i < n ? color : "none", stroke: i < n ? color : C.line });
+      return p;
+    };
+    [["auditability", 2, 5], ["debuggability", 3, 5], ["testability", 3, 4], ["cost", "$$", "$$$$"],
+     ["data consistency", 5, 3], ["data integrity", 5, 4], ["simplicity", 5, 1]].forEach(([name, a, b], i) => {
+      const y = 140 + i * 48 + (i > 2 ? 22 : 0), color = i < 3 ? C.green : C.red;
+      labels.push(txt(sRate, 60, y, name));
+      if (typeof a === "string") {
+        before.push(txt(sRate, 244, y, a, { size: 17, fill: C.muted }));
+        after.push(txt(sRate, 414, y, b, { size: 17, weight: 700, fill: color }));
+      } else {
+        before.push(pips(244, y, a, C.muted));
+        after.push(pips(414, y, b, color));
+      }
+    });
+    const divide = g(sRate);
+    line(divide, 60, 263, 532, 263, { stroke: C.line });
+    const bill = g(sRate);
+    txt(bill, 640, 100, "the bill", { weight: 600, fill: C.red });
+    const items = [["more datastores", "events, snapshots, views: back up and secure each"],
+                   ["storage that keeps growing", "plan hot and cold tiers, and retention"],
+                   ["right to be forgotten", "settle GDPR duties before you start"],
+                   ["familiar tools fit poorly", "analytics tools expect ordinary tables"],
+                   ["skills", "domain-driven design and eventual consistency"]].map(([a, b], i) => {
+      const o = g(sRate), y = 116 + i * 80;
+      rect(o, 640, y, 500, 66);
+      txt(o, 660, y + 28, a, { weight: 600 });
+      txt(o, 660, y + 50, b, { size: 13, fill: C.muted });
+      return o;
+    });
+    hide(rHead, labels, before, after, divide, bill, items);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["events are the truth", true], ["state is a replay", false], ["views follow, a bit late", false]].map(([s, hot], i) => {
+      const o = g(sRecap), x = 100 + i * 345;
+      rect(o, x, 96, 310, 62, { stroke: hot ? C.yellow : C.line, sw: hot ? 2.5 : 1.5 });
+      txt(o, x + 155, 133, s, { anchor: "middle", size: 17, weight: hot ? 600 : 400, fill: hot ? C.yellow : C.ink });
+      if (i) arrow(o, x - 31, 127, x - 5, 127);
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to([table, gone], { autoAlpha: 1 }, "<")
+      .to(gone._rect, { stroke: C.red, fill: C.redBg, duration: 0.4 }, "+=0.8")
+      .to(upd, { autoAlpha: 1 }, "<")
+      .to(gone, { y: 70, autoAlpha: 0, duration: 0.9, ease: "power2.in" }, "+=0.5")
+      .to(ask, { autoAlpha: 1 }, "+=0.3")
+      .to(noans, { autoAlpha: 1 }, "+=0.6");
+
+    step();
+    tl.to(sRow, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([app, cur, his], { autoAlpha: 1, stagger: 0.1 })
+      .to(w1, { autoAlpha: 1 })
+      .to(w2, { autoAlpha: 1 })
+      .to(fail, { autoAlpha: 1 }, "+=0.2")
+      .to(which, { autoAlpha: 1 })
+      .to(trig, { autoAlpha: 1 }, "+=0.4")
+      .to([r1, r2], { autoAlpha: 1, stagger: 0.4 })
+      .to(nolink, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sHist, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(cards.slice(0, 4), { autoAlpha: 1, duration: 0.4, stagger: 0.4 })
+      .to(span, { autoAlpha: 1 })
+      .to(appendOnly, { autoAlpha: 1 })
+      .to(cards[2]._rect, { stroke: C.yellow, duration: 0.3 }, "+=0.2")
+      .to(big, { autoAlpha: 1 })
+      .to(fields, { autoAlpha: 1, duration: 0.3, stagger: 0.3 });
+
+    step();
+    tl.to(sEvent, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(cards[2]._rect, { stroke: C.line, duration: 0.2 }, "<")
+      .to([then, head], { autoAlpha: 1 })
+      .to(head, { x: 162, duration: 0.4 }, "+=0.3")
+      .to(t1, { autoAlpha: 1 })
+      .to(head, { x: 324, duration: 0.4 }, "+=0.2")
+      .to([t2, thenWhy], { autoAlpha: 1 })
+      .to(now, { autoAlpha: 1 }, "+=0.8")
+      .to([n1, n2], { autoAlpha: 1 })
+      .to(head, { x: 486, duration: 0.4 }, "+=0.2")
+      .to(n2x, { autoAlpha: 1 });
+
+    step();
+    tl.to(sReplay, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([cmdHead, agg, slots[0]], { autoAlpha: 1 })
+      .to(c1, { autoAlpha: 1 })
+      .to(c1, { x: 120, duration: 0.7, ease: "power2.inOut" }, "+=0.2")
+      .to(c1._rect, { stroke: C.green, fill: C.greenBg, duration: 0.3 })
+      .to([emit, emitLabel], { autoAlpha: 1 })
+      .to(cards[4], { autoAlpha: 1 })
+      .to(c2, { autoAlpha: 1 }, "+=0.6")
+      .to(c2, { x: 120, duration: 0.7, ease: "power2.inOut" }, "+=0.2")
+      .to(c2._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 })
+      .to(refused, { autoAlpha: 1 });
+
+    step();
+    tl.to(sCmd, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([slots[1], slots[2], alice, bob], { autoAlpha: 1 })
+      .to([aTry, bTry], { autoAlpha: 1 })
+      .to(aTry, { y: -164, duration: 0.6, ease: "power2.inOut" }, "+=0.3")
+      .to(aTry, { autoAlpha: 0, duration: 0.2 })
+      .to(cards[5], { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(bTry, { y: -200, duration: 0.8, ease: "power2.inOut" }, "+=0.3")
+      .to(bTry._rect, { stroke: C.red, fill: C.redBg, duration: 0.2 })
+      .to(taken, { autoAlpha: 1 }, "<")
+      .to(bTry, { y: 0, autoAlpha: 0, duration: 0.5 }, "+=0.6")
+      .to([retryHead, ...retry], { autoAlpha: 1, duration: 0.3, stagger: 0.35 })
+      .to(cards[6], { autoAlpha: 1 })
+      .to(cards[6]._rect, { stroke: C.green, duration: 0.2 }, "<");
+
+    step();
+    tl.to([sTwo, log], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(snapHead, { autoAlpha: 1 })
+      .to(dots, { autoAlpha: 1, duration: 0.2, stagger: 0.025 }, "<")
+      .to(all, { autoAlpha: 1 })
+      .to(snap, { autoAlpha: 1 }, "+=0.9")
+      .to(all, { autoAlpha: 0, duration: 0.3 })
+      .to(dots.slice(0, 32), { autoAlpha: 0.25, duration: 0.5 }, "<")
+      .to(dots.slice(32), { attr: { stroke: C.green }, duration: 0.3 })
+      .to(tail, { autoAlpha: 1 }, "<")
+      .to([when, ...pol], { autoAlpha: 1, stagger: 0.3 }, "+=0.5");
+
+    step();
+    tl.to(sSnap, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(store, { autoAlpha: 1 })
+      .to([views, fx1, fx2, ...feed], { autoAlpha: 1 })
+      .to(e8, { autoAlpha: 1 }, "+=0.7")
+      .to([fx1._rect, fx2._rect], { stroke: C.red, fill: C.redBg, duration: 0.3 }, "+=0.2")
+      .to(stale, { autoAlpha: 1 }, "<")
+      .to(caught, { autoAlpha: 1 }, "+=1.4")
+      .to([fx1, fx2], { autoAlpha: 0.45, duration: 0.3 }, "<")
+      .to(caughtText, { autoAlpha: 1 }, "<");
+
+    step();
+    tl.to(sProj, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(v1, { autoAlpha: 1 })
+      .to([u1, up], { autoAlpha: 1 }, "+=0.3")
+      .to([u2, v2], { autoAlpha: 1 }, "+=0.3")
+      .to(same, { autoAlpha: 1 })
+      .to(opts, { autoAlpha: 1, duration: 0.3, stagger: 0.5 }, "+=0.4")
+      .to(strike, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sVer, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([rHead, divide, ...labels, ...before], { autoAlpha: 1 })
+      .to(after.slice(0, 3), { autoAlpha: 1, duration: 0.3, stagger: 0.25 }, "+=0.3")
+      .to(after.slice(3), { autoAlpha: 1, duration: 0.3, stagger: 0.25 }, "+=0.4")
+      .to([bill, ...items], { autoAlpha: 1, duration: 0.3, stagger: 0.25 }, "+=0.3");
+
+    step();
+    tl.to(sRate, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 });
+  },
+});
+</script>
+</body>
+</html>

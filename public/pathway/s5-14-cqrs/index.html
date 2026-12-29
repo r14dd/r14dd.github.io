@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CQRS</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s5-14-cqrs",
+  minutes: 6,
+  credit: "After Richards, Ford & Gandhi, Software Architecture Patterns, Antipatterns, and Pitfalls, ch. 10. The deploy tracker example is invented.",
+  steps: [
+    { title: "Faster reads, slower writes",
+      text: "Your deploy tracker keeps everything in one table, and its status board is slow. You add indexes and reads get quick. Now every insert, update or delete has to maintain them, so writes drag. One data model is serving two jobs that pull apart." },
+    { title: "Commands change things, queries only look",
+      text: "A command changes state. A query returns data and changes nothing. <em>Command query responsibility segregation</em> (CQRS) keeps them apart, because writes need validation, while reads need many views and may need tighter access checks." },
+    { title: "Rung 1: two models, one datastore",
+      text: "Split the code first. The command model holds the rules and can be built around intent (approve, roll back) more than generic updates. The query model hands screens data already shaped for them. One shared datastore can still be tuned for only one side." },
+    { title: "Rung 2: give each side its own store",
+      text: "The full payoff needs this split. The write store is normalized (each fact kept once) with few indexes. The read store is denormalized (repeats data to save work), heavily indexed, with results computed ahead. Something must now keep them in sync." },
+    { title: "Rung 3: two services that deploy apart",
+      text: "One service can do both jobs. If the board is read far more often than anyone deploys, split it into a command service and a query service. Each gets its own runtime, releases and scaling. You now own two microservices, trade-offs included." },
+    { title: "Sync by publishing events",
+      text: "The write side publishes each change to a broker and the read side subscribes, so neither calls the other. But you now run a broker and must handle failures: a change saved but never published, a failed read update, events out of order." },
+    { title: "Outbox: save the event with the change",
+      text: "Write the change and its event in one transaction, the event into an <em>outbox</em> table. A background process publishes it from there. No more change saved but event lost, and events stay in order. But the table grows and polling loads the database." },
+    { title: "Or let the log or a cache carry it",
+      text: "<em>Change data capture</em> (CDC) streams the database's transaction log to a broker: no sync code to write, but raw rows rarely say why. A write-side cache replicated to the read service gives minimal lag, for more memory and a distributed cache to run." },
+    { title: "You approve, the board still says waiting",
+      text: "This is the <em>read-your-own-writes</em> problem. The read side lags and catches up later (<em>eventual consistency</em>). It is not a bug, it comes with the design. Plan the screen for it: show the expected result at once, poll, or push updates." },
+    { title: "What you gain, what you pay",
+      text: "The sides scale and fail separately, though a broken sync leaves reads up but stale, and a write spike widens the lag. Complexity is the weak spot: two schemas, more moving parts, harder testing. Adopt CQRS only when you truly need what it buys." },
+    { title: "What to remember",
+      text: "CQRS separates what changes data from what reads it. Once the stores split, reads lag writes, so pick a sync method and design the screen for the delay. It often goes hand in hand with event sourcing, the next lesson." },
+  ],
+  quiz: [
+    { q: "You split command and query code but keep one database. What limit remains?",
+      options: ["Commands can no longer enforce rules", "It can be tuned for reads or writes, not both", "Queries start to change state"], answer: 1,
+      why: "The shared store stays the bottleneck until it is split too." },
+    { q: "Which failure does the outbox table prevent?",
+      options: ["A change saved while its event is lost", "The read side lagging behind", "The broker needing to be operated"], answer: 0,
+      why: "Change and event commit in one transaction." },
+    { q: "A user approves a deploy and the board says waiting. Why?",
+      options: ["The write was lost, so approve again", "A query changed the deploy back", "The read side has not caught up yet"], answer: 2,
+      why: "Eventual consistency: design the screen for the delay." },
+    { q: "When is CQRS worth adopting?",
+      options: ["Any app that creates and edits records", "Reads and writes have very different needs you must meet", "When end-to-end tests need to run faster"], answer: 1,
+      why: "It is very complex, so adopt it only when you truly need it." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, hide, tl, step }) {
+    /* Orange is the command (write) side and teal is the query (read) side in every scene. */
+    const CMD = C.orange, QRY = C.teal;
+    const rungs = (parent, on) => ["1 · split the model", "2 · split the store", "3 · split the service"].map((s, i) =>
+      chip(parent, 300 + i * 205, 76, 190, s, i === on ? { stroke: C.yellow, ink: C.yellow } : { ink: C.muted }));
+
+    /* ---------- scene 0: one table, two jobs ---------- */
+    const sOne = g();
+    const writes = box(sOne, 70, 150, 270, 70, "writes", "start, approve, roll back", { stroke: CMD });
+    const reads = box(sOne, 860, 150, 270, 70, "reads", "status board, history, reports", { stroke: QRY });
+    const table = box(sOne, 470, 140, 260, 90, "one deploys table", "one data model for both");
+    const wa = arrow(sOne, 346, 185, 464, 185, CMD), ra = arrow(sOne, 736, 185, 854, 185, QRY);
+    const idx = ["index by service", "index by team", "index by status"].map((s, i) => chip(sOne, 500, 246 + i * 38, 200, s, { stroke: C.yellow }));
+    const upkeep = para(sOne, 70, 252, 300, "each write now updates the table and every index", { fill: C.muted, size: 14 });
+    const bars = g(sOne);
+    txt(bars, 300, 420, "read time", { anchor: "end", fill: QRY });
+    txt(bars, 300, 474, "write time", { anchor: "end", fill: CMD });
+    const rBar = rect(bars, 320, 404, 600, 22, { fill: QRY, stroke: QRY, rx: 3 });
+    const wBar = rect(bars, 320, 458, 150, 22, { fill: CMD, stroke: CMD, rx: 3 });
+    const faster = txt(sOne, 516, 420, "faster", { fill: C.green, weight: 600 });
+    const slower = txt(sOne, 936, 474, "slower", { fill: C.red, weight: 600 });
+    hide(writes, reads, table, wa, ra, idx, upkeep, bars, faster, slower);
+
+    /* ---------- scene 1: sort the requests ---------- */
+    const sSort = g();
+    const reqs = [["approve deploy", 1], ["show status board", 0], ["roll back a service", 1], ["failures per team", 0], ["start deploy", 1], ["one service's history", 0]]
+      .map(([s, isCmd], i) => {
+        const c = chip(sSort, 480, 120 + i * 44, 240, s);
+        c.isCmd = isCmd;
+        c.dx = isCmd ? -360 : 360;
+        c.dy = 186 + Math.floor(i / 2) * 44 - (120 + i * 44);
+        return c;
+      });
+    const hCmd = txt(sSort, 240, 160, "commands: change state", { anchor: "middle", fill: CMD, weight: 600, size: 17 });
+    const hQry = txt(sSort, 960, 160, "queries: only read", { anchor: "middle", fill: QRY, weight: 600, size: 17 });
+    const wantCmd = para(sSort, 240, 358, 300, "need validation and business rules before anything changes", { anchor: "middle", fill: C.muted });
+    const wantQry = para(sSort, 960, 358, 300, "need many views of the same data, maybe stricter authorization", { anchor: "middle", fill: C.muted });
+    const name = g(sSort);
+    txt(name, 600, 448, "CQRS", { anchor: "middle", size: 34, weight: 700, fill: C.yellow });
+    txt(name, 600, 478, "give each kind of operation its own side", { anchor: "middle", fill: C.muted });
+    hide(reqs, hCmd, hQry, wantCmd, wantQry, name);
+
+    /* ---------- scene 2: two models, one store ---------- */
+    const sModel = g();
+    const r1 = rungs(sModel, 0);
+    const ui = box(sModel, 480, 126, 240, 44, "deploy tracker UI");
+    const frame1 = g(sModel);
+    rect(frame1, 240, 200, 720, 180, { fill: "none", rx: 14 });
+    txt(frame1, 600, 366, "one service", { anchor: "middle", fill: C.muted, size: 13 });
+    function model(parent, x, color, title, lines) {
+      const m = g(parent);
+      rect(m, x, 220, 290, 126, { stroke: color });
+      txt(m, x + 145, 246, title, { anchor: "middle", weight: 600, fill: color });
+      lines.forEach((s, i) => txt(m, x + 145, 276 + i * 24, s, { anchor: "middle", size: 14 }));
+      return m;
+    }
+    const cm = model(sModel, 270, CMD, "command model", ["entities and business rules", "which state changes are allowed", "security constraints"]);
+    const qm = model(sModel, 640, QRY, "query model", ["plain view objects", "projections: data reshaped", "for one screen"]);
+    const toCm = arrow(sModel, 476, 156, 416, 216, CMD), fromQm = arrow(sModel, 786, 216, 724, 156, QRY);
+    const db = box(sModel, 470, 430, 260, 70, "one datastore", "shared by both models");
+    const toDb = arrow(sModel, 440, 350, 520, 426, CMD), fromDb = arrow(sModel, 680, 426, 760, 350, QRY);
+    const neck = para(sModel, 756, 452, 340, "still the bottleneck: tune it for reads or for writes, not both", { fill: C.yellow });
+    hide(r1, ui, frame1, cm, qm, toCm, fromQm, db, toDb, fromDb, neck);
+
+    /* ---------- scene 3: two stores ---------- */
+    const sStore = g();
+    const r2 = rungs(sStore, 1);
+    const cm3 = box(sStore, 170, 140, 280, 56, "command model", null, { stroke: CMD });
+    const qm3 = box(sStore, 750, 140, 280, 56, "query model", null, { stroke: QRY });
+    const a3 = arrow(sStore, 310, 202, 310, 254, CMD), b3 = arrow(sStore, 890, 254, 890, 202, QRY);
+    const ws = box(sStore, 170, 260, 280, 66, "write store", "built for changing data", { stroke: CMD });
+    const rs = box(sStore, 750, 260, 280, 66, "read store", "built for looking it up", { stroke: QRY });
+    const wp = ["normalized: no duplicate facts", "indexes only to guard integrity"].map((s, i) => chip(sStore, 160, 346 + i * 40, 300, s));
+    const rp = ["many indexes, one per query pattern", "denormalized: less joining in the app", "materialized views: results stored ready"]
+      .map((s, i) => chip(sStore, 740, 346 + i * 40, 300, s));
+    const gap = g(sStore);
+    line(gap, 456, 293, 736, 293, { stroke: C.yellow, sw: 2.5, dash: "8 7" });
+    el("polygon", { points: "744,293 730,286 730,300", fill: C.yellow }, gap);
+    txt(gap, 600, 278, "sync: you have to build it", { anchor: "middle", fill: C.yellow, weight: 600 });
+    const tech = txt(sStore, 600, 510, "the two can even be different kinds of database", { anchor: "middle", fill: C.muted });
+    gsap.set(ws, { x: 290 });
+    gsap.set(rs, { x: -290 });
+    hide(r2, cm3, qm3, a3, b3, ws, rs, wp, rp, gap, tech);
+
+    /* ---------- scene 4: two services ---------- */
+    const sSplit = g();
+    const r3 = rungs(sSplit, 2);
+    const mono = box(sSplit, 440, 160, 320, 90, "one service", "commands and queries deploy together");
+    const copies = [2, 1].map((k) => rect(sSplit, 750 + k * 14, 160 - k * 14, 280, 90, { stroke: QRY }));
+    const cs = box(sSplit, 170, 160, 280, 90, "command service", "takes approvals and rollbacks", { stroke: CMD, size: 16 });
+    const qs = box(sSplit, 750, 160, 280, 90, "query service", "serves the board", { stroke: QRY, size: 16 });
+    const csa = arrow(sSplit, 310, 256, 310, 344, CMD), qsa = arrow(sSplit, 890, 344, 890, 256, QRY);
+    const ws4 = box(sSplit, 170, 350, 280, 56, "write store", null, { stroke: CMD });
+    const rs4 = box(sSplit, 750, 350, 280, 56, "read store", null, { stroke: QRY });
+    const sync4 = g(sSplit);
+    line(sync4, 456, 378, 736, 378, { stroke: C.yellow, sw: 2.5, dash: "8 7" });
+    el("polygon", { points: "744,378 730,371 730,385", fill: C.yellow }, sync4);
+    txt(sync4, 600, 404, "still has to be synced", { anchor: "middle", fill: C.yellow, size: 13 });
+    const perks = ["own runtime", "own release cadence", "easier to test and deploy", "scales on its own"]
+      .map((s, i) => chip(sSplit, 490, 150 + i * 40, 220, s, { stroke: C.green }));
+    const many = txt(sSplit, 890, 448, "many reads: add query instances only", { anchor: "middle", fill: QRY });
+    const price = txt(sSplit, 600, 500, "plus everything microservices cost you (earlier in this stage)", { anchor: "middle", fill: C.red });
+    gsap.set(cs, { x: 290 });
+    gsap.set(qs, { x: -290 });
+    hide(r3, mono, copies, cs, qs, csa, qsa, ws4, rs4, sync4, perks, many, price);
+
+    /* ---------- scene 5: publish events ---------- */
+    const sEvt = g();
+    const pipe = g(sEvt);
+    box(pipe, 80, 230, 230, 70, "command service", null, { stroke: CMD });
+    box(pipe, 485, 230, 230, 70, "broker", "passes events on", { stroke: C.line });
+    box(pipe, 890, 230, 230, 70, "query service", null, { stroke: QRY });
+    box(pipe, 80, 390, 230, 60, "write store", null, { stroke: CMD });
+    box(pipe, 890, 390, 230, 60, "read store", null, { stroke: QRY });
+    const e1 = g(sEvt), e2 = g(sEvt), e3 = g(sEvt), e4 = g(sEvt);
+    arrow(e1, 195, 306, 195, 384, CMD);
+    txt(e1, 207, 350, "1. save", { size: 13, fill: C.muted });
+    arrow(e2, 316, 265, 479, 265);
+    txt(e2, 398, 252, "2. publish", { anchor: "middle", size: 13, fill: C.muted });
+    arrow(e3, 721, 265, 884, 265);
+    txt(e3, 802, 252, "3. deliver", { anchor: "middle", size: 13, fill: C.muted });
+    arrow(e4, 1005, 306, 1005, 384, QRY);
+    txt(e4, 1017, 350, "4. update", { size: 13, fill: C.muted });
+    const evt = chip(sEvt, 110, 160, 170, "DeployApproved", { stroke: C.yellow });
+    const f1 = txt(sEvt, 398, 334, "✕ saved, never published", { anchor: "middle", fill: C.red });
+    const f2 = txt(sEvt, 990, 350, "read update fails ✕", { anchor: "end", fill: C.red });
+    const f3 = g(sEvt);
+    chip(f3, 508, 140, 84, "event 2", { stroke: C.red });
+    chip(f3, 608, 140, 84, "event 1", { stroke: C.red });
+    txt(f3, 600, 200, "✕ arrive out of order", { anchor: "middle", fill: C.red });
+    hide(pipe, e1, e2, e3, e4, evt, f1, f2, f3);
+
+    /* ---------- scene 6: transactional outbox ---------- */
+    const sOut = g();
+    const cmd6 = chip(sOut, 150, 96, 170, "approve deploy", { stroke: CMD });
+    const in6 = arrow(sOut, 235, 132, 235, 204, CMD);
+    const wdb = g(sOut);
+    rect(wdb, 70, 180, 340, 290, { fill: "none", stroke: CMD, rx: 14 });
+    txt(wdb, 70, 496, "write database", { fill: CMD, size: 13 });
+    const tBiz = box(wdb, 100, 250, 280, 60, "deploys table");
+    const tOut = box(wdb, 100, 330, 280, 60, "outbox table");
+    const tx = g(sOut);
+    const txBox = rect(tx, 85, 212, 310, 192, { fill: "none", stroke: C.yellow });
+    txBox.setAttribute("stroke-dasharray", "8 6");
+    txt(tx, 383, 234, "one transaction", { anchor: "end", fill: C.yellow, size: 13 });
+    const both = g(sOut);
+    txt(both, 500, 244, "both rows are saved, or neither", { fill: C.green, weight: 600, size: 17 });
+    txt(both, 500, 270, "no separate second write to lose", { fill: C.muted });
+    const relay = g(sOut);
+    arrow(relay, 386, 360, 494, 360);
+    txt(relay, 455, 348, "polls", { anchor: "middle", size: 13, fill: C.muted });
+    box(relay, 500, 330, 220, 60, "background process", "part of the write service");
+    const pub = g(sOut);
+    arrow(pub, 726, 360, 774, 360);
+    box(pub, 780, 330, 130, 60, "broker");
+    arrow(pub, 916, 360, 964, 360);
+    box(pub, 970, 330, 160, 60, "read service", null, { stroke: QRY });
+    const rows = Array.from({ length: 12 }, (_, i) => rect(sOut, 102 + i * 23, 426, 17, 17, { fill: C.yellowBg, stroke: C.yellow, rx: 2 }));
+    const grow = chip(sOut, 500, 420, 430, "cost: the outbox grows, so archive or purge it", { stroke: C.red });
+    const poll = chip(sOut, 500, 460, 430, "cost: constant polling loads the write database", { stroke: C.red });
+    hide(cmd6, in6, wdb, tx, both, relay, pub, rows, grow, poll);
+
+    /* ---------- scene 7: CDC and replicated cache ---------- */
+    const sAlt = g();
+    const cdc = g(sAlt);
+    txt(cdc, 70, 116, "change data capture", { fill: C.yellow, weight: 600, size: 17 });
+    box(cdc, 70, 140, 210, 70, "write database", "transaction log", { stroke: CMD });
+    arrow(cdc, 286, 175, 364, 175);
+    box(cdc, 370, 140, 230, 70, "CDC tool", "such as Debezium");
+    arrow(cdc, 606, 175, 724, 175);
+    box(cdc, 730, 140, 140, 70, "broker");
+    arrow(cdc, 876, 175, 924, 175);
+    box(cdc, 930, 140, 200, 70, "read service", null, { stroke: QRY });
+    const cdcNote = g(sAlt);
+    txt(cdcNote, 70, 244, "+ your team writes no sync code", { fill: C.green });
+    txt(cdcNote, 440, 244, "− the log lacks the why unless you enrich it; one more tool to run", { fill: C.red });
+    const cache = g(sAlt);
+    txt(cache, 70, 312, "replicated in-memory cache", { fill: C.yellow, weight: 600, size: 17 });
+    box(cache, 70, 336, 210, 76, "write service", "fills the cache", { stroke: CMD });
+    arrow(cache, 286, 374, 364, 374, CMD);
+    box(cache, 370, 336, 230, 76, "cache", "same data as the write DB");
+    box(cache, 930, 336, 200, 76, "read service", "updates its database", { stroke: QRY });
+    const send = g(sAlt);
+    arrow(send, 606, 356, 924, 356, QRY);
+    txt(send, 765, 346, "reads from a replica", { anchor: "middle", size: 13, fill: C.muted });
+    const done = g(sAlt);
+    arrow(done, 924, 394, 606, 394);
+    txt(done, 765, 414, "then removes the entry", { anchor: "middle", size: 13, fill: C.muted });
+    const cacheNote = g(sAlt);
+    txt(cacheNote, 70, 456, "+ very fast, minimal lag", { fill: C.green });
+    txt(cacheNote, 440, 456, "− extra memory, and a distributed cache to operate", { fill: C.red });
+    const trig = txt(sAlt, 600, 516, "database triggers and other routes exist too, each with its own trade-offs", { anchor: "middle", fill: C.muted, size: 13 });
+    hide(cdc, cdcNote, cache, send, done, cacheNote, trig);
+
+    /* ---------- scene 8: read your own writes ---------- */
+    const sStale = g();
+    const click = chip(sStale, 215, 92, 170, "you click Approve", { stroke: CMD });
+    const down = arrow(sStale, 300, 128, 300, 166, CMD);
+    function panel(x, color, title) {
+      const p = g(sStale);
+      const r = rect(p, x, 170, 300, 120, { stroke: color });
+      txt(p, x + 150, 200, title, { anchor: "middle", fill: color, weight: 600 });
+      const before = txt(p, x + 150, 256, "waiting", { anchor: "middle", size: 28, weight: 600, fill: C.muted });
+      hide(p);
+      return { p, r, x, before };
+    }
+    const pw = panel(150, CMD, "write store"), pr = panel(750, QRY, "status board (read store)");
+    const saved = txt(sStale, pw.x + 150, 256, "approved", { anchor: "middle", size: 28, weight: 600, fill: C.green });
+    hide(saved);
+    const lost = txt(sStale, 900, 320, "“did my click get lost?”", { anchor: "middle", fill: C.red, size: 17 });
+    const wire = g(sStale);
+    line(wire, 456, 230, 744, 230, { dash: "8 7" });
+    txt(wire, 600, 214, "sync still on its way", { anchor: "middle", fill: C.muted, size: 13 });
+    const packet = el("circle", { cx: 462, cy: 230, r: 9, fill: C.yellow }, sStale);
+    const later = txt(sStale, 600, 262, "when it lands, the board catches up", { anchor: "middle", fill: C.muted, size: 13 });
+    const fixHead = txt(sStale, 600, 392, "design the screen for the gap", { anchor: "middle", weight: 600, size: 17 });
+    const fixes = [["optimistic update", "show the expected result at once"], ["poll or refresh", "ask again until it shows up"], ["push", "websockets or server-sent events"]]
+      .map(([a, b], i) => box(sStale, 150 + i * 310, 414, 280, 66, a, b, { stroke: C.green }));
+    hide(click, down, lost, wire, packet, later, fixHead, fixes);
+
+    /* ---------- scene 9: gains and costs ---------- */
+    const sPay = g();
+    const cs9 = box(sPay, 200, 90, 260, 66, "command service", "still takes approvals", { stroke: CMD });
+    const qs9 = box(sPay, 740, 90, 260, 66, "query service", "board still loads", { stroke: QRY });
+    const link = g(sPay);
+    line(link, 466, 123, 734, 123, { dash: "8 7" });
+    const cut = g(sPay);
+    txt(cut, 600, 131, "✕", { anchor: "middle", fill: C.red, size: 30, weight: 700 });
+    txt(cut, 600, 158, "sync fails", { anchor: "middle", fill: C.red, size: 13 });
+    const stale = txt(sPay, 870, 184, "up, but stale", { anchor: "middle", fill: C.yellow, weight: 600 });
+    const gainHead = txt(sPay, 100, 232, "you gain", { fill: C.green, weight: 600, size: 17 });
+    const payHead = txt(sPay, 640, 232, "you pay", { fill: C.red, weight: 600, size: 17 });
+    const gains = ["each side scales on its own", "one side can keep working without the other", "faster responses, more throughput", "heavy write batches barely disturb reads", "each side picks its own technology"]
+      .map((s, i) => chip(sPay, 100, 246 + i * 42, 460, s, { stroke: C.green, h: 32, size: 14 }));
+    const pays = ["far more cost and complexity", "the two sides can drift apart", "an update applied twice can corrupt reads", "schema changes must be coordinated", "tests must poll or retry, and get flaky"]
+      .map((s, i) => chip(sPay, 640, 246 + i * 42, 460, s, { stroke: C.red, h: 32, size: 14 }));
+    const verdict = txt(sPay, 600, 500, "only worth it when you truly need the left column", { anchor: "middle", fill: C.yellow, weight: 600, size: 17 });
+    hide(cs9, qs9, link, cut, stale, gainHead, payHead, gains, pays, verdict);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["1 · two models", "one datastore"], ["2 · two stores", "reads now lag writes"], ["3 · two services", "deploy and scale apart"]].map(([a, b], i) => {
+      const o = g(sRecap), x = 100 + i * 345;
+      box(o, x, 90, 310, 66, a, b, { stroke: i === 1 ? C.yellow : C.line, size: 17, subSize: 13 });
+      if (i) arrow(o, x - 31, 123, x - 5, 123);
+      return o;
+    });
+    const axis = txt(sRecap, 600, 188, "lightest to heaviest: climb only as far as your reads and writes force you", { anchor: "middle", fill: C.muted });
+    hide(recap, axis);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to([table, writes, reads, wa, ra], { autoAlpha: 1, stagger: 0.1 }, "<")
+      .to(bars, { autoAlpha: 1 })
+      .to(idx, { autoAlpha: 1, duration: 0.35, stagger: 0.35 }, "+=0.4")
+      .to(rBar, { attr: { width: 180 }, duration: 1.2 })
+      .to(faster, { autoAlpha: 1 })
+      .to(upkeep, { autoAlpha: 1 }, "+=0.2")
+      .to(wBar, { attr: { width: 600 }, duration: 1.2 })
+      .to(slower, { autoAlpha: 1 });
+
+    step();
+    tl.to(sOne, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(reqs, { autoAlpha: 1, duration: 0.25, stagger: 0.1 })
+      .to([hCmd, hQry], { autoAlpha: 1 })
+      .to(reqs, { x: (i) => reqs[i].dx, y: (i) => reqs[i].dy, duration: 0.7, stagger: 0.2, ease: "power2.inOut" })
+      .to(reqs.map((c) => c._rect), { stroke: (i) => (reqs[i].isCmd ? CMD : QRY), duration: 0.3 })
+      .to([wantCmd, wantQry], { autoAlpha: 1 })
+      .to(name, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sSort, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([...r1, ui, frame1], { autoAlpha: 1 })
+      .to([cm, toCm], { autoAlpha: 1 }, "+=0.2")
+      .to([qm, fromQm], { autoAlpha: 1 }, "+=0.6")
+      .to([db, toDb, fromDb], { autoAlpha: 1 }, "+=0.6")
+      .to(db._rect, { stroke: C.yellow, fill: C.yellowBg }, "+=0.4")
+      .to(neck, { autoAlpha: 1 });
+
+    step();
+    tl.to(sModel, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([...r2, cm3, qm3, a3, b3], { autoAlpha: 1 })
+      .to([ws, rs], { autoAlpha: 1, duration: 0.2 })
+      .to([ws, rs], { x: 0, duration: 0.9, ease: "power2.inOut" })
+      .to(wp, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(rp, { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "+=0.2")
+      .to(tech, { autoAlpha: 1 })
+      .to(gap, { autoAlpha: 1 }, "+=0.5");
+
+    step();
+    tl.to(sStore, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([...r3, mono], { autoAlpha: 1 })
+      .to(mono, { autoAlpha: 0, duration: 0.3 }, "+=0.8")
+      .to([cs, qs], { autoAlpha: 1, duration: 0.2 })
+      .to([cs, qs], { x: 0, duration: 0.9, ease: "power2.inOut" })
+      .to([csa, qsa, ws4, rs4, sync4], { autoAlpha: 1 })
+      .to(perks, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(copies.slice().reverse(), { autoAlpha: 1, duration: 0.3, stagger: 0.25 })
+      .to(many, { autoAlpha: 1 }, "<")
+      .to(price, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sSplit, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(pipe, { autoAlpha: 1 })
+      .to([evt, e1], { autoAlpha: 1 })
+      .to(e2, { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(evt, { x: 403, duration: 0.7, ease: "power2.inOut" }, "<")
+      .to(e3, { autoAlpha: 1, duration: 0.3 })
+      .to(evt, { x: 808, duration: 0.7, ease: "power2.inOut" }, "<")
+      .to(e4, { autoAlpha: 1 })
+      .to(f1, { autoAlpha: 1 }, "+=0.5")
+      .to(f2, { autoAlpha: 1 }, "+=0.4")
+      .to(f3, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(sEvt, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(wdb, { autoAlpha: 1 })
+      .to([cmd6, in6], { autoAlpha: 1 })
+      .to(tx, { autoAlpha: 1 })
+      .to([tBiz._rect, tOut._rect], { stroke: C.green, fill: C.greenBg }, "+=0.2")
+      .to(both, { autoAlpha: 1 }, "<")
+      .to(relay, { autoAlpha: 1 }, "+=0.5")
+      .to(pub, { autoAlpha: 1 })
+      .to(rows, { autoAlpha: 1, duration: 0.15, stagger: 0.1 }, "+=0.3")
+      .to(grow, { autoAlpha: 1 })
+      .to(poll, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sOut, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(cdc, { autoAlpha: 1 })
+      .to(cdcNote, { autoAlpha: 1 }, "+=0.4")
+      .to(cache, { autoAlpha: 1 }, "+=0.8")
+      .to(send, { autoAlpha: 1 }, "+=0.2")
+      .to(done, { autoAlpha: 1 }, "+=0.5")
+      .to(cacheNote, { autoAlpha: 1 }, "+=0.3")
+      .to(trig, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sAlt, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([pw.p, pr.p], { autoAlpha: 1 })
+      .to([click, down], { autoAlpha: 1 }, "+=0.2")
+      .to(pw.before, { autoAlpha: 0, duration: 0.2 }, "+=0.2")
+      .to(saved, { autoAlpha: 1, duration: 0.3 })
+      .to([wire, packet], { autoAlpha: 1 })
+      .to(pr.r, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "<")
+      .to(lost, { autoAlpha: 1 }, "<")
+      .to(packet, { attr: { cx: 640 }, duration: 1.8, ease: "none" })
+      .to(later, { autoAlpha: 1 })
+      .to([fixHead, ...fixes], { autoAlpha: 1, duration: 0.3, stagger: 0.25 }, "+=0.3");
+
+    step();
+    tl.to(sStale, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([cs9, qs9, link], { autoAlpha: 1 })
+      .to(cut, { autoAlpha: 1 }, "+=0.3")
+      .to(stale, { autoAlpha: 1 }, "+=0.2")
+      .to([gainHead, ...gains], { autoAlpha: 1, duration: 0.3, stagger: 0.15 }, "+=0.3")
+      .to([payHead, ...pays], { autoAlpha: 1, duration: 0.3, stagger: 0.15 }, "+=0.3")
+      .to(verdict, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sPay, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 })
+      .to(axis, { autoAlpha: 1 });
+  },
+});
+</script>
+</body>
+</html>

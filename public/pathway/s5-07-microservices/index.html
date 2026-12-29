@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Microservices</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s5-07-microservices",
+  minutes: 6,
+  credit: "After Richards & Ford, Fundamentals of Software Architecture, 2nd ed., ch. 18. The bank helpdesk example is invented.",
+  steps: [
+    { title: "One column rename, four teams stuck",
+      text: "A bank's helpdesk runs as four services that deploy separately but share one database. The access team renames a column, and the other three still read the old name. Now four teams must change, test and release together. Microservices pays a lot to stop this." },
+    { title: "Bounded context: share nothing",
+      text: "Each service covers one function and holds all it needs: code, schema, database, its own process. Parts inside may be tightly coupled, never to anything outside. So one shared <code>Employee</code> class gives way to copies, each with only what its service needs." },
+    { title: "One front door, with no business logic",
+      text: "Callers usually enter through an API layer, or gateway. It routes and handles cross-cutting work such as security and logging, never business rules. In front of it the UI can be one app, or micro-frontends: UI pieces paired with their backend services." },
+    { title: "“Micro” is a label, not a size",
+      text: "A boundary should capture a domain or a workflow. Look for one clear purpose, for data that must change in one transaction, and for pieces that chat constantly. The last two often argue for a bigger service. Expect to redraw: the first cut is rarely right." },
+    { title: "Each service owns its data",
+      text: "A database or schema per service is the norm. Others ask the owner through a contract, so a schema change stays at home. A few services that must write the same data may share it, as one broader context. Keep it to five or six: every change is then joint." },
+    { title: "Operations are the exception: share them",
+      text: "Logging, monitoring and circuit breakers do benefit from reuse. Put them in a <em>sidecar</em> that ships with every service, so one team can upgrade them everywhere. Link the sidecars through a service plane, such as Istio, and you have a <em>service mesh</em>." },
+    { title: "Sync or async, in any stack",
+      text: "Synchronous means the sender waits for the answer. Asynchronous usually means events and messages. With no central hub, each service must know which protocol the other speaks, so teams standardize on a few. The technology behind each service can differ." },
+    { title: "Coordinating without a global boss",
+      text: "Services can call each other directly (choreography), or one local orchestrator can hold the coupling. Avoid transactions across services: fix the boundaries instead. If you cannot, a <em>saga</em> undoes the finished steps when a later one fails." },
+    { title: "Three ways to glue it back together",
+      text: "Chatty services are usually cut too fine, so merge them. Heavy data sharing costs you change control and fault tolerance. A shared library is the quiet one: its code now sits in several contexts, so one change can break them all. Versioning only helps in part." },
+    { title: "What you buy and what you pay",
+      text: "It fits when functions and data split cleanly, such as one service per vital sign in a patient monitor. You get fault tolerance, scalability, elasticity, testability and easy change. You pay in performance: network calls, security checks and extra database trips." },
+    { title: "What to remember",
+      text: "A service is a bounded context made physical: its own code and data, deployed alone. Duplicate domain code, share operations, and redraw boundaries before reaching for a distributed transaction. Then try the four questions." },
+  ],
+  quiz: [
+    { q: "Two services each need an Employee type. What fits this style?",
+      options: ["A shared library that both import", "Each keeps its own copy with only the fields it needs", "Both read one employee table"], answer: 1,
+      why: "A shared type couples the contexts, so one change can break both." },
+    { q: "Two services keep needing one transaction. What is the first move?",
+      options: ["Add a saga with undo requests", "Run the transaction from the API gateway", "Redraw the boundary, maybe merging the two"], answer: 2,
+      why: "Needing transactions across services is a sign they are cut too fine." },
+    { q: "What belongs in the API layer?",
+      options: ["Routing, security and logging", "The approval rule for access requests", "The order of calls when someone leaves"], answer: 0,
+      why: "Business logic stays inside a bounded context." },
+    { q: "Which system is the best candidate for microservices?",
+      options: ["Most actions update everything in one transaction", "Functions and their data split into independent parts", "Every answer must come back as fast as possible"], answer: 1,
+      why: "The style feeds on modular functions and data, and it costs speed." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, hide, tl, step }) {
+    /* Database cylinder. Parts: ._body ._lid ._label */
+    function db(parent, cx, y, w, h, label, color = C.line) {
+      const n = g(parent), r = w / 2, ry = 12;
+      n._body = el("path", { d: `M${cx - r},${y + ry} v${h - 2 * ry} a${r},${ry} 0 0 0 ${w},0 v${-(h - 2 * ry)}`, fill: C.panel, stroke: color, "stroke-width": 1.5 }, n);
+      n._lid = el("ellipse", { cx, cy: y + ry, rx: r, ry, fill: C.panel, stroke: color, "stroke-width": 1.5 }, n);
+      n._label = txt(n, cx, y + h / 2 + 12, label, { anchor: "middle", size: 13, fill: C.muted });
+      return n;
+    }
+    const dashed = (parent, x, y, w, h, color = C.muted) => {
+      const r = rect(parent, x, y, w, h, { fill: "none", stroke: color, rx: 14 });
+      r.setAttribute("stroke-dasharray", "8 6");
+      return r;
+    };
+    const cross = (parent, x, y, size = 24) => txt(parent, x, y, "✕", { anchor: "middle", fill: C.red, size, weight: 700 });
+
+    /* ---------- scene 0: four services, one database ---------- */
+    const s0 = g();
+    const names0 = ["access", "tickets", "assets", "reports"];
+    const svc0 = names0.map((s, i) => box(s0, 80 + i * 273, 100, 220, 64, s + " service", "own team, own deploys", { size: 16 }));
+    const links0 = [[190, 420], [463, 540], [736, 660], [1009, 780]].map(([a, b]) => line(s0, a, 166, b, 322, { sw: 2 }));
+    const big = db(s0, 600, 310, 480, 170, "");
+    txt(big, 600, 372, "one database · table employee", { anchor: "middle", fill: C.muted });
+    ["id", "name"].forEach((s, i) => chip(s0, 395 + i * 90, 400, 80, s));
+    const col = chip(s0, 575, 400, 150, "");
+    const oldName = txt(col, 650, 420, "dept", { anchor: "middle", size: 13 });
+    const newName = txt(col, 650, 420, "department_id", { anchor: "middle", size: 13, fill: C.yellow, weight: 600 });
+    chip(s0, 735, 400, 90, "manager");
+    const renamer = txt(s0, 190, 196, "renames dept", { anchor: "end", fill: C.yellow, weight: 600 });
+    const fails = [1, 2, 3].map((i) => txt(s0, 190 + i * 273, 190, "✕ query fails", { anchor: i === 1 ? "end" : "start", fill: C.red, weight: 600 }));
+    const together = txt(s0, 600, 524, "all four now change, test and release together", { anchor: "middle", fill: C.red, size: 17, weight: 600 });
+    hide(svc0, links0, big, [...s0.children].filter((n) => n !== big), newName, renamer, fails, together);
+    gsap.set(oldName, { autoAlpha: 1 });
+
+    /* ---------- scene 1: bounded context ---------- */
+    const s1 = g();
+    const shared = g(s1);
+    rect(shared, 330, 78, 540, 62, { stroke: C.yellow });
+    txt(shared, 600, 104, "one shared Employee class", { anchor: "middle", weight: 600 });
+    txt(shared, 600, 126, "name · role · manager · desk phone · laptop tag", { anchor: "middle", size: 13, fill: C.muted });
+    const sharedLines = [[380, 230], [600, 600], [820, 970]].map(([a, b]) => line(s1, a, 142, b, 178, { stroke: C.yellow }));
+    const sharedOut = cross(s1, 900, 120, 34);
+    const contexts = [["tickets service", "name, desk phone", "tickets"], ["access service", "name, role, manager", "grants"], ["assets service", "name, laptop tag", "devices"]]
+      .map(([title, fields, data], i) => {
+        const x = 60 + i * 370, cx = x + 170;
+        const frame = g(s1);
+        dashed(frame, x, 180, 340, 330, C.blue);
+        txt(frame, cx, 210, title, { anchor: "middle", weight: 600, size: 17 });
+        txt(frame, cx, 232, "its own process: VM or container", { anchor: "middle", size: 12, fill: C.muted });
+        const code = g(frame);
+        rect(code, x + 40, 252, 260, 46);
+        txt(code, cx, 280, "its own business code", { anchor: "middle", size: 13, fill: C.muted });
+        const store = db(frame, cx, 396, 180, 92, "its own " + data);
+        const copy = box(s1, x + 40, 312, 260, 66, "Employee", fields, { stroke: C.green, subSize: 13 });
+        return { frame, copy, store };
+      });
+    const walls = [415, 785].map((x) => cross(s1, x, 354, 20));
+    const inside = txt(s1, 600, 537, "coupling stays inside the dashed line, never across it", { anchor: "middle", fill: C.yellow });
+    hide(shared, sharedLines, sharedOut, contexts.map((c) => [c.frame, c.copy]), walls, inside);
+
+    /* ---------- scene 2: API layer and frontends ---------- */
+    const s2 = g();
+    const monoLabel = txt(s2, 80, 118, "one frontend", { fill: C.muted });
+    const microLabel = txt(s2, 80, 118, "micro-frontends", { fill: C.green, weight: 600 });
+    const mono = g(s2);
+    box(mono, 390, 88, 420, 52, "one web app", "calls everything through the API layer");
+    arrow(mono, 600, 142, 600, 196);
+    const micro = ["tickets screens", "access screens", "assets screens"].map((s, i) => {
+      const n = g(s2), cx = 310 + i * 290;
+      box(n, cx - 100, 88, 200, 52, s, "UI piece", { stroke: C.green });
+      arrow(n, cx, 142, cx, 196, C.green);
+      return n;
+    });
+    const gate = g(s2);
+    rect(gate, 150, 200, 900, 96, { stroke: C.yellow });
+    txt(gate, 170, 226, "API layer (gateway)", { weight: 600 });
+    const duties = ["routing", "security", "logging", "monitoring"].map((s, i) => chip(gate, 170 + i * 140, 250, 126, s));
+    const down = ["tickets", "access", "assets"].map((s, i) => {
+      const n = g(s2), cx = 310 + i * 290;
+      arrow(n, cx, 298, cx, 382);
+      n._box = box(n, cx - 110, 386, 220, 66, s + " service", "code and data", { size: 16 });
+      return n;
+    });
+    const reqDot = el("circle", { cx: 600, cy: 146, r: 9, fill: C.yellow }, s2);
+    const rule = chip(s2, 800, 250, 210, "approval rule for access", { stroke: C.blue });
+    const ruleNo = cross(s2, 1028, 274, 22);
+    const ruleWhy = txt(s2, 600, 532, "a business rule lives in the service that owns it", { anchor: "middle", fill: C.green });
+    hide(monoLabel, microLabel, mono, micro, gate, down, reqDot, rule, ruleNo, ruleWhy);
+
+    /* ---------- scene 3: granularity ---------- */
+    const s3 = g();
+    const whole = g(s3);
+    rect(whole, 60, 100, 520, 340, { fill: C.greenBg, stroke: C.green, rx: 14 });
+    txt(whole, 320, 130, "one access service", { anchor: "middle", weight: 600, fill: C.green, size: 17 });
+    const spots = [[90, 160], [380, 160], [90, 344], [380, 344]];
+    const calls = [[262, 178, 374, 178], [374, 202, 262, 202], [160, 218, 160, 338], [480, 338, 480, 218], [234, 218, 406, 338], [406, 218, 234, 338], [262, 374, 374, 374]]
+      .map((p) => arrow(s3, ...p, C.red));
+    const tiny = ["check role", "check manager", "grant access", "record it"].map((s, i) => box(s3, spots[i][0], spots[i][1], 170, 56, s));
+    const netLabel = txt(s3, 320, 478, "cut too fine: every arrow is a network call", { anchor: "middle", fill: C.red });
+    const methodLabel = txt(s3, 320, 478, "same work, now quick method calls inside", { anchor: "middle", fill: C.green });
+    const guideHead = txt(s3, 650, 120, "Where to draw the line", { weight: 600, size: 17 });
+    const guides = [["purpose", "one significant behaviour per service"], ["transactions", "what must change together, stays together"], ["chatter", "services that talk constantly may be one"]]
+      .map(([a, b], i) => box(s3, 650, 142 + i * 88, 500, 70, a, b, { stroke: C.yellow, subSize: 14, size: 16 }));
+    const iterate = txt(s3, 900, 440, "then iterate, as you learn the domain", { anchor: "middle", fill: C.muted });
+    hide(whole, calls, tiny, netLabel, methodLabel, guideHead, guides, iterate);
+
+    /* ---------- scene 4: data ownership ---------- */
+    const s4 = g();
+    const reports = box(s4, 60, 160, 200, 60, "reports service", "needs staff data");
+    const owner = box(s4, 470, 160, 200, 60, "access service", "owns staff data");
+    const dbR = db(s4, 160, 290, 160, 100, "its own data");
+    const dbA = db(s4, 570, 290, 160, 100, "staff data");
+    const own = g(s4);
+    line(own, 160, 222, 160, 290);
+    line(own, 570, 222, 570, 290);
+    const peek = g(s4);
+    arrow(peek, 250, 222, 494, 312, C.red);
+    cross(peek, 374, 278);
+    txt(peek, 340, 330, "no direct read", { anchor: "middle", fill: C.red, size: 13 });
+    const ask = g(s4);
+    arrow(ask, 264, 190, 464, 190, C.green);
+    txt(ask, 364, 176, "asks, by contract", { anchor: "middle", fill: C.green, size: 14 });
+    txt(ask, 364, 214, "or replicates or caches it", { anchor: "middle", fill: C.muted, size: 13 });
+    const renamed = txt(s4, 570, 418, "rename a column here: only the owner changes", { anchor: "middle", fill: C.yellow, size: 14 });
+    const group = g(s4);
+    dashed(group, 800, 100, 350, 340, C.yellow);
+    txt(group, 975, 128, "one broader bounded context", { anchor: "middle", fill: C.yellow, weight: 600 });
+    ["email sender", "chat sender", "SMS sender"].forEach((s, i) => {
+      chip(group, 830, 148 + i * 46, 150, s);
+      line(group, 980, 163 + i * 46, 1060, 300);
+    });
+    db(group, 1060, 298, 140, 88, "delivery log");
+    txt(group, 975, 420, "at most five or six services", { anchor: "middle", size: 13, fill: C.muted });
+    const mono4 = txt(s4, 600, 506, "One database for all: connections run out, and when it stops, everything stops.", { anchor: "middle", fill: C.muted });
+    hide(reports, owner, dbR, dbA, own, peek, ask, renamed, group, mono4);
+
+    /* ---------- scene 5: sidecar and mesh ---------- */
+    const s5 = g();
+    const hosts = ["tickets", "access", "assets"].map((s, i) => {
+      const n = g(s5), x = 90 + i * 370;
+      rect(n, x, 90, 280, 216);
+      txt(n, x + 140, 116, s + " service", { anchor: "middle", weight: 600, size: 16 });
+      rect(n, x + 20, 130, 240, 40, { stroke: C.blue });
+      txt(n, x + 140, 155, "business code", { anchor: "middle", size: 13 });
+      return n;
+    });
+    const homemade = [["logging, version 1", "monitoring, version 3", "its own circuit breaker"],
+                      ["logging, version 4", "no monitoring yet", "its own circuit breaker"],
+                      ["logging, home-made", "monitoring, version 2", "no circuit breaker"]].map((set, i) => {
+      const n = g(s5);
+      set.forEach((s, k) => chip(n, 110 + i * 370, 186 + k * 38, 240, s, { h: 28, stroke: C.dimRed }));
+      return n;
+    });
+    const cars = [0, 1, 2].map((i) => {
+      const n = g(s5), x = 110 + i * 370;
+      n._rect = rect(n, x, 186, 240, 102, { stroke: C.yellow, sw: 2 });
+      txt(n, x + 120, 212, "sidecar", { anchor: "middle", fill: C.yellow, weight: 600 });
+      txt(n, x + 120, 242, "logging · monitoring", { anchor: "middle", size: 13 });
+      txt(n, x + 120, 264, "circuit breaker", { anchor: "middle", size: 13 });
+      return n;
+    });
+    const plane = g(s5);
+    [230, 600, 970].forEach((x) => line(plane, x, 290, x, 382, { stroke: C.yellow, sw: 2 }));
+    rect(plane, 90, 382, 1020, 56, { stroke: C.yellow });
+    txt(plane, 600, 416, "service plane: the sidecars joined together form the service mesh", { anchor: "middle", weight: 600 });
+    const control = chip(s5, 440, 452, 320, "one change: log level for every service", { stroke: C.green });
+    const discovery = txt(s5, 600, 524, "Service discovery, often part of the mesh, finds services and starts more instances under load.", { anchor: "middle", fill: C.muted, size: 14 });
+    hide(hosts, homemade, cars, plane, control, discovery);
+
+    /* ---------- scene 6: synchronous and asynchronous ---------- */
+    const s6 = g();
+    const syncHead = txt(s6, 90, 100, "synchronous: the sender waits", { weight: 600, size: 17 });
+    const tS = box(s6, 90, 116, 240, 64, "tickets service", "written in Python");
+    const aS = box(s6, 870, 116, 240, 64, "access service", "written in Java");
+    const ask6 = g(s6);
+    arrow(ask6, 336, 134, 864, 134, C.ink);
+    txt(ask6, 600, 124, "may this user reset the password?", { anchor: "middle", size: 14 });
+    const reply6 = g(s6);
+    arrow(reply6, 864, 166, 336, 166, C.green);
+    txt(reply6, 600, 188, "yes", { anchor: "middle", size: 14, fill: C.green });
+    const waitBar = rect(s6, 90, 192, 240, 10, { fill: C.yellow, stroke: C.yellow, rx: 3 });
+    gsap.set(waitBar, { scaleX: 0, transformOrigin: "0% 50%" });
+    const waiting = txt(s6, 90, 224, "waiting, can do nothing else for this request", { size: 13, fill: C.yellow });
+    const asyncHead = g(s6);
+    line(asyncHead, 90, 260, 1110, 260, { stroke: C.line });
+    txt(asyncHead, 90, 300, "asynchronous: send and carry on", { weight: 600, size: 17 });
+    const tA = box(s6, 90, 318, 240, 64, "tickets service", "written in Python");
+    const queue = g(s6);
+    rect(queue, 470, 318, 260, 64, { stroke: C.muted });
+    txt(queue, 600, 372, "message queue", { anchor: "middle", size: 12, fill: C.muted });
+    const nA = box(s6, 870, 318, 240, 64, "notify service", "written in .NET");
+    const hops = g(s6);
+    arrow(hops, 336, 350, 464, 350);
+    arrow(hops, 736, 350, 864, 350);
+    const event = chip(s6, 520, 324, 160, "ticket closed", { stroke: C.blue, h: 28 });
+    const goes = txt(s6, 210, 412, "already on the next job", { anchor: "middle", size: 13, fill: C.green });
+    const proto = txt(s6, 600, 488, "No central hub: each side has to know which protocol the other one speaks.", { anchor: "middle", fill: C.muted });
+    hide(syncHead, tS, aS, ask6, reply6, waiting, asyncHead, tA, queue, nA, hops, event, goes, proto);
+
+    /* ---------- scene 7: choreography, orchestration, saga ---------- */
+    const s7 = g();
+    const chorHead = txt(s7, 300, 96, "choreography: no one in charge", { anchor: "middle", weight: 600, size: 16 });
+    const chor = ["access", "assets", "tickets"].map((s, i) => box(s7, 60 + i * 180, 200, 120, 56, s));
+    const chorArrows = [0, 1].map((i) => arrow(s7, 184 + i * 180, 228, 236 + i * 180, 228, C.ink));
+    const chorNote = para(s7, 300, 300, 440, "A staff member leaves. Services stay decoupled, but handling errors and coordinating get harder.", { anchor: "middle", fill: C.muted });
+    const split = line(s7, 600, 90, 600, 450, { stroke: C.line });
+    const orchHead = txt(s7, 900, 96, "orchestration: a local mediator", { anchor: "middle", weight: 600, size: 16 });
+    const boss = box(s7, 800, 118, 200, 56, "offboarding", "only coordinates", { stroke: C.yellow });
+    const orch = ["access", "assets", "tickets"].map((s, i) => box(s7, 660 + i * 180, 270, 120, 56, s));
+    const orchArrows = [[840, 720], [900, 900], [960, 1080]].map(([a, b]) => arrow(s7, a, 178, b, 266, C.ink));
+    const done = txt(s7, 720, 352, "1. revoked", { anchor: "middle", fill: C.green, weight: 600 });
+    const failed = txt(s7, 900, 352, "2. failed", { anchor: "middle", fill: C.red, weight: 600 });
+    const undo = g(s7);
+    arrow(undo, 798, 156, 690, 262, C.orange);
+    txt(undo, 724, 190, "3. undo", { anchor: "end", fill: C.orange, weight: 600 });
+    const sagaName = txt(s7, 900, 396, "a saga: undo what already succeeded", { anchor: "middle", fill: C.orange });
+    const warn = g(s7);
+    rect(warn, 150, 464, 900, 64, { stroke: C.yellow });
+    txt(warn, 600, 491, "Better: redraw the boundary so one service owns the whole transaction.", { anchor: "middle", weight: 600 });
+    txt(warn, 600, 514, "If cross-service transactions are the main feature, pick another style.", { anchor: "middle", size: 14, fill: C.muted });
+    hide(chorHead, chor, chorArrows, chorNote, split, orchHead, boss, orch, orchArrows, done, failed, undo, sagaName, warn);
+
+    /* ---------- scene 8: common risks ---------- */
+    const s8 = g();
+    const cols = ["too much talk", "too much shared data", "shared code"].map((s, i) => {
+      const n = g(s8), x = 60 + i * 380;
+      rect(n, x, 90, 320, 420, { fill: "none" });
+      txt(n, x + 160, 122, s, { anchor: "middle", weight: 600, size: 17 });
+      return n;
+    });
+    const pts = [[130, 190], [310, 190], [130, 350], [310, 350]];
+    const mesh8 = [[0, 1], [2, 3], [0, 2], [1, 3], [0, 3], [1, 2]].map(([a, b]) => line(s8, ...pts[a], ...pts[b], { stroke: C.red, sw: 2 }));
+    const nodes8 = pts.map(([x, y]) => el("circle", { cx: x, cy: y, r: 24, fill: C.panel, stroke: C.ink, "stroke-width": 1.5 }, s8));
+    const users = g(s8);
+    for (let i = 0; i < 6; i++) {
+      const x = 462 + i * 51;
+      line(users, x + 15, 204, 600, 310);
+      rect(users, x, 174, 30, 30, { stroke: C.ink, rx: 4 });
+    }
+    const hog = db(s8, 600, 308, 180, 100, "one schema");
+    const libs = [0, 1, 2].map((i) => {
+      const n = g(s8), y = 160 + i * 84;
+      n._rect = rect(n, 850, y, 260, 66);
+      txt(n, 866, y + 38, "service " + "ABC"[i], { size: 14 });
+      n._lib = chip(n, 970, y + 18, 124, "common library");
+      return n;
+    });
+    const fixes = [["fix: merge the", "chatty services"], ["fix: consolidate the", "services that share"], ["safer: keep a copy", "in each context"]].map(([a, b], i) => {
+      const n = g(s8), x = 220 + i * 380;
+      txt(n, x, 456, a, { anchor: "middle", fill: C.green });
+      txt(n, x, 478, b, { anchor: "middle", fill: C.green });
+      return n;
+    });
+    hide(cols, mesh8, nodes8, users, hog, libs, fixes);
+
+    /* ---------- scene 9: what it buys, what it costs ---------- */
+    const s9 = g();
+    const fitHead = txt(s9, 600, 94, "Fits when functions and their data split cleanly", { anchor: "middle", weight: 600, size: 17 });
+    const row = ["tickets", "access", "assets", "search"].map((s, i) => box(s9, 80 + i * 220, 140, 170, 56, s));
+    const added = g(s9);
+    const addedBox = dashed(added, 960, 140, 170, 56, C.green);
+    addedBox.setAttribute("rx", 8);
+    txt(added, 1045, 173, "new: chatbot", { anchor: "middle", weight: 600, size: 14, fill: C.green });
+    const copies = [1, 2].map((k) => box(s9, 740 + k * 8, 140 + k * 14, 170, 56, "search", null, { stroke: C.green }));
+    const gains = [["testability", "changed tickets? test just that one"], ["fault tolerance", "access crashed, the others run on"],
+      ["deployability", "automated releases, one service at a time"], ["scale and elasticity", "add copies of only the busy one"], ["evolvability", "add one without touching the rest"]]
+      .map(([a, b], i) => {
+        const n = g(s9), x = 165 + i * 220;
+        txt(n, x, 260, a, { anchor: "middle", weight: 600, fill: C.green });
+        para(n, x, 284, 190, b, { anchor: "middle", size: 14, fill: C.muted });
+        return n;
+      });
+    const price = g(s9);
+    rect(price, 80, 370, 1050, 140, { stroke: C.red });
+    txt(price, 605, 402, "the price: performance", { anchor: "middle", weight: 600, fill: C.red, size: 17 });
+    const costs = ["slow network calls", "a security check at every endpoint", "several database calls per request"]
+      .map((s, i) => chip(price, 110 + i * 335, 420, 320, s, { stroke: C.red }));
+    const ease = txt(price, 605, 488, "eased by caching, replication and choosing choreography over orchestration", { anchor: "middle", size: 14, fill: C.muted });
+    hide(fitHead, row, added, copies, gains, price, costs, ease);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const s10 = g();
+    const recap = [["one context, one service", "own code, own data"], ["copy domain code", "share operations only"],
+                   ["no shared transactions", "fix the boundary first"], ["buys independence", "pays in performance"]].map(([a, b], i) =>
+      box(s10, 66 + i * 272, 92, 252, 78, a, b, { size: 16, subSize: 14, stroke: i === 3 ? C.yellow : C.line }));
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to(svc0, { autoAlpha: 1, stagger: 0.1 }, "<")
+      .to([...s0.children].filter((n) => !svc0.includes(n) && n !== renamer && n !== together && !fails.includes(n)), { autoAlpha: 1, duration: 0.3 })
+      .to(renamer, { autoAlpha: 1 }, "+=0.4")
+      .to(oldName, { autoAlpha: 0, duration: 0.3 })
+      .to(newName, { autoAlpha: 1, duration: 0.3 })
+      .to([col._rect, svc0[0]._rect], { stroke: C.yellow, duration: 0.3 }, "<")
+      .to(links0.slice(1), { stroke: C.red, duration: 0.3, stagger: 0.3 }, "+=0.3")
+      .to(svc0.slice(1).map((b) => b._rect), { stroke: C.red, fill: C.redBg, duration: 0.3, stagger: 0.3 }, "<")
+      .to(fails, { autoAlpha: 1, duration: 0.3, stagger: 0.3 }, "<")
+      .to(together, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(s0, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(contexts.map((c) => c.frame), { autoAlpha: 1, stagger: 0.15 })
+      .to([shared, ...sharedLines], { autoAlpha: 1 })
+      .to(sharedOut, { autoAlpha: 1 }, "+=0.9")
+      .to(sharedLines, { autoAlpha: 0, duration: 0.4 }, "+=0.5")
+      .to(shared, { autoAlpha: 0.4, duration: 0.4 }, "<")
+      .to(contexts.map((c) => c.copy), { autoAlpha: 1, stagger: 0.25 })
+      .to(walls, { autoAlpha: 1, stagger: 0.15 }, "+=0.2")
+      .to(inside, { autoAlpha: 1 }, "<");
+
+    step();
+    tl.to(s1, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([monoLabel, mono, gate, ...down], { autoAlpha: 1, stagger: 0.08 })
+      .to(reqDot, { autoAlpha: 1, duration: 0.2 })
+      .to(reqDot, { attr: { cy: 232 }, duration: 0.5 })
+      .to(reqDot, { attr: { cx: 310, cy: 298 }, duration: 0.4 })
+      .to(reqDot, { attr: { cy: 384 }, duration: 0.4 })
+      .to(reqDot, { autoAlpha: 0, duration: 0.2 })
+      .to(rule, { autoAlpha: 1 })
+      .to([rule._rect], { stroke: C.red, fill: C.redBg, duration: 0.3 }, "+=0.2")
+      .to(ruleNo, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(ruleNo, { autoAlpha: 0, duration: 0.2 }, "+=0.4")
+      .to(rule, { x: -305, y: 212, duration: 0.8, ease: "power2.inOut" })
+      .to(rule._rect, { stroke: C.green, fill: C.greenBg, duration: 0.3 })
+      .to(ruleWhy, { autoAlpha: 1 }, "<")
+      .to([mono, monoLabel], { autoAlpha: 0, duration: 0.3 }, "+=0.4")
+      .to([microLabel, ...micro], { autoAlpha: 1, stagger: 0.15 });
+
+    step();
+    tl.to(s2, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(tiny, { autoAlpha: 1, stagger: 0.1 })
+      .to(calls, { autoAlpha: 1, duration: 0.2, stagger: 0.12 })
+      .to(netLabel, { autoAlpha: 1 })
+      .to([guideHead, ...guides], { autoAlpha: 1, stagger: 0.45 }, "+=0.3")
+      .to([netLabel, ...calls], { autoAlpha: 0, duration: 0.3 }, "+=0.4")
+      .to(whole, { autoAlpha: 1 })
+      .to(methodLabel, { autoAlpha: 1 }, "<")
+      .to(iterate, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(s3, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([reports, owner, dbR, dbA, own], { autoAlpha: 1, stagger: 0.08 })
+      .to(peek, { autoAlpha: 1 }, "+=0.3")
+      .to(peek, { autoAlpha: 0, duration: 0.3 }, "+=0.8")
+      .to(ask, { autoAlpha: 1 })
+      .to([dbA._body, dbA._lid], { stroke: C.yellow, duration: 0.3 }, "+=0.5")
+      .to(renamed, { autoAlpha: 1 }, "<")
+      .to(group, { autoAlpha: 1 }, "+=0.7")
+      .to(mono4, { autoAlpha: 1 }, "+=0.5");
+
+    step();
+    tl.to(s4, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(hosts, { autoAlpha: 1, stagger: 0.1 })
+      .to(homemade, { autoAlpha: 1, stagger: 0.15 })
+      .to(homemade, { autoAlpha: 0, duration: 0.3 }, "+=1")
+      .to(cars, { autoAlpha: 1, stagger: 0.15 })
+      .to(plane, { autoAlpha: 1 }, "+=0.3")
+      .to(control, { autoAlpha: 1 }, "+=0.3")
+      .to(cars.map((c) => c._rect), { stroke: C.green, fill: C.greenBg, duration: 0.3, stagger: 0.12 })
+      .to(discovery, { autoAlpha: 1 });
+
+    step();
+    tl.to(s5, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([syncHead, tS, aS], { autoAlpha: 1, stagger: 0.08 })
+      .to(ask6, { autoAlpha: 1 })
+      .to(waiting, { autoAlpha: 1, duration: 0.2 })
+      .to(waitBar, { scaleX: 1, duration: 1.2, ease: "none" }, "<")
+      .to(reply6, { autoAlpha: 1 })
+      .to([asyncHead, tA, queue, nA, hops], { autoAlpha: 1, stagger: 0.06 }, "+=0.3")
+      .to(event, { autoAlpha: 1, x: -390, duration: 0.01 })
+      .to(event, { x: 0, duration: 0.7, ease: "power2.inOut" }, "+=0.2")
+      .to(goes, { autoAlpha: 1 }, "<")
+      .to(event, { x: 390, y: 68, duration: 0.7, ease: "power2.inOut" }, "+=0.5")
+      .to(proto, { autoAlpha: 1 });
+
+    step();
+    tl.to(s6, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([chorHead, ...chor], { autoAlpha: 1, duration: 0.3, stagger: 0.08 })
+      .to(chorArrows, { autoAlpha: 1, duration: 0.3, stagger: 0.25 })
+      .to(chorNote, { autoAlpha: 1 })
+      .to([split, orchHead, boss, ...orch, ...orchArrows], { autoAlpha: 1, duration: 0.3, stagger: 0.05 }, "+=0.2")
+      .to(done, { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(orch[0]._rect, { stroke: C.green, fill: C.greenBg, duration: 0.3 }, "<")
+      .to(failed, { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(orch[1]._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "<")
+      .to(undo, { autoAlpha: 1 }, "+=0.3")
+      .to(orch[0]._rect, { stroke: C.orange, fill: C.panel, duration: 0.3 })
+      .to(sagaName, { autoAlpha: 1 }, "<")
+      .to(warn, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(s7, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(cols[0], { autoAlpha: 1 })
+      .to(nodes8, { autoAlpha: 1, duration: 0.2 }, "<")
+      .to(mesh8, { autoAlpha: 1, duration: 0.2, stagger: 0.1 })
+      .to(fixes[0], { autoAlpha: 1 })
+      .to([cols[1], users, hog], { autoAlpha: 1 }, "+=0.2")
+      .to([hog._body, hog._lid], { stroke: C.red, duration: 0.3 }, "+=0.2")
+      .to(fixes[1], { autoAlpha: 1 })
+      .to([cols[2], ...libs], { autoAlpha: 1 }, "+=0.2")
+      .to(libs[0]._lib._rect, { stroke: C.yellow, fill: C.yellowBg, duration: 0.3 }, "+=0.3")
+      .to(libs.map((n) => n._rect), { stroke: C.red, fill: C.redBg, duration: 0.3, stagger: 0.15 })
+      .to(fixes[2], { autoAlpha: 1 });
+
+    step();
+    tl.to(s8, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([fitHead, ...row], { autoAlpha: 1, duration: 0.3, stagger: 0.07 })
+      .to(row[0]._rect, { stroke: C.yellow, duration: 0.3 })
+      .to(gains[0], { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(row[1]._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "+=0.2")
+      .to(gains[1], { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(gains[2], { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(copies, { autoAlpha: 1, duration: 0.3, stagger: 0.15 }, "+=0.2")
+      .to(gains[3], { autoAlpha: 1, duration: 0.3 }, "<")
+      .to([added, gains[4]], { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(price, { autoAlpha: 1 }, "+=0.4")
+      .to(costs, { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "<0.1")
+      .to(ease, { autoAlpha: 1 });
+
+    step();
+    tl.to(s9, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 });
+  },
+});
+</script>
+</body>
+</html>

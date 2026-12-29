@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Architectural decisions and ADRs</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s4-09-decisions-and-adrs",
+  minutes: 6,
+  credit: "After Richards & Ford, Fundamentals of Software Architecture, 2nd ed., ch. 21. The helpdesk assistant example and its ADRs are invented.",
+  steps: [
+    { title: "One question, lost three ways",
+      text: "A helpdesk team must settle how its assistant changes accounts. First nobody decides. Then nobody knows why it was decided. Then people miss it in email. These are three decision antipatterns, and fixing one usually walks you into the next." },
+    { title: "Covering your assets: decide in time",
+      text: "Fear of being wrong makes an architect stall. Decide at the last responsible moment: when waiting costs more than the risk of deciding. And work closely with the teams, so a bad call surfaces quickly and you can adjust it." },
+    { title: "Groundhog Day: give both whys",
+      text: "Without the why, a decision is argued again and again. Give a technical and a business reason, picking what your stakeholders care about. If you cannot find any business value, reconsider whether to make the decision at all." },
+    { title: "Which decisions are architectural",
+      text: "Naming a technology does not make a choice merely technical. It is <em>architecturally significant</em> (Michael Nygard's term) when it affects any of these five. A technology picked because responsiveness matters is an architectural decision." },
+    { title: "The record: what was decided",
+      text: "An architectural decision record (ADR) is a short text file, one or two pages, on one decision. Say what forced it and what the options were. State the decision as a command, \"We will\", not \"I think\", and give the full why." },
+    { title: "The record: costs, checks, history",
+      text: "Consequences holds the good and the bad, so trade-offs are not argued twice. The authors add two sections. Compliance says how the decision is checked, by hand or by a fitness function. Notes says who wrote and approved it, and when." },
+    { title: "Status: comment, approve, replace",
+      text: "You can add a Request for Comments status with a deadline for feedback. Agree up front what you may approve alone. When an accepted decision changes, a new ADR supersedes the old one and each names the other. A proposed one is just edited." },
+    { title: "Email: send a link, keep one home",
+      text: "Copies in inboxes become rival records that drop the why and go stale. Mail the context and a link, to those directly affected. Give each ADR its own file or page. In a large company, prefer a shared ADR repo or wiki: not everyone can read the code repo." },
+    { title: "Standards and old systems need a why",
+      text: "ADRs also document the architecture. For a standard, writing the why tests it: if you cannot justify it, perhaps drop it. For a running system, record the big decisions and question them. If the author has left, weigh the options yourself." },
+    { title: "Asking an LLM to decide",
+      text: "The authors argue that an LLM leans to the probable answer and \"best practice\", which cannot settle a decision that depends on your context. In their experiments, the best it did was outline trade-offs and help spot missed ones." },
+    { title: "What to remember",
+      text: "Decide when waiting costs more than deciding. Justify it for the business as well as the system. Record it in one place, link to it, and supersede it when it changes. Then try the four questions." },
+  ],
+  quiz: [
+    { q: "A team keeps reopening a settled decision. What is likely missing?",
+      options: ["An email to everyone", "The justification, business side too", "A newer framework"], answer: 1,
+      why: "People re-argue what they do not know the reason for." },
+    { q: "When is the last responsible moment to decide?",
+      options: ["As soon as the question comes up", "Once every unknown is resolved", "When waiting costs more than the risk"], answer: 2,
+      why: "Earlier you know too little; later the teams are held up." },
+    { q: "A decision in an accepted ADR changes. What do you do?",
+      options: ["Write a new ADR that supersedes it", "Edit the old ADR in place", "Delete the old ADR"], answer: 0,
+      why: "The trail keeps what was decided, and why it changed." },
+    { q: "What is a good use of an LLM in an architecture decision?",
+      options: ["Picking the option by best practice", "Listing trade-offs you may have missed", "Approving the ADR"], answer: 1,
+      why: "It has knowledge; the choice needs your context." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, prepDraw, tl, step }) {
+    /* ---------- scene 0: one question, three failures ---------- */
+    const sThree = g();
+    const question = chip(sThree, 330, 78, 540, "“Should the assistant change accounts in the directory itself?”", { stroke: C.blue, h: 40, size: 15 });
+    const cards = [["March", "nobody dares to choose"], ["June", "decided, no why written down"], ["September", "announced by email"]].map(([when, what], i) => {
+      const o = g(sThree), x = 60 + i * 390;
+      rect(o, x, 150, 300, 260);
+      txt(o, x + 20, 180, when, { fill: C.muted, size: 13 });
+      txt(o, x + 20, 204, what, { weight: 600 });
+      return o;
+    });
+    const stalls = ["“let's wait”", "“we need more data”", "“ask again next month”"].map((s, i) => chip(sThree, 100, 232 + i * 44, 220, s));
+    const redo = ["first debate", "same debate again", "and again"].map((s, i) => chip(sThree, 490, 232 + i * 44, 220, s, { stroke: C.orange }));
+    const mails = [0, 1, 2].map((i) => {
+      const o = g(sThree), x = 890 + i * 70, y = 240 + i * 14;
+      rect(o, x, y, 100, 62, { rx: 3, stroke: C.muted });
+      el("path", { d: `M${x},${y} L${x + 50},${y + 32} L${x + 100},${y}`, fill: "none", stroke: C.muted, "stroke-width": 1.5 }, o);
+      return o;
+    });
+    const fails = ["the teams are held up", "no final answer", "a new developer never saw it"]
+      .map((s, i) => txt(sThree, 210 + i * 390, 388, s, { anchor: "middle", fill: C.red, size: 14 }));
+    const names = ["Covering your assets", "Groundhog Day", "Email-driven architecture"]
+      .map((s, i) => txt(sThree, 210 + i * 390, 452, s, { anchor: "middle", fill: C.yellow, weight: 600, size: 18 }));
+    const nexts = [0, 1].map((i) => {
+      const o = g(sThree), x = 366 + i * 390;
+      arrow(o, x, 446, x + 78, 446, C.yellow);
+      txt(o, x + 39, 434, "fix it, then", { anchor: "middle", size: 12, fill: C.muted });
+      return o;
+    });
+    hide(question, cards, stalls, redo, mails, fails, names, nexts);
+
+    /* ---------- scene 1: last responsible moment ---------- */
+    const sWhen = g();
+    const axes = g(sWhen);
+    line(axes, 110, 460, 720, 460);
+    line(axes, 110, 460, 110, 120);
+    txt(axes, 415, 486, "time spent before deciding", { anchor: "middle", fill: C.muted, size: 13 });
+    const cost = prepDraw(el("path", { d: "M130,440 C350,420 500,330 690,150", fill: "none", stroke: C.ink, "stroke-width": 2.5 }, sWhen));
+    const costLabel = txt(sWhen, 706, 136, "cost of deferring", { anchor: "end", size: 14 });
+    const risk = el("path", { d: "M130,150 C320,330 470,420 690,440", fill: "none", stroke: C.orange, "stroke-width": 2.5, "stroke-dasharray": "8 6" }, sWhen);
+    const riskLabel = txt(sWhen, 124, 104, "risk of deciding wrong", { fill: C.orange, size: 14 });
+    const moment = g(sWhen);
+    line(moment, 410, 130, 410, 460, { stroke: C.yellow, dash: "4 5" });
+    el("circle", { cx: 410, cy: 361, r: 8, fill: C.yellow }, moment);
+    txt(moment, 410, 118, "last responsible moment", { anchor: "middle", fill: C.yellow, weight: 600 });
+    const early = txt(sWhen, 250, 520, "earlier: too little is known", { anchor: "middle", fill: C.muted, size: 13 });
+    const late = txt(sWhen, 580, 520, "later: teams wait, analysis paralysis", { anchor: "middle", fill: C.muted, size: 13 });
+    const collab = g(sWhen);
+    txt(collab, 990, 130, "work it out together", { anchor: "middle", weight: 600 });
+    box(collab, 860, 150, 260, 60, "architect");
+    box(collab, 860, 380, 260, 60, "development team", "knows the technical details");
+    const down = g(sWhen);
+    arrow(down, 930, 216, 930, 374);
+    txt(down, 920, 298, "decision", { anchor: "end", size: 13, fill: C.muted });
+    const up = g(sWhen);
+    arrow(up, 1050, 374, 1050, 216, C.yellow);
+    txt(up, 1040, 270, "what does", { anchor: "end", size: 13, fill: C.yellow });
+    txt(up, 1040, 288, "not work", { anchor: "end", size: 13, fill: C.yellow });
+    hide(axes, cost, costLabel, risk, riskLabel, moment, early, late, collab, down, up);
+
+    /* ---------- scene 2: technical and business why ---------- */
+    const sWhy = g();
+    const dec = box(sWhy, 330, 80, 540, 56, "Send account changes through the access service", null, { stroke: C.blue, size: 16 });
+    const toTech = arrow(sWhy, 470, 140, 370, 196), toBiz = arrow(sWhy, 730, 140, 830, 196);
+    const tech = g(sWhy);
+    rect(tech, 130, 200, 440, 116, { stroke: C.green });
+    txt(tech, 150, 230, "technical why", { weight: 600, fill: C.green });
+    para(tech, 150, 260, 400, "Permission checks and the audit log live in one place instead of in every tool.");
+    const gap = g(sWhy);
+    const gapBox = rect(gap, 630, 200, 440, 116, { fill: "none", stroke: C.red });
+    gapBox.setAttribute("stroke-dasharray", "7 5");
+    txt(gap, 850, 264, "why should the business pay for this?", { anchor: "middle", fill: C.red });
+    const biz = g(sWhy);
+    rect(biz, 630, 200, 440, 116, { stroke: C.green });
+    txt(biz, 650, 230, "business why", { weight: 600, fill: C.green });
+    para(biz, 650, 260, 400, "New tools need no security review of their own, so they reach staff sooner.");
+    const kindsTitle = txt(sWhy, 600, 374, "four common business reasons", { anchor: "middle", fill: C.muted, size: 13 });
+    const kinds = ["cost", "time to market", "user satisfaction", "strategic positioning"].map((s, i) => chip(sWhy, 150 + i * 230, 390, 210, s, { h: 36, size: 14 }));
+    const litmus = txt(sWhy, 600, 490, "no business value at all?  reconsider the decision", { anchor: "middle", fill: C.yellow, size: 16 });
+    hide(dec, toTech, toBiz, tech, gap, biz, kindsTitle, kinds, litmus);
+
+    /* ---------- scene 3: architectural significance ---------- */
+    const sSig = g();
+    const cols = [
+      ["structure", "the styles and patterns in use", "split the assistant into a chat service and an action service"],
+      ["characteristics", "the qualities that matter for this system", "replies must start fast, because staff are waiting"],
+      ["dependencies", "coupling between parts", "the assistant relies on the access service to act"],
+      ["interfaces", "how parts are reached, and their contracts", "how the ticket API is versioned and retired"],
+      ["construction techniques", "platforms, frameworks, tools, processes", "the agent framework the team builds on"],
+    ].map(([name, what, ex], i) => {
+      const o = g(sSig), x = 50 + i * 223;
+      o._rect = rect(o, x, 180, 208, 220);
+      txt(o, x + 104, 208, name, { anchor: "middle", weight: 600 });
+      para(o, x + 14, 236, 182, what, { size: 13, fill: C.muted });
+      line(o, x + 14, 292, x + 194, 292, { stroke: C.line });
+      para(o, x + 14, 318, 182, ex, { size: 14 });
+      return o;
+    });
+    const ask = txt(sSig, 600, 96, "“that is just a technical choice”", { anchor: "middle", fill: C.muted });
+    const tech1 = chip(sSig, 505, 112, 190, "a streaming API", { stroke: C.blue, h: 34, size: 14 });
+    const why1 = txt(sSig, 377, 486, "picked for responsiveness", { anchor: "middle", size: 13, fill: C.yellow });
+    const ours = chip(sSig, 505, 432, 190, "our decision", { stroke: C.yellow, h: 34, size: 14 });
+    hide(cols, ask, tech1, why1, ours);
+
+    /* ---------- scene 4: the ADR, built section by section ---------- */
+    const sAdr = g();
+    const doc = rect(sAdr, 50, 75, 760, 465, { rx: 6 });
+    const hl = el("rect", { x: 58, y: 82, width: 744, height: 34, rx: 6, fill: "none", stroke: C.yellow, "stroke-width": 1.5 }, sAdr);
+    function section(label, labelY, sepY, note_, draw) {
+      const o = g(sAdr);
+      if (sepY) line(o, 70, sepY, 790, sepY, { stroke: C.line });
+      if (label) txt(o, 70, labelY, label, { weight: 600, size: 14, fill: C.muted });
+      draw(o);
+      line(o, 814, labelY - 5, 832, labelY - 5, { stroke: C.muted });
+      para(o, 842, labelY, 310, note_, { size: 14, fill: C.muted });
+      return o;
+    }
+    const aTitle = section("", 104, 0, "numbered, short, no doubt what it is about", (o) =>
+      txt(o, 70, 105, "ADR 12. Account changes go through the access service", { size: 18, weight: 600 }));
+    const aStatus = section("Status", 148, 124, "Proposed, Accepted or Superseded", (o) =>
+      txt(o, 210, 148, "Accepted", { fill: C.green, weight: 600 }));
+    const aContext = section("Context", 188, 164, "what forces the decision, and the options; long analysis goes in an Alternatives section", (o) =>
+      para(o, 210, 188, 570, "The helpdesk assistant must unlock accounts and reset passwords. It could write to the user directory itself, or call the access service."));
+    const aDecision = section("Decision", 250, 226, "a command, not an opinion, with the full justification", (o) => {
+      txt(o, 210, 250, "We will send every account change through the access service.", { weight: 600 });
+      para(o, 210, 274, 570, "Permission checks and the audit log stay in one place, and new tools need no security review of their own, so they reach staff sooner.");
+    });
+    const aCons = section("Consequences", 336, 312, "good and bad, so you can see whether the downsides outweigh the gains", (o) => {
+      txt(o, 210, 336, "+ one place to check and audit", { fill: C.green });
+      txt(o, 210, 358, "− one more network call on every change", { fill: C.red });
+      txt(o, 210, 380, "− service down means no unlocks: accepted for the audit trail", { fill: C.red });
+    });
+    const aComp = section("Compliance", 420, 396, "how it is governed: manual review or an automated check", (o) =>
+      para(o, 210, 420, 570, "A fitness function in the pipeline fails the build if the assistant’s code imports the directory client."));
+    const aNotes = section("Notes", 486, 462, "useful even when Git already keeps the history", (o) => {
+      txt(o, 210, 486, "Author: helpdesk lead. Approved by: review board.");
+      txt(o, 210, 510, "Approved and last modified: 12 March 2026.");
+    });
+    hide(doc, hl, aTitle, aStatus, aContext, aDecision, aCons, aComp, aNotes);
+
+    /* ---------- scene 5: status over time ---------- */
+    const sStat = g();
+    const rfc = box(sStat, 70, 82, 280, 68, "Request for Comments", "reviewers reply by 9 March", { stroke: C.blue });
+    const prop = box(sStat, 460, 82, 280, 68, "Proposed", "waits for a higher approval", { stroke: C.yellow });
+    const acc = box(sStat, 850, 82, 280, 68, "Accepted", "ready to implement", { stroke: C.green });
+    const s1 = g(sStat), s2 = g(sStat), alone = g(sStat);
+    arrow(s1, 356, 116, 454, 116);
+    arrow(s2, 746, 116, 844, 116);
+    el("path", { d: "M210,154 L210,200 L990,200 L990,164", fill: "none", stroke: C.muted, "stroke-width": 2, "stroke-dasharray": "6 5" }, alone);
+    arrow(alone, 990, 166, 990, 154);
+    txt(alone, 600, 190, "if you may approve it alone", { anchor: "middle", size: 13, fill: C.muted });
+    const gateTitle = txt(sStat, 70, 252, "someone higher must approve when:", { size: 14, fill: C.yellow, weight: 600 });
+    const gates = [[70, "cost is over the agreed limit"], [440, "it affects other teams or systems"], [810, "it has security implications"]]
+      .map(([x, s]) => chip(sStat, x, 268, 320, s, { stroke: C.yellow, h: 36, size: 14 }));
+    const old = g(sStat);
+    const oldRect = rect(old, 90, 350, 420, 100);
+    txt(old, 110, 384, "ADR 12. Account changes via the access service", { weight: 600 });
+    const oldAcc = txt(old, 110, 420, "Status: Accepted", { fill: C.green });
+    const oldSup = txt(old, 110, 420, "Status: Superseded by 31", { fill: C.orange });
+    const neu = g(sStat);
+    rect(neu, 690, 350, 420, 100, { stroke: C.green });
+    txt(neu, 710, 384, "ADR 31. Account changes via a new platform", { weight: 600 });
+    txt(neu, 710, 420, "Status: Accepted, supersedes 12", { fill: C.green });
+    const link = g(sStat);
+    arrow(link, 516, 385, 684, 385, C.orange);
+    arrow(link, 684, 418, 516, 418, C.green);
+    const trail = txt(sStat, 600, 500, "the trail answers “why did we drop the access service?”", { anchor: "middle", fill: C.muted });
+    hide(rfc, prop, acc, s1, s2, alone, gateTitle, gates, old, oldSup, neu, link, trail);
+
+    /* ---------- scene 6: email and one system of record ---------- */
+    const sMail = g();
+    const badHead = txt(sMail, 285, 98, "decision pasted into the email", { anchor: "middle", fill: C.red, weight: 600 });
+    const src = chip(sMail, 165, 116, 240, "“we have decided to…”", { h: 36, size: 14 });
+    const copies = ["full copy", "why cut off", "old version", "never read"].map((s, i) => {
+      const o = g(sMail), x = 50 + i * 122;
+      arrow(o, 285, 156, x + 52, 236, C.red);
+      rect(o, x, 240, 104, 70, { rx: 3, stroke: C.red });
+      txt(o, x + 52, 280, s, { anchor: "middle", size: 13 });
+      return o;
+    });
+    const rival = txt(sMail, 285, 350, "four records, and which one is right?", { anchor: "middle", fill: C.red, size: 14 });
+    const good = g(sMail);
+    rect(good, 650, 80, 470, 90, { stroke: C.green });
+    txt(good, 670, 108, "to those directly affected:", { size: 13, fill: C.muted });
+    txt(good, 670, 132, "“A decision on account changes affects you.");
+    txt(good, 670, 154, "It is here: ‹link›”");
+    const toHome = arrow(sMail, 885, 174, 885, 214, C.green);
+    const home = g(sMail);
+    rect(home, 650, 218, 470, 310);
+    txt(home, 670, 248, "one home: shared ADR repo or wiki", { weight: 600 });
+    [[670, 284, "application/", ""], [700, 316, "common/", "applies to every application"], [700, 348, "helpdesk/", "this application only"],
+     [670, 390, "integration/", "between systems and services"], [670, 482, "enterprise/", "global, every system"]].forEach(([x, y, dir, what]) => {
+      txt(home, x, y, dir, { fill: C.blue, weight: 600 });
+      txt(home, 840, y, what, { size: 13, fill: C.muted });
+    });
+    const filed = chip(sMail, 700, 408, 220, "ADR 12, one file", { stroke: C.yellow, h: 34, size: 14 });
+    const folderNote = txt(sMail, 285, 450, "folder names are suggestions: keep them consistent", { anchor: "middle", fill: C.muted, size: 13 });
+    hide(badHead, src, copies, rival, good, toHome, home, filed, folderNote);
+
+    /* ---------- scene 7: standards and existing systems ---------- */
+    const sOld = g();
+    const stdHead = g(sOld);
+    txt(stdHead, 310, 96, "a new standard", { anchor: "middle", weight: 600, size: 17 });
+    box(stdHead, 110, 114, 400, 52, "“every service logs a request ID”", null, { stroke: C.blue });
+    const stdRows = [["context", "what forces it on us?"], ["decision", "what it is, and why it must exist"], ["consequences", "what following it costs"]].map(([a, b], i) => {
+      const o = g(sOld), y = 194 + i * 62;
+      rect(o, 110, y, 400, 46);
+      txt(o, 126, y + 28, a, { weight: 600, size: 14 });
+      txt(o, 244, y + 28, b, { size: 14, fill: C.muted });
+      return o;
+    });
+    const stdOut = [chip(sOld, 110, 400, 400, "good reason: developers more likely to follow it", { stroke: C.green, h: 36 }),
+                    chip(sOld, 110, 450, 400, "no good reason: perhaps do not set it", { stroke: C.red, h: 36 })];
+    const exHead = g(sOld);
+    line(exHead, 600, 90, 600, 510, { stroke: C.line });
+    txt(exHead, 890, 96, "a system already in production", { anchor: "middle", weight: 600, size: 17 });
+    box(exHead, 690, 114, 400, 52, "chat history sits in the ticketing database", null, { stroke: C.blue });
+    const exSteps = [["why?", "its author left long ago"], ["weigh other options", "what would each one cost?"]].map(([a, b], i) => {
+      const o = g(sOld), y = 206 + i * 96;
+      arrow(o, 890, y - 36, 890, y - 4);
+      box(o, 740, y, 300, 58, a, b, { stroke: i ? C.line : C.yellow });
+      return o;
+    });
+    const exOut = [chip(sOld, 690, 420, 190, "confirm the choice", { stroke: C.green, h: 36 }),
+                   chip(sOld, 900, 420, 190, "or show it is wrong", { stroke: C.orange, h: 36 })];
+    const exFork = g(sOld);
+    arrow(exFork, 860, 364, 785, 416);
+    arrow(exFork, 920, 364, 995, 416);
+    const exKeep = txt(sOld, 890, 496, "either way, the why is now written down", { anchor: "middle", fill: C.muted, size: 14 });
+    hide(stdHead, stdRows, stdOut, exHead, exSteps, exOut, exFork, exKeep);
+
+    /* ---------- scene 8: what an LLM can do for a decision ---------- */
+    const sLlm = g();
+    const lq = chip(sLlm, 340, 76, 520, "“One tool server for the assistant, or one per system?”", { h: 40, size: 15 });
+    const llm = box(sLlm, 70, 150, 300, 70, "LLM", "has plenty of knowledge", { stroke: C.blue, size: 17, subSize: 13 });
+    const toList = arrow(sLlm, 220, 224, 220, 276, C.blue);
+    const list = g(sLlm);
+    rect(list, 70, 280, 300, 200, { stroke: C.green });
+    txt(list, 90, 310, "trade-offs to check", { weight: 600, fill: C.green });
+    const items = ["one server: fewer network hops", "several: easier to change alone", "did you miss: shared credentials?"]
+      .map((s, i) => txt(sLlm, 90, 350 + i * 40, s, { size: 14 }));
+    const bp = g(sLlm);
+    const bpArrow = arrow(bp, 376, 185, 456, 185, C.blue);
+    const bpBox = box(bp, 460, 150, 270, 70, "“best practice is…”", "the most probable answer");
+    const strike = g(sLlm);
+    line(strike, 472, 162, 718, 208, { stroke: C.red, sw: 3 });
+    txt(strike, 595, 246, "does not decide architecture", { anchor: "middle", fill: C.red, size: 14 });
+    const youHead = txt(sLlm, 975, 150, "you, with your context", { anchor: "middle", weight: 600, fill: C.yellow });
+    const chain = [["business concern", "staff tools must change fast"], ["characteristic", "maintainability comes first"], ["decision", "one tool server per system"]].map(([a, b], i) => {
+      const o = g(sLlm), y = 170 + i * 112;
+      if (i) arrow(o, 975, y - 46, 975, y - 4, C.yellow);
+      box(o, 830, y, 290, 62, a, b, { stroke: C.yellow, subSize: 13 });
+      return o;
+    });
+    const feed = g(sLlm);
+    arrow(feed, 376, 313, 824, 313, C.green);
+    txt(feed, 600, 302, "input to your analysis, not the answer", { anchor: "middle", size: 13, fill: C.muted });
+    hide(lq, llm, toList, list, items, bp, strike, youHead, chain, feed);
+
+    /* ---------- scene 9: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["decide in time", false], ["give both whys", true], ["write the record", false], ["link to one home", false]].map(([s, hot], i) => {
+      const o = g(sRecap), x = 75 + i * 275;
+      rect(o, x, 96, 225, 62, { stroke: hot ? C.yellow : C.line, sw: hot ? 2.5 : 1.5 });
+      txt(o, x + 112, 133, s, { anchor: "middle", size: 17, weight: hot ? 600 : 400, fill: hot ? C.yellow : C.ink });
+      if (i) arrow(o, x - 45, 127, x - 5, 127);
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to(question, { autoAlpha: 1 }, "<")
+      .to([cards[0], ...stalls], { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to([fails[0], names[0]], { autoAlpha: 1 })
+      .to([nexts[0], cards[1], ...redo], { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to([fails[1], names[1]], { autoAlpha: 1 })
+      .to([nexts[1], cards[2], ...mails], { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to([fails[2], names[2]], { autoAlpha: 1 });
+
+    step();
+    tl.to(sThree, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(axes, { autoAlpha: 1 })
+      .to([cost, costLabel], { autoAlpha: 1, duration: 0.2 })
+      .to(cost, { strokeDashoffset: 0, duration: 1 }, "<")
+      .to([risk, riskLabel], { autoAlpha: 1, duration: 0.7 })
+      .to(moment, { autoAlpha: 1 })
+      .to([early, late], { autoAlpha: 1, stagger: 0.2 })
+      .to([collab, down], { autoAlpha: 1, stagger: 0.2 }, "+=0.3")
+      .to(up, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(sWhen, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(dec, { autoAlpha: 1 })
+      .to([toTech, tech], { autoAlpha: 1, stagger: 0.15 })
+      .to([toBiz, gap], { autoAlpha: 1, stagger: 0.15 }, "+=0.4")
+      .to([kindsTitle, ...kinds], { autoAlpha: 1, duration: 0.3, stagger: 0.12 }, "+=0.6")
+      .to(kinds[1]._rect, { stroke: C.green, fill: C.greenBg, duration: 0.3 }, "+=0.3")
+      .to(gap, { autoAlpha: 0, duration: 0.3 }, "+=0.2")
+      .to(biz, { autoAlpha: 1 })
+      .to(litmus, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sWhy, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(cols, { autoAlpha: 1, duration: 0.3, stagger: 0.18 })
+      .to([ask, tech1], { autoAlpha: 1 }, "+=0.3")
+      .to(tech1, { x: -223, y: 320, duration: 1, ease: "power2.inOut" }, "+=0.4")
+      .to([cols[1]._rect, tech1._rect], { stroke: C.yellow, duration: 0.3 })
+      .to(why1, { autoAlpha: 1 }, "<")
+      .to(ours, { autoAlpha: 1 }, "+=0.5")
+      .to(ours, { x: 46, duration: 0.6 }, "+=0.2")
+      .to(cols[2]._rect, { stroke: C.yellow, duration: 0.3 });
+
+    step();
+    tl.to(sSig, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([doc, aTitle, hl], { autoAlpha: 1 })
+      .to(aStatus, { autoAlpha: 1 }, "+=0.5")
+      .to(hl, { attr: { y: 128, height: 30 }, duration: 0.3 }, "<")
+      .to(aContext, { autoAlpha: 1 }, "+=0.6")
+      .to(hl, { attr: { y: 169, height: 50 }, duration: 0.3 }, "<")
+      .to(aDecision, { autoAlpha: 1 }, "+=1")
+      .to(hl, { attr: { y: 230, height: 76 }, duration: 0.3 }, "<");
+
+    step();
+    tl.to(aCons, { autoAlpha: 1 }, "<0.2")
+      .to(hl, { attr: { y: 316, height: 74 }, duration: 0.3 }, "<")
+      .to(aComp, { autoAlpha: 1 }, "+=1.3")
+      .to(hl, { attr: { y: 401, height: 50 }, duration: 0.3 }, "<")
+      .to(aNotes, { autoAlpha: 1 }, "+=1.3")
+      .to(hl, { attr: { y: 467, height: 52 }, duration: 0.3 }, "<");
+
+    step();
+    tl.to(sAdr, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(rfc, { autoAlpha: 1 })
+      .to([s1, prop, s2, acc], { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(alone, { autoAlpha: 1 })
+      .to([gateTitle, ...gates], { autoAlpha: 1, duration: 0.3, stagger: 0.18 }, "+=0.3")
+      .to(old, { autoAlpha: 1 }, "+=0.5")
+      .to(neu, { autoAlpha: 1 }, "+=0.5")
+      .to(link, { autoAlpha: 1 })
+      .to(oldAcc, { autoAlpha: 0, duration: 0.2 })
+      .to(oldSup, { autoAlpha: 1, duration: 0.3 })
+      .to(oldRect, { stroke: C.orange, duration: 0.3 }, "<")
+      .to(trail, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sStat, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([badHead, src], { autoAlpha: 1 })
+      .to(copies, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(rival, { autoAlpha: 1 })
+      .to(good, { autoAlpha: 1 }, "+=0.7")
+      .to([toHome, home], { autoAlpha: 1, stagger: 0.15 })
+      .to(filed, { autoAlpha: 1 }, "+=0.3")
+      .to(folderNote, { autoAlpha: 1 });
+
+    step();
+    tl.to(sMail, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(stdHead, { autoAlpha: 1 })
+      .to(stdRows, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(stdOut, { autoAlpha: 1, duration: 0.3, stagger: 0.3 })
+      .to(exHead, { autoAlpha: 1 }, "+=0.4")
+      .to(exSteps, { autoAlpha: 1, stagger: 0.4 })
+      .to([exFork, ...exOut], { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(exKeep, { autoAlpha: 1 });
+
+    step();
+    tl.to(sOld, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([lq, llm], { autoAlpha: 1, stagger: 0.2 })
+      .to(bp, { autoAlpha: 1 })
+      .to(strike, { autoAlpha: 1 }, "+=0.5")
+      .to([toList, list], { autoAlpha: 1 }, "+=0.3")
+      .to(items, { autoAlpha: 1, duration: 0.3, stagger: 0.3 })
+      .to([youHead, ...chain], { autoAlpha: 1, duration: 0.3, stagger: 0.3 }, "+=0.3")
+      .to(feed, { autoAlpha: 1 });
+
+    step();
+    tl.to(sLlm, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 });
+  },
+});
+</script>
+</body>
+</html>

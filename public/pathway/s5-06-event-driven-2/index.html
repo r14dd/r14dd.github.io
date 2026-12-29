@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Event-driven architecture: errors, data loss and trade-offs</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s5-06-event-driven-2",
+  minutes: 6,
+  credit: "After Richards & Ford, Fundamentals of Software Architecture, 2nd ed., ch. 15. The employee access-change example is invented.",
+  steps: [
+    { title: "A bad message, and nobody to tell",
+      text: "A provisioner reads access changes off a queue. One says <code>4h</code> where a number belongs. In a request you would return an error to the caller. Here the sender has moved on, so on its own the service can do little more than log it." },
+    { title: "Hand the error off and keep going",
+      text: "The <em>workflow event pattern</em>: the consumer passes the failed message and its error to a separate <em>workflow processor</em>, then takes the next one. Nothing behind it has to wait while the fault is worked out. A later lesson builds this out." },
+    { title: "Repair it, or ask a person",
+      text: "The workflow processor tries to fix the data in code and sends it back to the same queue, where it looks like any new message. If it cannot work out what is wrong, it puts it on a dashboard for a person, who fixes and resubmits it." },
+    { title: "The price: messages run out of order",
+      text: "The revoke ran while the grant was away being repaired, so production access stayed open. Where order matters, the consumer parks later messages for that employee in a temporary first-in, first-out queue until the bad one is done." },
+    { title: "Three places a message can vanish",
+      text: "Data loss means a message is dropped or never arrives. Between a sender, a broker, a consumer and its database there are three weak spots, and a crash or a bad write at any of them can lose the change." },
+    { title: "Let go only after the next holder has it",
+      text: "The sender waits until the broker has saved the message to disk. The consumer reads it but leaves it on the queue, locked to itself. Only after the database commit does it acknowledge, and the message is removed. A later lesson goes deeper." },
+    { title: "When you need an answer back",
+      text: "<em>Request-reply</em> uses two queues. The sender puts a request on one and waits on the other for a reply whose <em>correlation ID</em> matches its message ID. A temporary reply queue per request also works, but creating and deleting them slows the broker." },
+    { title: "The database sets how far a crash spreads",
+      text: "Splitting the data improves fault isolation, scaling and schema change. It also means asking other processors for data with synchronous calls. A shared database, or a wait for a reply, puts processors in one architecture quantum." },
+    { title: "Nobody is watching the whole job",
+      text: "One processor crashes and the rest carry on as if all is well. Unless a mediator runs the flow, nothing notices, you cannot easily tell whether the job finished, and replaying the first event is often not feasible because others already acted." },
+    { title: "Request or event?",
+      text: "Pick request-based for well-structured data requests where you want certainty and control of the flow. Pick event-based for actions that need responsiveness and scale with complex, changing processing. You accept harder testing and eventual consistency, where data catches up later." },
+    { title: "What to remember",
+      text: "Give every failure somewhere to go, and hold each message until the next place has stored it. You buy speed, scale and easy extension, and pay with certainty about what happened." },
+  ],
+  quiz: [
+    { q: "With the workflow event pattern, what does a consumer do with a bad message?",
+      options: ["Retries it until it parses", "Hands it off and takes the next one", "Stops until a person fixes it"], answer: 1,
+      why: "The queue keeps moving while something else works on the bad one." },
+    { q: "A consumer takes a message, then crashes before processing it. What saves it?",
+      options: ["Synchronous send by the sender", "A database commit", "Client acknowledge mode"], answer: 2,
+      why: "The message stays on the queue until the consumer acknowledges it." },
+    { q: "Two processors use queues, but one must wait for the other's reply. So:",
+      options: ["They are in one architecture quantum", "They stay independent: it is all queues", "Only the replier's uptime matters"], answer: 0,
+      why: "Needing the answer right away ties the two together." },
+    { q: "Which job fits the request-based model better?",
+      options: ["Many systems reacting to a new hire", "Showing one employee's access list", "Adding new reactions to an exit over time"], answer: 1,
+      why: "A well-structured data lookup, where you want control of the flow." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, tl, step }) {
+    const mid = { anchor: "middle" };
+    const msg = (parent, x, y, s, o = {}) => chip(parent, x, y, o.w || 260, s, Object.assign({ h: 32, fill: C.panel }, o));
+
+    /* ---------- scene 0: the queue and its consumer (steps 1 to 3) ---------- */
+    const sQueue = g();
+    const base = g(sQueue);
+    txt(base, 60, 100, "queue of access changes", { weight: 600 });
+    txt(base, 60, 124, "HR sent these and moved on", { size: 13, fill: C.muted });
+    box(base, 460, 160, 260, 80, "access provisioner", "expects hours as a number", { stroke: C.blue });
+    txt(base, 860, 124, "applied, in this order", { size: 13, fill: C.muted });
+    const slot = rect(base, 52, 142, 276, 232, { fill: "none" });
+    slot.setAttribute("stroke-dasharray", "7 5");
+    const rows = ["emp-04  grant  wiki  8", "emp-11  grant  vpn  8", "emp-17  grant  prod-db  4h", "emp-17  revoke  prod-db", "emp-23  grant  git  8"];
+    const m = rows.map((s, i) => msg(sQueue, 60, 150 + i * 46, s));
+    const bad = txt(sQueue, 590, 145, "“4h” is not a number", { anchor: "middle", fill: C.red, size: 14 });
+    const nobody = txt(sQueue, 590, 334, "no one is waiting for an answer", { anchor: "middle", fill: C.red, size: 13 });
+
+    const hand = arrow(sQueue, 590, 298, 590, 366, C.red);
+    const wf = box(sQueue, 460, 420, 260, 70, "workflow processor", "works on failures", { stroke: C.yellow });
+    const moving = txt(sQueue, 990, 374, "the queue never stopped", { anchor: "middle", fill: C.green, size: 14 });
+
+    const fixed = msg(sQueue, 60, 242, "emp-17  grant  prod-db  4", { stroke: C.green });
+    gsap.set(fixed, { x: 400, y: 130 });
+    const fixNote = txt(sQueue, 590, 518, "repair in code: 4h becomes 4", { anchor: "middle", fill: C.green, size: 14 });
+    const backArrow = arrow(sQueue, 454, 455, 214, 380, C.green);
+    const backNote = txt(sQueue, 250, 456, "back to the same queue", { size: 13, fill: C.muted });
+    const human = g(sQueue);
+    arrow(human, 726, 455, 854, 455);
+    txt(human, 790, 442, "cannot fix", { anchor: "middle", size: 12, fill: C.muted });
+    box(human, 860, 420, 270, 70, "a person's dashboard", "fix by hand, resubmit");
+    hide(base, m, bad, nobody, hand, wf, moving, fixed, fixNote, backArrow, backNote, human);
+
+    /* ---------- scene 1: order ---------- */
+    const sOrder = g();
+    const oTitle = txt(sOrder, 60, 100, "emp-17's two changes", { weight: 600, size: 17 });
+    const rowLabel = (y, s) => txt(sOrder, 60, y + 21, s, { fill: C.muted });
+    const r1 = g(sOrder);
+    r1.append(rowLabel(140, "the order HR sent them"));
+    msg(r1, 370, 140, "1. grant prod-db", { w: 240 });
+    arrow(r1, 616, 156, 674, 156);
+    msg(r1, 680, 140, "2. revoke prod-db", { w: 240 });
+    txt(r1, 950, 161, "ends closed", { fill: C.green, weight: 600 });
+    const r2 = g(sOrder);
+    r2.append(rowLabel(240, "the order they ran"));
+    msg(r2, 370, 240, "2. revoke prod-db", { w: 240 });
+    arrow(r2, 616, 256, 674, 256);
+    msg(r2, 680, 240, "1. grant, repaired", { w: 240, stroke: C.red });
+    const open = txt(sOrder, 950, 261, "access left open", { fill: C.red, weight: 600 });
+    const r3 = g(sOrder);
+    line(r3, 60, 316, 1140, 316, { stroke: C.line });
+    r3.append(rowLabel(360, "with emp-17 held back"));
+    arrow(r3, 616, 376, 674, 376);
+    const holdBox = rect(r3, 660, 434, 280, 70, { fill: "none", stroke: C.yellow });
+    holdBox.setAttribute("stroke-dasharray", "7 5");
+    txt(r3, 800, 528, "temporary queue for emp-17", { anchor: "middle", fill: C.yellow, size: 13 });
+    const late = msg(sOrder, 370, 360, "1. grant, being repaired", { w: 240, stroke: C.yellow });
+    const good = msg(sOrder, 370, 360, "1. grant, repaired", { w: 240, stroke: C.green });
+    const held = msg(sOrder, 680, 360, "2. revoke prod-db", { w: 240 });
+    const closed = txt(sOrder, 950, 381, "ends closed", { fill: C.green, weight: 600 });
+    hide(oTitle, r1, r2, open, r3, late, good, held, closed);
+
+    /* ---------- scene 2: where messages vanish, and how to hold on (steps 5 and 6) ---------- */
+    const sLoss = g();
+    const pipe = g(sLoss);
+    box(pipe, 50, 210, 200, 80, "sender", "HR system");
+    box(pipe, 390, 210, 220, 80, "broker queue", "holds messages");
+    box(pipe, 720, 210, 200, 80, "consumer", "provisioner", { stroke: C.blue });
+    box(pipe, 1010, 210, 140, 80, "database");
+    arrow(pipe, 256, 250, 384, 250);
+    arrow(pipe, 616, 250, 714, 250);
+    arrow(pipe, 926, 250, 1004, 250);
+    const spots = [[320, 60, "1. Sender or broker crashes before the message is safely held."],
+                   [665, 430, "2. Consumer takes it off the queue, then crashes before processing it."],
+                   [965, 820, "3. A data error stops the consumer from saving it to the database."]].map(([x, tx, s]) => {
+      const o = g(sLoss);
+      txt(o, x, 238, "✕", { anchor: "middle", fill: C.red, size: 26, weight: 700 });
+      line(o, x, 262, tx + 140, 342, { stroke: C.red, dash: "4 5" });
+      para(o, tx, 370, 320, s, { fill: C.ink });
+      return o;
+    });
+    const fixes = [[60, "persistent queue + synchronous send", "The broker writes to disk, and the sender waits until it confirms that."],
+                   [430, "client acknowledge mode", "The message stays on the queue while this consumer works on it."],
+                   [820, "commit, then acknowledge", "After the database commit, the consumer reports done. Only then is it removed."]].map(([x, a, b]) => {
+      const o = g(sLoss);
+      txt(o, x, 370, a, { fill: C.green, weight: 600 });
+      para(o, x, 398, 310, b, { fill: C.muted });
+      return o;
+    });
+    const inQueue = msg(sLoss, 440, 150, "the change", { w: 120 });
+    gsap.set(inQueue, { x: -350 });
+    const disk = txt(sLoss, 500, 318, "saved to disk", { anchor: "middle", size: 13, fill: C.green });
+    const locked = txt(sLoss, 500, 138, "kept and locked", { anchor: "middle", size: 13, fill: C.yellow });
+    const copy = msg(sLoss, 440, 150, "the change", { w: 120, stroke: C.blue });
+    const saved = msg(sLoss, 1010, 150, "committed", { w: 140, stroke: C.green });
+    hide(pipe, spots, fixes, inQueue, disk, locked, copy, saved);
+
+    /* ---------- scene 3: request-reply ---------- */
+    const sReply = g();
+    const stage = g(sReply);
+    box(stage, 50, 230, 230, 90, "access provisioner", "needs a ticket ID", { stroke: C.blue });
+    box(stage, 920, 230, 230, 90, "approvals processor", "issues the ticket ID", { stroke: C.blue });
+    txt(stage, 380, 136, "request queue", { size: 13, fill: C.muted });
+    rect(stage, 380, 146, 440, 70, { fill: "none" });
+    txt(stage, 380, 320, "reply queue", { size: 13, fill: C.muted });
+    rect(stage, 380, 330, 440, 70, { fill: "none" });
+    arrow(stage, 286, 244, 374, 190);
+    arrow(stage, 826, 190, 914, 244);
+    arrow(stage, 914, 306, 826, 360);
+    arrow(stage, 374, 360, 286, 306);
+    msg(stage, 400, 349, "for id 31", { w: 120, ink: C.muted });
+    msg(stage, 540, 349, "for id 33", { w: 120, ink: C.muted });
+    const ask = msg(sReply, 540, 165, "id 35", { w: 120, stroke: C.yellow });
+    gsap.set(ask, { x: -450, y: 180 });
+    const wait = txt(sReply, 165, 356, "waits for a reply to 35", { anchor: "middle", fill: C.yellow, size: 14 });
+    const ans = msg(sReply, 680, 349, "for id 35", { w: 120, stroke: C.yellow });
+    gsap.set(ans, { x: 290, y: -130 });
+    const temp = g(sReply);
+    const tq = rect(temp, 380, 440, 440, 50, { fill: "none", stroke: C.muted });
+    tq.setAttribute("stroke-dasharray", "7 5");
+    txt(temp, 600, 470, "or: a temporary reply queue for this one request", { anchor: "middle", size: 14 });
+    txt(temp, 600, 518, "no ID to match, but the broker creates and deletes one every time", { anchor: "middle", size: 13, fill: C.muted });
+    hide(stage, ask, wait, ans, temp);
+
+    /* ---------- scene 4: data topologies ---------- */
+    const sData = g();
+    const panels = [
+      { x: 50, title: "one shared database", dbs: [[0, 350, [0, 1, 2, 3]]], calls: [], down: "all 4 stop", cost: "No calls needed to get data. Everyone scales and changes around one database." },
+      { x: 425, title: "one per domain", dbs: [[0, 166, [0, 1]], [184, 166, [2, 3]]], calls: [2], down: "2 stop", cost: "Domains stay apart. Data from the other domain needs a synchronous call." },
+      { x: 800, title: "one per processor", dbs: [[0, 74, [0]], [92, 74, [1]], [184, 74, [2]], [276, 74, [3]]], calls: [1, 2, 3], down: "1 stops", cost: "Best isolation and scale. Most synchronous calls, and it can be very expensive." },
+    ].map((p) => {
+      const base_ = g(sData), calls = g(sData);
+      txt(base_, p.x + 175, 110, p.title, { anchor: "middle", weight: 600 });
+      const procs = ["joiners", "access", "laptops", "payroll"].map((s, i) => box(base_, p.x + i * 92, 170, 74, 36, s, undefined, { size: 13 }));
+      const dbs = p.dbs.map(([dx, w, who]) => {
+        who.forEach((i) => line(base_, p.x + i * 92 + 37, 206, p.x + dx + w / 2, 266, { stroke: C.line }));
+        return box(base_, p.x + dx, 266, w, 48, w > 100 ? "database" : "db", undefined, { size: 13 });
+      });
+      p.calls.forEach((i) => {
+        const x1 = p.x + 37, x2 = p.x + i * 92 + 37;
+        el("path", { d: `M ${x1} 168 C ${x1} ${140 - i * 6}, ${x2} ${140 - i * 6}, ${x2} 168`, fill: "none", stroke: C.yellow, "stroke-width": 1.8, "stroke-dasharray": "5 4" }, calls);
+        el("circle", { cx: x2, cy: 168, r: 3.5, fill: C.yellow }, calls);
+      });
+      const hit = [dbs[0]._rect, ...p.dbs[0][2].map((i) => procs[i]._rect)];
+      const down = txt(sData, p.x + 175, 350, "first database fails: " + p.down, { anchor: "middle", fill: C.red, size: 14 });
+      const cost = para(sData, p.x + 5, 396, 330, p.cost, { fill: C.muted });
+      return { base: base_, calls, hit, down, cost };
+    });
+    const callKey = txt(sData, 600, 496, "dashed yellow = a synchronous call to fetch data", { anchor: "middle", size: 13, fill: C.yellow });
+    panels.forEach((p) => hide(p.base, p.calls, p.down, p.cost));
+    hide(callKey);
+
+    /* ---------- scene 5: nobody watching ---------- */
+    const sRisk = g();
+    const fire = g(sRisk);
+    msg(fire, 50, 264, "new hire joins", { w: 170, stroke: C.yellow });
+    [158, 280, 402].forEach((y) => arrow(fire, 226, 280, 314, y));
+    const acc = box(sRisk, 320, 130, 210, 56, "create accounts");
+    const gra = box(sRisk, 320, 252, 210, 56, "grant access");
+    const lap = box(sRisk, 320, 374, 210, 56, "order laptop");
+    const oks = [158, 402].map((y) => txt(sRisk, 548, y + 5, "✓ done", { fill: C.green, weight: 600 }));
+    const crash = txt(sRisk, 548, 285, "✕ crashed", { fill: C.red, weight: 600 });
+    const unknown = txt(sRisk, 320, 492, "is onboarding finished? nothing can say", { fill: C.yellow, weight: 600 });
+    const riskHead = txt(sRisk, 720, 120, "other risks to watch", { weight: 600, size: 17 });
+    const risks = ["An event sets off work you did not expect, or a processor misses one it should handle.",
+                   "Changing an event's payload can break processors you did not know were listening.",
+                   "If processors keep calling each other synchronously, this is probably the wrong style."]
+      .map((s, i) => {
+        const o = g(sRisk), y = 176 + i * 100;
+        line(o, 720, y - 28, 1140, y - 28, { stroke: C.line });
+        para(o, 720, y, 420, s);
+        return o;
+      });
+    hide(fire, acc, gra, lap, oks, crash, unknown, riskHead, risks);
+
+    /* ---------- scene 6: fit ---------- */
+    const sFit = g();
+    const high = g(sFit);
+    txt(high, 90, 105, "rates high", { fill: C.green, weight: 600 });
+    [["performance", 190], ["scalability", 345], ["fault tolerance", 500], ["evolvability", 655]].forEach(([s, x]) => chip(high, x, 86, 140, s, { stroke: C.green }));
+    const low = g(sFit);
+    txt(low, 90, 157, "rates low", { fill: C.red, weight: 600 });
+    [["simplicity", 190], ["testability", 345]].forEach(([s, x]) => chip(low, x, 138, 140, s, { stroke: C.red }));
+    const bins = [[90, "request-based", "Structured data requests. Certainty and control come first."],
+                  [640, "event-based", "Flexible reactions to things that happen. Responsiveness and scale come first."]].map(([x, a, b]) => {
+      const o = g(sFit);
+      rect(o, x, 198, 470, 236);
+      txt(o, x + 20, 232, a, { weight: 600, size: 17 });
+      para(o, x + 20, 262, 430, b, { fill: C.muted });
+      return o;
+    });
+    const cards = [["show emp-17's current access", 230, 456, 155, 330], ["a new hire joins", 630, 456, 705, 330],
+                   ["read one request's approval history", 230, 500, 155, 376], ["an employee leaves", 630, 500, 705, 376]].map(([s, x, y, tx, ty]) => {
+      const c = msg(sFit, x, y, s, { w: 340 });
+      c._to = { x: tx - x, y: ty - y };
+      return c;
+    });
+    const mostly = txt(sFit, 600, 494, "Mostly request-based work? The authors point you to microservices instead.", { anchor: "middle", size: 14, fill: C.muted });
+    hide(high, low, bins, cards, mostly);
+
+    /* ---------- scene 7: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["failures", "delegate, repair, resubmit"], ["data loss", "save, hold, commit, then let go"], ["fit", "scale and change over certainty"]].map(([a, b], i) => {
+      const o = g(sRecap), x = 90 + i * 350;
+      box(o, x, 96, 320, 70, a, b, { size: 17, subSize: 14 });
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    const APPLIED = 800;
+    step();
+    tl.to(base, { autoAlpha: 1 }, "<")
+      .to(m, { autoAlpha: 1, duration: 0.25, stagger: 0.08 })
+      .to(m[0], { x: 400, y: 112, duration: 0.45 })
+      .to(m[0], { x: APPLIED, y: 0, duration: 0.45 })
+      .to(m[1], { x: 400, y: 66, duration: 0.45 })
+      .to(m[1], { x: APPLIED, y: 0, duration: 0.45 })
+      .to(m[2], { x: 400, y: 20, duration: 0.55 })
+      .to(m[2]._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 })
+      .to(bad, { autoAlpha: 1 }, "<")
+      .to(nobody, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to([bad, nobody], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(wf, { autoAlpha: 1 })
+      .to(hand, { autoAlpha: 1, duration: 0.3 })
+      .to(m[2], { x: 400, y: 130, duration: 0.7 })
+      .to(m[3], { x: 400, y: -26, duration: 0.45 }, "+=0.2")
+      .to(m[3], { x: APPLIED, y: -46, duration: 0.45 })
+      .to(m[4], { x: 400, y: -72, duration: 0.45 })
+      .to(m[4], { x: APPLIED, y: -46, duration: 0.45 })
+      .to(moving, { autoAlpha: 1 });
+
+    step();
+    tl.to([hand, moving], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(m[2], { autoAlpha: 0, duration: 0.3 }, "+=0.2")
+      .to([fixed, fixNote], { autoAlpha: 1, duration: 0.3 }, "<")
+      .to([backArrow, backNote], { autoAlpha: 1, duration: 0.3 }, "+=0.4")
+      .to(fixed, { x: 0, y: 0, duration: 0.8, ease: "power2.inOut" })
+      .to(fixed, { x: 400, y: 20, duration: 0.6 }, "+=0.2")
+      .to(fixed, { x: APPLIED, y: 92, duration: 0.6 })
+      .to(human, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sQueue, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([oTitle, r1], { autoAlpha: 1 })
+      .to(r2, { autoAlpha: 1 }, "+=0.4")
+      .to(open, { autoAlpha: 1 }, "+=0.2")
+      .to([r3, late, held], { autoAlpha: 1 }, "+=0.7")
+      .to(held, { y: 78, duration: 0.6 }, "+=0.2")
+      .to(late, { autoAlpha: 0, duration: 0.3 }, "+=0.3")
+      .to(good, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(held, { y: 0, duration: 0.6 }, "+=0.4")
+      .to(closed, { autoAlpha: 1 });
+
+    step();
+    tl.to(sOrder, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(pipe, { autoAlpha: 1 })
+      .to(spots[0], { autoAlpha: 1 }, "+=0.3")
+      .to(spots[1], { autoAlpha: 1 }, "+=0.8")
+      .to(spots[2], { autoAlpha: 1 }, "+=0.8");
+
+    step();
+    tl.to(spots, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(inQueue, { autoAlpha: 1, duration: 0.2 })
+      .to(inQueue, { x: 0, duration: 0.6 })
+      .to([disk, fixes[0]], { autoAlpha: 1, duration: 0.4 })
+      .to(locked, { autoAlpha: 1, duration: 0.3 }, "+=0.5")
+      .to(inQueue._rect, { stroke: C.yellow, duration: 0.3 }, "<")
+      .to(copy, { autoAlpha: 1, duration: 0.1 }, "<")
+      .to(copy, { x: 320, duration: 0.6 })
+      .to(fixes[1], { autoAlpha: 1, duration: 0.4 })
+      .to(saved, { autoAlpha: 1, duration: 0.4 }, "+=0.5")
+      .to(fixes[2], { autoAlpha: 1, duration: 0.4 }, "<")
+      .to([inQueue, locked, copy], { autoAlpha: 0, duration: 0.5 }, "+=0.5");
+
+    step();
+    tl.to(sLoss, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(stage, { autoAlpha: 1 })
+      .to(ask, { autoAlpha: 1, duration: 0.2 })
+      .to(ask, { x: 0, y: 0, duration: 0.6 })
+      .to(wait, { autoAlpha: 1, duration: 0.3 })
+      .to(ask, { x: 460, y: 100, duration: 0.6 }, "+=0.2")
+      .to(ask, { autoAlpha: 0, duration: 0.2 })
+      .to(ans, { autoAlpha: 1, duration: 0.2 })
+      .to(ans, { x: 0, y: 0, duration: 0.6 })
+      .to(ans, { x: -575, y: 25, duration: 0.8, ease: "power2.inOut" }, "+=0.4")
+      .to(temp, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sReply, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(panels.map((p) => p.base), { autoAlpha: 1, stagger: 0.4 })
+      .to([...panels.map((p) => p.calls), callKey], { autoAlpha: 1, duration: 0.4 }, "+=0.5")
+      .to(panels.flatMap((p) => p.hit), { stroke: C.red, fill: C.redBg, duration: 0.4 }, "+=0.7")
+      .to(panels.map((p) => p.down), { autoAlpha: 1, duration: 0.4 }, "<")
+      .to(panels.map((p) => p.cost), { autoAlpha: 1, stagger: 0.3 }, "+=0.3");
+
+    step();
+    tl.to(sData, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(fire, { autoAlpha: 1 })
+      .to([acc, gra, lap], { autoAlpha: 1, stagger: 0.1 })
+      .to(gra._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "+=0.3")
+      .to(crash, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to([acc._rect, lap._rect], { stroke: C.green, duration: 0.3 }, "+=0.4")
+      .to(oks, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(unknown, { autoAlpha: 1 }, "+=0.4")
+      .to([riskHead, ...risks], { autoAlpha: 1, duration: 0.4, stagger: 0.45 }, "+=0.3");
+
+    step();
+    tl.to(sRisk, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(high, { autoAlpha: 1 })
+      .to(low, { autoAlpha: 1 }, "+=0.3")
+      .to(bins, { autoAlpha: 1, stagger: 0.2 }, "+=0.3")
+      .to(cards, { autoAlpha: 1, duration: 0.3, stagger: 0.1 });
+    cards.forEach((c) => tl.to(c, { x: c._to.x, y: c._to.y, duration: 0.55, ease: "power2.inOut" }, "+=0.15"));
+    tl.to(mostly, { autoAlpha: 1 });
+
+    step();
+    tl.to(sFit, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.3 });
+  },
+});
+</script>
+</body>
+</html>

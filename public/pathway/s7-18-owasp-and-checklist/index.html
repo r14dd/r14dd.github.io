@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The OWASP Top 10 and the checklist</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s7-18-owasp-and-checklist",
+  minutes: 6,
+  credit: "After Rice, Container Security, 2nd ed., ch. 16. The bank platform running model-written code is invented.",
+  steps: [
+    { title: "Ten risks, one security review",
+      text: "A bank platform runs model-written code in containers. The reviewer asks how it answers each of the OWASP Top 10, a list of web application risks (the book uses the 2021 one). \"It runs in a container\" is no answer. Each risk needs a named control, in the code or the infrastructure." },
+    { title: "Access control: cut spare privilege",
+      text: "Broken access control covers privilege granted to users or parts that did not need it. For containers: no root, fewer capabilities, tight Kubernetes permissions (RBAC). That shrinks the blast radius. Which analyst may see which data is still the application's job." },
+    { title: "Secrets and identity",
+      text: "Two risks, cryptographic failures and broken authentication. Encrypt data at rest and in transit, give a credential only to a container that needs it, pass it in at runtime, scan images for baked-in keys, and have containers identify each other over secure links." },
+    { title: "Where containers change less",
+      text: "Injection, data that gets run as a command, is barely a container matter: scanning reveals known flaws in dependencies, but your own code still needs review and testing. Insecure design gets some help, since small services can be threat-modelled one at a time." },
+    { title: "Misconfiguration has many fixes",
+      text: "Benchmarks from the Center for Internet Security (CIS) are a starting point, though not every item will suit you. Add cloud setting checks, keep secrets out of environment variables, control who reaches your images and restrict traffic with network policies." },
+    { title: "Old components and broken integrity",
+      text: "Scan images, build on minimal bases, rebuild with fixed packages and replace what is running; runtime tools can cover the gap. For integrity, sign images, verify SBOMs and secure the build pipeline. How your code handles data is mostly unchanged by containers." },
+    { title: "Forged requests reach inside",
+      text: "Server-side request forgery (SSRF) means persuading an application to make requests for you. Rice thinks a container list might rank it higher, because the target can be a control plane. Network policies and runtime monitoring make it less likely." },
+    { title: "Logs must outlive the container",
+      text: "Ship logs to a central store, or they can vanish with the container. Rice cites IBM's 2025 figures: on average 181 days to spot a breach and 60 more to contain it. Record these events and alert on the unexpected. Better still, runtime tools can block it." },
+    { title: "Layer the walls",
+      text: "The book's conclusion: a container is a unit of security as well as deployment. An attacker who gets past one wall may not get past the next. The ten do not cover every weakness, so go back through the attack vectors in the container threat model too." },
+    { title: "Twenty questions to ask",
+      text: "The appendix is a checklist of twenty questions for finding where a deployment is weakest, grouped here into four sets. Not every item will apply, but think about each. Kubernetes and cloud identity settings add surfaces beyond this book." },
+    { title: "What to remember",
+      text: "Match each risk to a named control, and keep the ones that stay in your code on your own list. Then ask the twenty questions to find the thin wall. That closes the containers stage and the whole pathway." },
+  ],
+  quiz: [
+    { q: "An analyst opens another team's results by editing an ID. What fixes it?",
+      options: ["Run the container as non-root", "Permission checks in the application", "A tighter seccomp profile"], answer: 1,
+      why: "No container control decides which user may see what inside the app." },
+    { q: "A URL fetcher can be aimed at the cloud metadata service. What helps?",
+      options: ["Network policies and runtime monitoring", "Encrypting the data at rest", "A smaller base image"], answer: 0,
+      why: "Restrict what the service can reach, and watch for odd connections." },
+    { q: "A running image has a known flaw and no fix yet. What now?",
+      options: ["Trust it, since the image is signed", "Wait for the next scheduled rebuild", "Use runtime security tooling to mitigate"], answer: 2,
+      why: "Runtime tools can cover the gap until a rebuilt image replaces it." },
+    { q: "Which risk do containers change least?",
+      options: ["Security misconfiguration", "Injection in your own code", "Server-side request forgery"], answer: 1,
+      why: "Scans find known flaws in dependencies; your own code is still yours." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, hide, tl, step }) {
+    /* ---------- the ten risks: a strip that stays across the tour ---------- */
+    const sStrip = g();
+    const ten = ["access", "crypto", "injection", "design", "config", "components", "identity", "integrity", "logging", "SSRF"]
+      .map((s, i) => chip(sStrip, 35 + i * 114, 74, 104, s, { h: 28 }));
+    hide(ten);
+    const look = (ids, at) => {
+      tl.to(ids.map((i) => ten[i]._rect), { stroke: C.yellow, strokeWidth: 2.5, duration: 0.3 }, at);
+      tl.to(ids.map((i) => ten[i]._text), { fill: C.yellow, duration: 0.3 }, "<");
+    };
+    /* green: containers add controls. Dashed: mostly still your own code. */
+    const done = (ids, mine) => {
+      tl.to(ids.map((i) => ten[i]._rect), { stroke: mine ? C.muted : C.green, strokeDasharray: mine ? "4 4" : "none", strokeWidth: 1.5, duration: 0.3 }, "<");
+      tl.to(ids.map((i) => ten[i]._text), { fill: C.ink, duration: 0.3 }, "<");
+    };
+    const strike = (parent, x1, y, x2) => {
+      const s = line(parent, x1, y, x2, y, { stroke: C.red, sw: 2.5 });
+      gsap.set(s, { scaleX: 0, transformOrigin: "0% 50%" });
+      return s;
+    };
+
+    /* ---------- scene 0: the platform and the question ---------- */
+    const sAsk = g();
+    const plat = g(sAsk);
+    rect(plat, 250, 215, 420, 190, { fill: "none", stroke: C.line, rx: 14 });
+    txt(plat, 266, 242, "the bank's internal platform", { fill: C.muted, size: 13 });
+    const who = box(sAsk, 40, 285, 160, 66, "analyst", "asks for a report");
+    const mdl = box(sAsk, 275, 285, 160, 66, "model", "writes code", { stroke: C.blue });
+    const ctr = box(sAsk, 485, 285, 160, 66, "container", "runs the code");
+    const a0 = arrow(sAsk, 204, 318, 270, 318), a1 = arrow(sAsk, 439, 318, 480, 318);
+    const review = g(sAsk);
+    rect(review, 730, 180, 420, 280, { stroke: C.yellow });
+    txt(review, 750, 214, "security review", { fill: C.yellow, weight: 600 });
+    para(review, 750, 246, 380, "Which control answers each of the ten risks, and where does it live?");
+    const bad = g(sAsk);
+    txt(bad, 750, 322, "“It runs in a container.”", { size: 17, fill: C.muted });
+    const badCut = strike(bad, 750, 316, 944);
+    const places = [chip(sAsk, 750, 380, 180, "application code"), chip(sAsk, 950, 380, 180, "infrastructure")];
+    const placesLabel = txt(sAsk, 750, 366, "a real answer names a control in:", { size: 13, fill: C.muted });
+    hide(plat, who, mdl, ctr, a0, a1, review, bad, places, placesLabel);
+
+    /* ---------- scene 1: broken access control ---------- */
+    const sAccess = g();
+    const job = box(sAccess, 430, 210, 240, 100, "model-written job", "in its container", { stroke: C.blue, size: 16, subSize: 13 });
+    const spareHead = txt(sAccess, 60, 150, "privilege nobody needed", { fill: C.red, weight: 600 });
+    const spare = ["runs as root", "spare capabilities", "wide cluster rights"].map((s, i) => chip(sAccess, 60, 170 + i * 62, 260, s, { stroke: C.red, h: 36 }));
+    const cuts = spare.map((_, i) => strike(sAccess, 100, 188 + i * 62, 280));
+    const ctlHead = txt(sAccess, 800, 150, "container controls", { fill: C.green, weight: 600 });
+    const ctls = [["non-root, rootless if possible", "topic: running as root"], ["limit capabilities", "topic: capabilities"],
+                  ["Kubernetes RBAC", "tight permissions in the cluster"], ["limit what it can do", "topic: runtime protection"]]
+      .map(([a, b], i) => box(sAccess, 800, 164 + i * 62, 340, 52, a, b, { stroke: C.green }));
+    const appCtl = g(sAccess);
+    const appBox = rect(appCtl, 250, 436, 640, 74, { stroke: C.yellow });
+    appBox.setAttribute("stroke-dasharray", "7 5");
+    txt(appCtl, 570, 466, "which analyst may see whose accounts", { anchor: "middle", weight: 600 });
+    txt(appCtl, 570, 492, "none of the above touches this: same work as in any deployment", { anchor: "middle", size: 13, fill: C.muted });
+    hide(job, spareHead, spare, ctlHead, ctls, appCtl);
+
+    /* ---------- scene 2: secrets and identity ---------- */
+    const sSec = g();
+    const img = g(sSec);
+    rect(img, 50, 140, 260, 110);
+    txt(img, 180, 168, "job image", { anchor: "middle", weight: 600 });
+    const baked = chip(img, 80, 182, 200, "password baked in", { stroke: C.red });
+    const bakedCut = strike(img, 104, 197, 256);
+    const scan = txt(sSec, 180, 272, "scan images for keys", { anchor: "middle", size: 13, fill: C.green });
+    const store = box(sSec, 50, 350, 260, 66, "secret, stored with care", "topic: passing secrets");
+    const runner = box(sSec, 440, 210, 230, 76, "job runner", "needs the database", { stroke: C.blue });
+    const chart = box(sSec, 440, 390, 230, 76, "chart renderer", "needs no credential");
+    const give = arrow(sSec, 314, 370, 436, 270, C.green);
+    const giveT = txt(sSec, 388, 356, "at runtime", { size: 13, fill: C.green });
+    const db = box(sSec, 890, 210, 250, 76, "accounts database", "encrypted at rest");
+    const link = g(sSec);
+    line(link, 674, 248, 886, 248, { stroke: C.green, sw: 5 });
+    txt(link, 780, 232, "encrypted in transit", { anchor: "middle", size: 13, fill: C.green });
+    txt(link, 780, 278, "each side identified", { anchor: "middle", size: 13, fill: C.green });
+    const how = txt(sSec, 780, 318, "in app code, a service mesh or the network", { anchor: "middle", size: 12, fill: C.muted });
+    const algo = txt(sSec, 600, 520, "Keep algorithms current (NIST, NCSC): quantum computing may break RSA and elliptic curves.", { anchor: "middle", size: 14, fill: C.muted });
+    hide(img, scan, store, runner, chart, give, giveT, db, link, how, algo);
+
+    /* ---------- scene 3: injection and insecure design ---------- */
+    const sCode = g();
+    const injHead = txt(sCode, 60, 152, "Injection", { size: 18, weight: 600 });
+    const scanOk = box(sCode, 60, 180, 440, 70, "known injection flaw in a library", "image scanning reveals it", { stroke: C.green });
+    const own = box(sCode, 60, 280, 440, 70, "flaw in your own job API", "the image scan is no help here", { stroke: C.yellow });
+    const rev = g(sCode);
+    arrow(rev, 280, 396, 280, 356, C.yellow);
+    chip(rev, 150, 398, 260, "your review and testing", { stroke: C.yellow, h: 34 });
+    const mid = line(sCode, 560, 140, 560, 500, { stroke: C.line });
+    const desHead = txt(sCode, 620, 152, "Insecure design", { size: 18, weight: 600 });
+    const mono = box(sCode, 720, 230, 300, 120, "one big platform", "one tangled threat model", { size: 16, subSize: 13 });
+    const parts = ["job API", "code runner", "result store"].map((s, i) => box(sCode, 620 + i * 185, 250, 150, 76, s, "own threat model", { stroke: C.green }));
+    const zt = g(sCode);
+    [[772, 803], [957, 988]].forEach(([x1, x2]) => line(zt, x1, 288, x2, 288, { stroke: C.green, sw: 4 }));
+    txt(zt, 880, 374, "zero-trust networking between them", { anchor: "middle", fill: C.green, size: 14 });
+    txt(zt, 880, 398, "least privilege for each", { anchor: "middle", fill: C.green, size: 14 });
+    const designNote = txt(sCode, 880, 440, "a flawed design stays flawed however well it is built", { anchor: "middle", size: 13, fill: C.muted });
+    hide(injHead, scanOk, own, rev, mid, desHead, mono, parts, zt, designNote);
+
+    /* ---------- scene 4: misconfiguration ---------- */
+    const sConf = g();
+    const confHead = [txt(sConf, 270, 140, "poorly configured", { anchor: "middle", fill: C.red, weight: 600 }),
+                      txt(sConf, 840, 140, "what answers it", { anchor: "middle", fill: C.green, weight: 600 })];
+    const rows = [["host or cluster set up loosely", "CIS Benchmarks for Linux, Docker, Kubernetes"],
+                  ["open storage bucket, weak password rules", "cloud posture checks (CSPM tools)"],
+                  ["secret in an environment variable", "env vars only for harmless values (they get logged)"],
+                  ["anyone can reach your images", "registry access control, perhaps a private one"],
+                  ["any container can call any other", "network policies (topic: network security)"],
+                  ["image config carrying too much", "secure builds (topic: container images)"]].map(([a, b], i) => {
+      const y = 158 + i * 60;
+      const left = chip(sConf, 60, y, 420, a, { stroke: C.red, h: 40, size: 14 });
+      const right = g(sConf);
+      arrow(right, 488, y + 20, 556, y + 20, C.green);
+      chip(right, 564, y, 560, b, { stroke: C.green, h: 40, size: 14 });
+      return { left, right };
+    });
+    hide(confHead, rows.map((r) => [r.left, r.right]));
+
+    /* ---------- scene 5: components and integrity ---------- */
+    const sComp = g();
+    const stages = [["scan", "topic: image vulnerabilities"], ["rebuild", "fixed packages, minimal base"],
+                    ["sign, verify SBOM", "topic: supply chain"], ["replace", "the running containers"]]
+      .map(([a, b], i) => box(sComp, 60 + i * 280, 220, 240, 70, a, b));
+    const flow = [0, 1, 2].map((i) => arrow(sComp, 304 + i * 280, 255, 336 + i * 280, 255));
+    const pkg = g(sComp);
+    const pkgChip = chip(pkg, 75, 162, 210, "job image, old library", { stroke: C.red, h: 34 });
+    const fixed = txt(pkg, 180, 184, "job image, rebuilt", { anchor: "middle", size: 13 });
+    const pipe = g(sComp);
+    line(pipe, 340, 312, 820, 312, { stroke: C.green, sw: 2.5 });
+    txt(pipe, 580, 334, "secure the CI/CD pipeline that does this", { anchor: "middle", size: 13, fill: C.green });
+    const gap = g(sComp);
+    rect(gap, 60, 370, 500, 76, { stroke: C.yellow });
+    txt(gap, 310, 401, "no fix available yet?", { anchor: "middle", weight: 600, fill: C.yellow });
+    txt(gap, 310, 426, "runtime tooling may mitigate the flaw meanwhile", { anchor: "middle", size: 13 });
+    const data = g(sComp);
+    const dataBox = rect(data, 640, 370, 500, 76);
+    dataBox.setAttribute("stroke-dasharray", "7 5");
+    txt(data, 890, 401, "insecure deserialization", { anchor: "middle", weight: 600 });
+    txt(data, 890, 426, "a crafted object the app trusts: same in or out of containers", { anchor: "middle", size: 13, fill: C.muted });
+    hide(stages, flow, pkg, fixed, pipe, gap, data);
+
+    /* ---------- scene 6: SSRF ---------- */
+    const sSsrf = g();
+    const bad6 = box(sSsrf, 40, 290, 190, 70, "attacker", "sends an internal URL", { stroke: C.red });
+    const fetch = box(sSsrf, 340, 290, 250, 70, "report fetcher", "downloads any URL given", { stroke: C.yellow });
+    const in6 = arrow(sSsrf, 234, 325, 336, 325, C.red);
+    const targets = [["Kubernetes API", "control plane"], ["cloud metadata service", "run by the cloud provider"], ["internal database", "in the deployment"]]
+      .map(([a, b], i) => box(sSsrf, 870, 170 + i * 120, 270, 70, a, b));
+    const hits = targets.map((_, i) => arrow(sSsrf, 596, 325, 864, 205 + i * 120, C.red));
+    const wall = g(sSsrf);
+    const wallBar = rect(wall, 724, 150, 16, 350, { fill: C.greenBg, stroke: C.green, rx: 4 });
+    const wallT = txt(wall, 732, 522, "network policy", { anchor: "middle", fill: C.green, weight: 600 });
+    const crosses = targets.map((_, i) => txt(sSsrf, 758, 325 + (i - 1) * 74 + 6, "✕", { anchor: "middle", fill: C.red, size: 20, weight: 700 }));
+    const alert = g(sSsrf);
+    arrow(alert, 465, 364, 465, 420, C.yellow);
+    chip(alert, 330, 424, 270, "runtime monitoring: alert", { stroke: C.yellow, h: 36 });
+    const who6 = txt(sSsrf, 1005, 150, "these should answer trusted callers only", { anchor: "middle", fill: C.muted, size: 14 });
+    hide(bad6, fetch, in6, targets, hits, wall, crosses, alert, who6);
+
+    /* ---------- scene 7: logging ---------- */
+    const sLog = g();
+    const dying = g(sLog);
+    box(dying, 60, 260, 240, 90, "job container", "gone when removed", { stroke: C.blue, size: 16, subSize: 13 });
+    const logStore = g(sLog);
+    rect(logStore, 560, 130, 580, 380, { stroke: C.green });
+    txt(logStore, 580, 160, "central logging or SIEM (security event system)", { fill: C.green, weight: 600 });
+    const events = ["start and stop: which image, which user", "access to secrets", "any change of privilege",
+                    "changes to the container's contents", "network connections, in and out", "volume mounts",
+                    "failed attempts: connect, write, permissions"]
+      .map((s, i) => chip(sLog, 600, 178 + i * 46, 500, s, { h: 36, size: 14 }));
+    const feed = arrow(sLog, 306, 305, 552, 305, C.green);
+    const kept = txt(sLog, 180, 390, "its record stays", { anchor: "middle", fill: C.green, weight: 600 });
+    hide(dying, logStore, events, feed, kept);
+
+    /* ---------- scene 8: layers ---------- */
+    const sWalls = g();
+    const atk = box(sWalls, 40, 260, 150, 70, "attacker", "exploits a flaw", { stroke: C.red });
+    const walls = [["app code", 290], ["least privilege", 450], ["network policy", 610], ["runtime protection", 770]].map(([s, x], i) => {
+      const w = g(sWalls);
+      const bar = rect(w, x - 8, 170, 16, 250, { fill: i ? C.greenBg : C.redBg, stroke: i ? C.green : C.red, rx: 4 });
+      txt(w, x, 448, s, { anchor: "middle", size: 14 });
+      w._bar = bar;
+      return w;
+    });
+    const goal = box(sWalls, 920, 260, 220, 70, "customer data", "what is being defended");
+    const thru = line(sWalls, 194, 295, 438, 295, { stroke: C.red, sw: 4 });
+    gsap.set(thru, { scaleX: 0, transformOrigin: "0% 50%" });
+    const flawT = txt(sWalls, 290, 158, "has a flaw", { anchor: "middle", fill: C.red, size: 13 });
+    const stopT = txt(sWalls, 450, 158, "holds", { anchor: "middle", fill: C.green, size: 13, weight: 600 });
+    const rest = txt(sWalls, 600, 500, "Check what the ten miss: the attack vectors (topic: container threats and boundaries).", { anchor: "middle", fill: C.muted, size: 14 });
+    hide(atk, walls, goal, flawT, stopT, rest);
+
+    /* ---------- scene 9: the checklist ---------- */
+    const sList = g();
+    const cols = [
+      ["build and ship", ["Base image minimal: scratch or distroless?", "All code added at build time, none at runtime?",
+        "Images signed, with SBOMs and attestations, and verified?", "Images scanned, then rebuilt and redeployed?",
+        "CI/CD kept out of production, without privilege or the Docker socket?"]],
+      ["what a container may do", ["Running as a non-root user?", "No --privileged, spare capabilities dropped?",
+        "Read-only wherever possible?", "A seccomp, AppArmor or SELinux profile?", "Resource limits set?"]],
+      ["around it", ["Sensitive host mounts and the Docker socket checked?", "Network policies between components?",
+        "Traffic between components encrypted?", "Secrets on a temporary filesystem, encrypted and rotated?",
+        "Admission control: only approved images run?"]],
+      ["hosts and records", ["Hosts only for containers, and patched?", "CIS Benchmarks followed?",
+        "Git repos behind GitOps secured?", "A runtime security tool in place?", "Logs sent away, showing what was executed?"]],
+    ];
+    const columns = cols.map(([head, items], c) => {
+      const o = g(sList), x = 40 + c * 283;
+      txt(o, x + 135, 100, head, { anchor: "middle", weight: 600, size: 15 });
+      items.forEach((s, r) => {
+        const y = 116 + r * 74;
+        rect(o, x, y, 270, 64);
+        const t = para(o, x + 135, y + 28, 244, s, { anchor: "middle", size: 13, lh: 18 });
+        if (+t.dataset.lines === 1) t.setAttribute("y", y + 37);
+      });
+      return o;
+    });
+    const listFoot = txt(sList, 600, 514, "each question points back to the part of the book that answers it", { anchor: "middle", fill: C.muted, size: 14 });
+    hide(columns, listFoot);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["limit privilege", "access control, design"], ["guard secrets", "crypto, identity"],
+                   ["scan, rebuild, sign", "components, integrity"], ["restrict and record", "config, SSRF, logging"],
+                   ["your own code", "injection, user permissions"]].map(([a, b], i) =>
+      box(sRecap, 40 + i * 229, 96, 214, 72, a, b, { stroke: i === 4 ? C.yellow : C.green, size: 15, subSize: 13 }));
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to([plat, who, mdl, ctr, a0, a1], { autoAlpha: 1, duration: 0.3, stagger: 0.12 }, "<")
+      .to(review, { autoAlpha: 1 }, "+=0.2")
+      .to(ten, { autoAlpha: 1, duration: 0.25, stagger: 0.12 })
+      .to(bad, { autoAlpha: 1 }, "+=0.3")
+      .to(badCut, { scaleX: 1, duration: 0.4 }, "+=0.4")
+      .to([placesLabel, ...places], { autoAlpha: 1, stagger: 0.15 });
+
+    step();
+    tl.to(sAsk, { autoAlpha: 0, duration: 0.3 }, "<");
+    look([0]);
+    tl.to([job, spareHead, ...spare], { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(cuts, { scaleX: 1, duration: 0.35, stagger: 0.25 }, "+=0.4")
+      .to([ctlHead, ...ctls], { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(appCtl, { autoAlpha: 1 }, "+=0.5");
+
+    step();
+    tl.to(sAccess, { autoAlpha: 0, duration: 0.3 }, "<");
+    done([0]);
+    look([1, 6], "<");
+    tl.to(img, { autoAlpha: 1 })
+      .to(scan, { autoAlpha: 1 }, "+=0.2")
+      .to(bakedCut, { scaleX: 1, duration: 0.35 })
+      .to([store, runner, chart], { autoAlpha: 1, stagger: 0.15 }, "+=0.2")
+      .to([give, giveT], { autoAlpha: 1 }, "+=0.2")
+      .to(db, { autoAlpha: 1 }, "+=0.2")
+      .to([link, how], { autoAlpha: 1, stagger: 0.3 })
+      .to(algo, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sSec, { autoAlpha: 0, duration: 0.3 }, "<");
+    done([1, 6]);
+    look([2, 3], "<");
+    tl.to([injHead, scanOk], { autoAlpha: 1, stagger: 0.2 })
+      .to(own, { autoAlpha: 1 }, "+=0.3")
+      .to(rev, { autoAlpha: 1 }, "+=0.2")
+      .to([mid, desHead, mono], { autoAlpha: 1, stagger: 0.1 }, "+=0.3")
+      .to(mono, { autoAlpha: 0, duration: 0.3 }, "+=0.6")
+      .to(parts, { autoAlpha: 1, duration: 0.4, stagger: 0.2 })
+      .to([zt, designNote], { autoAlpha: 1, stagger: 0.3 });
+
+    step();
+    tl.to(sCode, { autoAlpha: 0, duration: 0.3 }, "<");
+    done([2], true);
+    done([3]);
+    look([4], "<");
+    tl.to(confHead, { autoAlpha: 1 });
+    rows.forEach((r) => {
+      tl.to(r.left, { autoAlpha: 1, duration: 0.25 })
+        .to(r.right, { autoAlpha: 1, duration: 0.35 }, "+=0.1");
+    });
+
+    step();
+    tl.to(sConf, { autoAlpha: 0, duration: 0.3 }, "<");
+    done([4]);
+    look([5, 7], "<");
+    tl.to([...stages, ...flow], { autoAlpha: 1, duration: 0.3, stagger: 0.06 })
+      .to(pkg, { autoAlpha: 1 })
+      .to(pkg, { x: 280, duration: 0.6, ease: "power2.inOut" }, "+=0.4")
+      .to(pkgChip._rect, { stroke: C.green, fill: C.greenBg, duration: 0.3 })
+      .to(pkgChip._text, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(fixed, { autoAlpha: 1, duration: 0.3 }, "<0.15")
+      .to(pkg, { x: 560, duration: 0.6, ease: "power2.inOut" }, "+=0.2")
+      .to(pkg, { x: 840, duration: 0.6, ease: "power2.inOut" }, "+=0.2")
+      .to(pipe, { autoAlpha: 1 })
+      .to(gap, { autoAlpha: 1 }, "+=0.2")
+      .to(data, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(sComp, { autoAlpha: 0, duration: 0.3 }, "<");
+    done([5, 7]);
+    look([9], "<");
+    tl.to([bad6, fetch, in6], { autoAlpha: 1, stagger: 0.2 })
+      .to(targets, { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(hits, { autoAlpha: 1, duration: 0.3, stagger: 0.3 })
+      .to(who6, { autoAlpha: 1 })
+      .to(wall, { autoAlpha: 1 }, "+=0.6")
+      .to(hits, { autoAlpha: 0.12, duration: 0.4 })
+      .to(crosses, { autoAlpha: 1, duration: 0.25, stagger: 0.12 }, "<")
+      .to(alert, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sSsrf, { autoAlpha: 0, duration: 0.3 }, "<");
+    done([9]);
+    look([8], "<");
+    tl.to([dying, logStore], { autoAlpha: 1, stagger: 0.2 })
+      .to(feed, { autoAlpha: 1 })
+      .to(events, { autoAlpha: 1, duration: 0.3, stagger: 0.28 })
+      .to([dying, feed], { autoAlpha: 0.15, duration: 0.6 }, "+=0.5")
+      .to(kept, { autoAlpha: 1 });
+
+    step();
+    tl.to(sLog, { autoAlpha: 0, duration: 0.3 }, "<");
+    done([8]);
+    tl.to([atk, goal], { autoAlpha: 1 })
+      .to(walls, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(thru, { scaleX: 1, duration: 1.1, ease: "power1.inOut" }, "+=0.4")
+      .to(flawT, { autoAlpha: 1, duration: 0.3 }, "<0.4")
+      .to(walls[1]._bar, { strokeWidth: 4, duration: 0.3 })
+      .to(stopT, { autoAlpha: 1 }, "<")
+      .to(rest, { autoAlpha: 1 }, "+=0.6");
+
+    step();
+    tl.to([sWalls, sStrip], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(columns, { autoAlpha: 1, duration: 0.5, stagger: 0.8 })
+      .to(listFoot, { autoAlpha: 1 }, "+=0.6");
+
+    step();
+    tl.to(sList, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 });
+  },
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Patterns, antipatterns and pitfalls</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s5-09-patterns-antipatterns-pitfalls",
+  minutes: 6,
+  credit: "After Richards, Ford & Gandhi, Software Architecture Patterns, Antipatterns, and Pitfalls, ch. 1. The helpdesk example and its star ratings are invented.",
+  steps: [
+    { title: "Three ideas pass the same design review",
+      text: "A helpdesk team approves three changes: a queue before the email sender, one ticket library for all services, and a service for each ticket field. Each has a sensible reason. One keeps working, one sours over months, one hurts in the first week." },
+    { title: "A pattern: a named answer that fits a context",
+      text: "A <em>pattern</em> names a good solution to a common problem in a given context, tied to no product or language. Here the user need not wait for the email, so intake drops a message in a queue and moves on. A slow mail server no longer slows anyone." },
+    { title: "An antipattern: good at first, bad later",
+      text: "An <em>antipattern</em> first looks like a pattern. One shared ticket library saves retyping the fields, and for a while that is all it does. Then fields pile up, and one change redeploys every service. Usually a better choice existed: here, small local copies." },
+    { title: "A pitfall: bad almost at once",
+      text: "A <em>pitfall</em> only seems good on the surface and hurts almost immediately. With a service per field, showing one ticket already takes four network calls. There is usually no better variant: you stop doing it. The book calls over-splitting like this Grains of Sand." },
+    { title: "One spectrum, three places on it",
+      text: "The book’s Third Law of Software Architecture: few choices are a plain either/or. Most fall somewhere between two extremes. All three can look good on day one. What differs is whether the choice turns bad, and how soon." },
+    { title: "Context moves a choice along the spectrum",
+      text: "In one deployable, that shared library is the right call. In microservices, duplication beats coupling, so it turns bad. Antipatterns can help in places: share only the part that pays off, say the ticket ID format, and you may never reach the trouble." },
+    { title: "A style is the frame, a pattern fits inside",
+      text: "As in stage 4, a <em>style</em> names a whole bundle of system traits. A <em>pattern</em> solves one problem and is more flexible. Orchestration, where a coordinator runs a workflow, can go into microservices, event-driven or any other distributed style." },
+    { title: "Architecture patterns reach further than design",
+      text: "A <em>design pattern</em> tidies code: Strategy replaces a giant switch with classes. An <em>architecture pattern</em> changes how components connect, up to the physical layout, and it changes capabilities (speed, resilience and so on) for better or worse." },
+    { title: "Judge the options before building them",
+      text: "Building three ways of sending email just to compare them triples the cost. <em>Qualitative analysis</em> rates each from what you already know about how it behaves. It is a judgment call, so measure afterwards, with automated checks called fitness functions." },
+    { title: "How to read a rating",
+      text: "Each row is a capability the pattern improves or degrades. Compare without and with it, one row at a time. The scale is one to five stars, more is better, one star is a 20% step. A 100-point scale would claim a precision that judgment does not have." },
+    { title: "What to remember",
+      text: "A pattern is useful in its context. An antipattern looks good and turns bad later. A pitfall turns bad almost at once. Before adopting anything, ask what improves, what degrades, and in which context." },
+  ],
+  quiz: [
+    { q: "A design looked great at launch and grew painful a year later. What is it?",
+      options: ["A pitfall", "An antipattern", "An architecture style"], answer: 1,
+      why: "An antipattern looks like a pattern at first and turns bad later." },
+    { q: "What sets an architecture pattern apart from a design pattern?",
+      options: ["It is tied to one platform", "It only adds or removes classes", "It changes system structure and capabilities"], answer: 2,
+      why: "Design patterns shape code. Architecture patterns reshape the system." },
+    { q: "A shared component suits a monolith but hurts in microservices. Why?",
+      options: ["Context decides where a choice sits on the spectrum", "Monoliths cannot have antipatterns", "Shared code is a pitfall everywhere"], answer: 0,
+      why: "One solution can be a pattern here and an antipattern there." },
+    { q: "Fault tolerance shows 2 stars without a pattern and 5 with it. Meaning?",
+      options: ["Measured uptime rose by 60%", "A judgment that the pattern clearly helps here", "Every other capability improves too"], answer: 1,
+      why: "Stars are a judgment. Confirm it with real measurements." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, hide, tl, step }) {
+    const mid = { anchor: "middle" };
+
+    /* ---------- scene 0: the design review ---------- */
+    const sReview = g();
+    const head = txt(sReview, 600, 108, "helpdesk design review", { anchor: "middle", fill: C.muted });
+    const ideas = [["a queue before the email sender", "so a slow mail server holds up nobody", "still fine a year on", C.green],
+                   ["one ticket library for all services", "so fields are defined in one place", "painful after some months", C.yellow],
+                   ["a service for each ticket field", "so each field can change on its own", "painful in the first week", C.red]];
+    const cards = [], stamps = [], fates = [];
+    ideas.forEach(([what, why, fate, color], i) => {
+      const x = 60 + i * 375, o = g(sReview);
+      rect(o, x, 140, 330, 160);
+      para(o, x + 22, 180, 290, what, { size: 18, weight: 600 });
+      para(o, x + 22, 252, 290, why, { fill: C.muted, size: 14 });
+      cards.push(o);
+      stamps.push(chip(sReview, x + 105, 322, 120, "approved", { stroke: C.green }));
+      const f = g(sReview);
+      arrow(f, x + 165, 364, x + 165, 420, color);
+      txt(f, x + 165, 454, fate, { anchor: "middle", fill: color, size: 17, weight: 600 });
+      fates.push(f);
+    });
+    hide(head, cards, stamps, fates);
+
+    /* ---------- scene 1: the pattern ---------- */
+    const sQueue = g();
+    const ctx = txt(sQueue, 600, 108, "context: the user needs an answer now, the email can arrive later", { anchor: "middle", fill: C.muted });
+    const intake = box(sQueue, 80, 190, 230, 90, "ticket intake", "saves the ticket");
+    const q = g(sQueue);
+    rect(q, 440, 190, 320, 90, { stroke: C.green });
+    txt(q, 600, 180, "queue", { anchor: "middle", fill: C.green, weight: 600 });
+    const mail = box(sQueue, 890, 190, 230, 90, "email sender", "talks to the mail server");
+    const qa = arrow(sQueue, 316, 235, 434, 235), qb = arrow(sQueue, 766, 235, 884, 235);
+    const slow = txt(sQueue, 1005, 310, "mail server is stalling", { anchor: "middle", fill: C.red, size: 14 });
+    const msgs = [0, 1, 2, 3].map((i) => {
+      const m = g(sQueue);
+      rect(m, 170, 216, 48, 38, { stroke: C.yellow, rx: 4 });
+      txt(m, 194, 241, "✉", { anchor: "middle", fill: C.yellow, size: 18 });
+      return m;
+    });
+    const reply = g(sQueue);
+    arrow(reply, 195, 286, 195, 372, C.green);
+    txt(reply, 195, 398, "user sees “ticket saved”", { anchor: "middle", fill: C.green });
+    const waits = txt(sQueue, 600, 312, "messages wait here, nothing is lost from view", { anchor: "middle", size: 13, fill: C.muted });
+    const parts = [["problem", "a stalling mail server"], ["context", "email may be late"], ["named solution", "a queue in between"]].map(([a, b], i) =>
+      box(sQueue, 180 + i * 290, 440, 260, 62, a, b, { stroke: i === 2 ? C.green : C.line }));
+    hide(ctx, intake, q, mail, qa, qb, slow, msgs, reply, waits, parts);
+
+    /* ---------- scene 2: the antipattern ---------- */
+    const sLib = g();
+    const lib = g(sLib);
+    const libRect = rect(lib, 330, 110, 540, 130);
+    txt(lib, 600, 138, "shared ticket library", { anchor: "middle", weight: 600 });
+    const field = (s, i) => chip(sLib, 350 + (i % 4) * 128, 154 + Math.floor(i / 4) * 36, 116, s);
+    const first = ["id", "title", "status"].map(field);
+    const later = ["priority", "assignee", "SLA date", "cost centre", "asset tag"].map((s, i) => field(s, i + 3));
+    const svcs = ["intake", "assignment", "email", "reporting"].map((s, i) => box(sLib, 90 + i * 270, 370, 210, 64, s, "service"));
+    const deps = [[195, 420], [465, 540], [735, 660], [1005, 780]].map(([x, to]) => arrow(sLib, x, 364, to, 246));
+    const month1 = txt(sLib, 60, 110, "month 1", { fill: C.green, size: 18, weight: 600 });
+    const month9 = txt(sLib, 60, 110, "month 9", { fill: C.red, size: 18, weight: 600 });
+    const good = txt(sLib, 600, 488, "one definition, no retyping", { anchor: "middle", fill: C.green });
+    const bad = txt(sLib, 600, 488, "one new field: all four services rebuild and redeploy together", { anchor: "middle", fill: C.red });
+    hide(lib, first, later, svcs, deps, month1, month9, good, bad);
+
+    /* ---------- scene 3: the pitfall ---------- */
+    const sSand = g();
+    const screen = box(sSand, 70, 235, 250, 90, "show ticket 4812", "one screen load");
+    const tiny = ["title service", "status service", "priority service", "assignee service"].map((s, i) => box(sSand, 700, 96 + i * 96, 260, 62, s));
+    const calls = [0, 1, 2, 3].map((i) => {
+      const o = g(sSand), y = 127 + i * 96;
+      arrow(o, 326, 280, 694, y, C.yellow);
+      txt(o, 1000, y + 5, `call ${i + 1}`, { fill: C.yellow, weight: 600 });
+      return o;
+    });
+    const limp = txt(sSand, 600, 512, "a small system may limp along, until someone tries to extend it", { anchor: "middle", fill: C.muted, size: 14 });
+    const stop = txt(sSand, 320, 140, "day one, already four calls", { anchor: "middle", fill: C.red, size: 17, weight: 600 });
+    const merged = g(sSand);
+    box(merged, 700, 235, 260, 90, "ticket service", "all fields together", { stroke: C.green });
+    arrow(merged, 326, 280, 694, 280, C.green);
+    txt(merged, 510, 268, "1 call", { anchor: "middle", fill: C.green, weight: 600 });
+    txt(merged, 830, 356, "the way out: stop splitting", { anchor: "middle", fill: C.green });
+    hide(screen, tiny, calls, limp, stop, merged);
+
+    /* ---------- scene 4: the spectrum ---------- */
+    const sSpec = g();
+    const law = txt(sSpec, 600, 104, "Third Law: most architecture decisions are a spectrum, rarely a yes or no", { anchor: "middle", fill: C.yellow, size: 17, weight: 600 });
+    const axis = g(sSpec);
+    arrow(axis, 250, 446, 1140, 446);
+    txt(axis, 1140, 474, "time since you adopted it", { anchor: "end", size: 13, fill: C.muted });
+    txt(axis, 250, 474, "day one", { size: 13, fill: C.muted });
+    function lane(y, name, segs) {
+      const n = txt(sSpec, 230, y + 31, name, { anchor: "end", size: 17, weight: 600 });
+      const made = segs.map(([x, w, color, label]) => {
+        const o = g(sSpec);
+        const r = rect(o, x, y, w, 50, { stroke: color, fill: color === C.green ? C.greenBg : C.redBg, rx: 5 });
+        if (label) txt(o, x + w / 2, y + 30, label, { anchor: "middle", size: 14, fill: color });
+        gsap.set(o, { scaleX: 0, transformOrigin: "0% 50%" });
+        return o;
+      });
+      return [n, made];
+    }
+    const lanes = [
+      lane(146, "pattern", [[250, 880, C.green, "stays useful while the context holds"]]),
+      lane(246, "antipattern", [[250, 520, C.green, "looks like a pattern"], [776, 354, C.red, "turns bad"]]),
+      lane(346, "pitfall", [[250, 90, C.green, ""], [346, 784, C.red, "bad almost at once"]]),
+    ];
+    const laneNames = lanes.map((l) => l[0]);
+    hide(law, axis, laneNames);
+
+    /* ---------- scene 5: context ---------- */
+    const sCtx = g();
+    function column(i, title, verdict, color) {
+      const x = 50 + i * 380, o = g(sCtx);
+      txt(o, x + 170, 112, title, { anchor: "middle", weight: 600 });
+      const v = txt(sCtx, x + 170, 476, verdict, { anchor: "middle", fill: color, size: 17, weight: 600 });
+      return { x, o, v };
+    }
+    const c1 = column(0, "one deployable", "the right call", C.green);
+    rect(c1.o, c1.x, 135, 340, 300, { fill: "none", rx: 14 });
+    ["intake", "assign", "email"].forEach((s, i) => {
+      box(c1.o, c1.x + 16 + i * 108, 165, 92, 50, s);
+      arrow(c1.o, c1.x + 62 + i * 108, 219, c1.x + 130 + i * 40, 316);
+    });
+    box(c1.o, c1.x + 60, 320, 220, 70, "shared ticket library", "ships with everything");
+    const c2 = column(1, "microservices, whole model shared", "turns bad", C.red);
+    ["intake", "assign", "email"].forEach((s, i) => {
+      box(c2.o, c2.x + 16 + i * 108, 165, 92, 50, s, "", { stroke: C.red });
+      arrow(c2.o, c2.x + 62 + i * 108, 219, c2.x + 130 + i * 40, 316, C.red);
+    });
+    box(c2.o, c2.x + 60, 320, 220, 70, "every ticket field", "a change hits all three", { stroke: C.red });
+    const c3 = column(2, "microservices, only the ID shared", "keeps the useful part", C.green);
+    ["intake", "assign", "email"].forEach((s, i) => {
+      box(c3.o, c3.x + 16 + i * 108, 165, 92, 76, s, "own copy", { stroke: C.green });
+      arrow(c3.o, c3.x + 62 + i * 108, 245, c3.x + 140 + i * 30, 340);
+    });
+    box(c3.o, c3.x + 90, 344, 160, 46, "ticket ID format");
+    const cols = [c1, c2, c3];
+    hide(cols.map((c) => [c.o, c.v]));
+
+    /* ---------- scene 6: style and pattern ---------- */
+    const sStyle = g();
+    const styleHead = txt(sStyle, 600, 94, "a style settles all of these at once", { anchor: "middle", fill: C.muted, size: 13 });
+    const traits = ["components", "dependencies", "physical shape", "deployment", "communication", "data", "reuse"]
+      .map((s, i) => chip(sStyle, 39 + i * 162, 106, 150, s));
+    const frames = ["style: microservices", "style: event-driven"].map((s, i) => {
+      const x = 80 + i * 560, o = g(sStyle);
+      rect(o, x, 170, 480, 300, { fill: "none", stroke: C.blue, rx: 14 });
+      txt(o, x + 18, 198, s, { fill: C.blue, weight: 600 });
+      const unit = i ? "processor" : "service";
+      ["intake", "approval", "access"].forEach((n, k) => box(o, x + 25 + k * 150, 380, 130, 56, n, unit));
+      return o;
+    });
+    const coords = [0, 1].map((i) => {
+      const x = 80 + i * 560, o = g(sStyle);
+      box(o, x + 140, 240, 200, 60, "coordinator", "orchestration", { stroke: C.yellow });
+      [90, 240, 390].forEach((tx, k) => arrow(o, x + 180 + k * 60, 304, x + tx, 374, C.yellow));
+      return o;
+    });
+    const same = txt(sStyle, 600, 516, "same pattern, two different styles", { anchor: "middle", fill: C.yellow, weight: 600 });
+    hide(styleHead, traits, frames, coords, same);
+
+    /* ---------- scene 7: design pattern against architecture pattern ---------- */
+    const sTwo = g();
+    const left = g(sTwo);
+    txt(left, 300, 108, "design pattern: inside the code", { anchor: "middle", weight: 600, size: 17 });
+    line(left, 600, 90, 600, 520, { stroke: C.line });
+    const sw = box(left, 170, 140, 260, 70, "switch (ticket type)", "one long list of cases");
+    const down = arrow(sTwo, 300, 216, 300, 284);
+    const strat = g(sTwo);
+    ["hardware", "access", "payroll"].forEach((s, i) => box(strat, 70 + i * 160, 290, 140, 62, s, "class", { stroke: C.green }));
+    txt(strat, 300, 396, "Strategy: easier to read and maintain", { anchor: "middle", fill: C.green });
+    txt(strat, 300, 424, "what changes: classes and their links", { anchor: "middle", fill: C.muted, size: 14 });
+    const right = g(sTwo);
+    txt(right, 900, 108, "architecture pattern: the system", { anchor: "middle", weight: 600, size: 17 });
+    box(right, 650, 160, 150, 70, "intake");
+    box(right, 1000, 160, 150, 70, "email");
+    const direct = arrow(sTwo, 806, 195, 994, 195);
+    const via = g(sTwo);
+    arrow(via, 806, 195, 844, 195, C.green);
+    box(via, 850, 165, 100, 60, "queue", "", { stroke: C.green });
+    arrow(via, 956, 195, 994, 195, C.green);
+    const struct = txt(sTwo, 900, 270, "what changes: how components connect", { anchor: "middle", fill: C.muted, size: 14 });
+    const caps = [["responsiveness", "up", C.green], ["fault tolerance", "up", C.green], ["debuggability", "down", C.red]].map(([s, d, color], i) => {
+      const o = g(sTwo), y = 296 + i * 46;
+      chip(o, 740, y, 240, s, { stroke: color });
+      txt(o, 1000, y + 20, (d === "up" ? "▲ " : "▼ ") + d, { fill: color, weight: 600 });
+      return o;
+    });
+    const capNote = txt(sTwo, 900, 464, "what changes too: what the system is good at", { anchor: "middle", fill: C.muted, size: 14 });
+    hide(left, down, strat, right, direct, via, struct, caps, capNote);
+
+    /* ---------- scene 8: judge before building ---------- */
+    const sJudge = g();
+    const opts = ["direct call", "queue", "nightly batch"].map((s, i) => box(sJudge, 320 + i * 280, 130, 240, 60, s, "", { size: 16 }));
+    const build = g(sJudge);
+    txt(build, 600, 104, "build all three, measure, throw two away", { anchor: "middle", fill: C.muted });
+    const strike = line(sJudge, 454, 99, 746, 99, { stroke: C.red, sw: 2.5 });
+    gsap.set(strike, { scaleX: 0, transformOrigin: "0% 50%" });
+    const cost = txt(sJudge, 900, 104, "three times the cost", { anchor: "middle", fill: C.red, size: 14 });
+    const asks = [["does intake wait for the mail server?", ["yes", "no", "no"]],
+                  ["can mail be held while it is down?", ["no", "yes", "yes"]],
+                  ["how soon does the user get mail?", ["at once", "soon", "tomorrow"]]].map(([ques, ans], r) => {
+      const o = g(sJudge), y = 236 + r * 56;
+      txt(o, 290, y, ques, { anchor: "end", size: 14, fill: C.muted });
+      ans.forEach((a, i) => txt(o, 440 + i * 280, y, a, { anchor: "middle", size: 16 }));
+      line(o, 40, y + 20, 1120, y + 20, { stroke: C.line });
+      return o;
+    });
+    const judged = txt(sJudge, 600, 412, "from answers like these you rate each option: a judgment, no code yet", { anchor: "middle", fill: C.yellow, weight: 600 });
+    const after = g(sJudge);
+    arrow(after, 600, 426, 600, 458, C.green);
+    box(after, 380, 464, 440, 66, "then measure the one you built", "for example, a monitor on reply time", { stroke: C.green });
+    hide(opts, build, cost, asks, judged, after);
+
+    /* ---------- scene 9: reading a rating ---------- */
+    const sRate = g();
+    const th = g(sRate);
+    txt(th, 70, 108, "pattern: queue before email (invented ratings)", { fill: C.muted, size: 14 });
+    txt(th, 420, 146, "without", { anchor: "middle", weight: 600 });
+    txt(th, 640, 146, "with", { anchor: "middle", weight: 600 });
+    line(th, 60, 160, 750, 160, { stroke: C.line });
+    function stars(parent, x, y, n) {
+      const t = txt(parent, x, y, "", { anchor: "middle", size: 22 });
+      el("tspan", { fill: C.yellow }, t, "★".repeat(n));
+      el("tspan", { fill: C.line }, t, "★".repeat(5 - n));
+    }
+    function group(y, label, color, rows) {
+      const h = txt(sRate, 70, y, label, { fill: color, size: 13, weight: 600 });
+      const made = rows.map(([name, a, b], i) => {
+        const o = g(sRate), ry = y + 40 + i * 46;
+        txt(o, 70, ry, name, { size: 16 });
+        stars(o, 420, ry, a);
+        stars(o, 640, ry, b);
+        return o;
+      });
+      return [h, made];
+    }
+    const hot = rect(sRate, 55, 203, 700, 42, { fill: "none", stroke: C.yellow, sw: 2 });
+    const [impHead, imp] = group(188, "IMPROVED", C.green, [["responsiveness", 2, 5], ["fault tolerance", 2, 4]]);
+    const [degHead, deg] = group(330, "DEGRADED", C.red, [["debuggability", 4, 2], ["simplicity", 5, 3]]);
+    const how = [["1. Read across a row", "Did this capability get better or worse, and by how much?"],
+                 ["2. Keep your rows", "Which capabilities does your system depend on?"],
+                 ["3. Weigh both groups", "A gain counts only if you can live with what it costs."]].map(([a, b], i) => {
+      const o = g(sRate), y = 190 + i * 100;
+      txt(o, 800, y, a, { weight: 600, size: 16 });
+      para(o, 800, y + 26, 340, b, { fill: C.muted, size: 14 });
+      return o;
+    });
+    hide(th, hot, impHead, imp, degHead, deg, how);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["pattern", "useful in its context", C.green], ["antipattern", "looks good, turns bad later", C.yellow], ["pitfall", "bad almost at once: stop", C.red]]
+      .map(([a, b, color], i) => box(sRecap, 100 + i * 345, 92, 310, 78, a, b, { stroke: color, size: 18, subSize: 14 }));
+    const span = txt(sRecap, 600, 194, "a spectrum: context and time decide where a choice sits", { anchor: "middle", fill: C.muted, size: 14 });
+    hide(recap, span);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to(head, { autoAlpha: 1 }, "<")
+      .to(cards, { autoAlpha: 1, stagger: 0.6 })
+      .to(stamps, { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "+=0.3")
+      .to(fates, { autoAlpha: 1, stagger: 0.6 }, "+=0.6");
+
+    step();
+    tl.to(sReview, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([ctx, intake, q, mail, qa, qb], { autoAlpha: 1, duration: 0.3, stagger: 0.08 })
+      .to([slow, mail._rect], { autoAlpha: 1, duration: 0.2 })
+      .to(mail._rect, { stroke: C.red, duration: 0.2 }, "<");
+    msgs.forEach((m, i) => {
+      tl.to(m, { autoAlpha: 1, duration: 0.15 })
+        .to(m, { x: 488 - i * 66, duration: 0.5, ease: "power1.inOut" });
+      if (!i) tl.to(reply, { autoAlpha: 1, duration: 0.3 }, "<");
+    });
+    tl.to(waits, { autoAlpha: 1, duration: 0.3 })
+      .to(slow, { autoAlpha: 0, duration: 0.3 }, "+=0.6")
+      .to(mail._rect, { stroke: C.green, duration: 0.3 }, "<")
+      .to(waits, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(msgs, { x: 815, duration: 0.6, stagger: 0.18, ease: "power1.inOut" })
+      .to(msgs, { autoAlpha: 0, duration: 0.2, stagger: 0.18 }, "<0.5")
+      .to(parts, { autoAlpha: 1, duration: 0.3, stagger: 0.2 });
+
+    step();
+    tl.to(sQueue, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([month1, lib, ...first], { autoAlpha: 1, duration: 0.3, stagger: 0.08 })
+      .to([...svcs, ...deps], { autoAlpha: 1, duration: 0.3, stagger: 0.06 })
+      .to(good, { autoAlpha: 1 })
+      .to([month1, good], { autoAlpha: 0, duration: 0.3 }, "+=0.9")
+      .to(month9, { autoAlpha: 1, duration: 0.3 })
+      .to(later, { autoAlpha: 1, duration: 0.25, stagger: 0.25 })
+      .to(later[later.length - 1]._rect, { stroke: C.yellow, duration: 0.3 })
+      .to([libRect, ...svcs.map((s) => s._rect)], { stroke: C.red, duration: 0.3, stagger: 0.18 })
+      .to(bad, { autoAlpha: 1 });
+
+    step();
+    tl.to(sLib, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(screen, { autoAlpha: 1 })
+      .to(tiny, { autoAlpha: 1, duration: 0.3, stagger: 0.12 });
+    calls.forEach((c) => tl.to(c, { autoAlpha: 1, duration: 0.3 }, "+=0.15"));
+    tl.to(stop, { autoAlpha: 1 })
+      .to([...calls, stop], { autoAlpha: 0, duration: 0.3 }, "+=1")
+      .to(tiny, { y: (i) => 280 - (127 + i * 96), autoAlpha: 0, duration: 0.7, ease: "power2.inOut" })
+      .to(merged, { autoAlpha: 1 }, "-=0.2")
+      .to(limp, { autoAlpha: 1 });
+
+    step();
+    tl.to(sSand, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(law, { autoAlpha: 1 })
+      .to([axis, ...laneNames], { autoAlpha: 1, stagger: 0.1 })
+      .to(lanes.map((l) => l[1][0]), { scaleX: 1, duration: 0.6, ease: "none" })
+      .to(lanes[2][1][1], { scaleX: 1, duration: 1.2, ease: "none" })
+      .to(lanes[1][1][1], { scaleX: 1, duration: 0.8, ease: "none" }, "+=0.4");
+
+    step();
+    tl.to(sSpec, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([c1.o, c1.v], { autoAlpha: 1, stagger: 0.4 })
+      .to([c2.o, c2.v], { autoAlpha: 1, stagger: 0.4 }, "+=0.5")
+      .to([c3.o, c3.v], { autoAlpha: 1, stagger: 0.4 }, "+=0.5");
+
+    step();
+    tl.to(sCtx, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(frames, { autoAlpha: 1, stagger: 0.2 })
+      .to(styleHead, { autoAlpha: 1, duration: 0.3 })
+      .to(traits, { autoAlpha: 1, duration: 0.25, stagger: 0.14 })
+      .to(coords, { autoAlpha: 1, duration: 0.6, stagger: 0.6 }, "+=0.5")
+      .to(same, { autoAlpha: 1 });
+
+    step();
+    tl.to(sStyle, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(left, { autoAlpha: 1 })
+      .to([down, strat], { autoAlpha: 1, stagger: 0.3 }, "+=0.3")
+      .to([right, direct], { autoAlpha: 1 }, "+=0.4")
+      .to(direct, { autoAlpha: 0, duration: 0.3 }, "+=0.4")
+      .to([via, struct], { autoAlpha: 1 })
+      .to(caps, { autoAlpha: 1, duration: 0.3, stagger: 0.3 }, "+=0.2")
+      .to(capNote, { autoAlpha: 1 });
+
+    step();
+    tl.to(sTwo, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(opts, { autoAlpha: 1, stagger: 0.15 })
+      .to(build, { autoAlpha: 1 })
+      .to(strike, { scaleX: 1, duration: 0.4 }, "+=0.5")
+      .to(cost, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(asks, { autoAlpha: 1, stagger: 0.45 }, "+=0.2")
+      .to(judged, { autoAlpha: 1 })
+      .to(after, { autoAlpha: 1 }, "+=0.6");
+
+    step();
+    tl.to(sJudge, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(th, { autoAlpha: 1 })
+      .to([impHead, ...imp], { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to([degHead, ...deg], { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "+=0.3")
+      .to([hot, how[0]], { autoAlpha: 1 }, "+=0.3")
+      .to(hot, { y: 46, duration: 0.5 }, "+=0.5")
+      .to(how[1], { autoAlpha: 1 }, "<")
+      .to(hot, { y: 142, duration: 0.6 }, "+=0.5")
+      .to(how[2], { autoAlpha: 1 }, "<");
+
+    step();
+    tl.to(sRate, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 })
+      .to(span, { autoAlpha: 1 });
+  },
+});
+</script>
+</body>
+</html>

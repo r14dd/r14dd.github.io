@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Event-driven architecture: events and topology</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s5-05-event-driven-1",
+  minutes: 6,
+  credit: "After Richards & Ford, Fundamentals of Software Architecture, 2nd ed., ch. 15. The deploy-pipeline example is invented; the response timings are the chapter's.",
+  steps: [
+    { title: "One script, calling everyone in turn",
+      text: "A merge should start a build, a scan and a notice. One script calls each and waits: the request-based model. A stuck scan holds up all that follows, and every new step means editing the script. Event-driven architecture has services react to news instead." },
+    { title: "An event reports, a message asks",
+      text: "An <em>event</em> says something already happened: it is usually broadcast and needs no reply. A <em>message</em> is a command or query, usually aimed at one receiver that answers. Publishing a command to many listeners does not turn it into an event." },
+    { title: "Four parts, run like a relay",
+      text: "An <em>initiating event</em> starts the flow. An <em>event broker</em> holds the channels, usually one cluster per domain. An <em>event processor</em> (a service) acts, announces a <em>derived event</em> and moves on, like a runner who has handed off the baton." },
+    { title: "Derived events carry the work on",
+      text: "Services keep reacting until no derived event is left. One service can announce different outcomes, such as passed or failed, so each listener picks what it needs. Beware the <em>poison event</em>: one that keeps re-triggering itself in an endless loop." },
+    { title: "Announce it even if nobody listens",
+      text: "The sender never knows who is listening. An unheard <code>notice_sent</code> just disappears (a stream ignores it). Later an audit service subscribes, and no existing service changes. That ready-made hook is called an <em>extensible</em> derived event." },
+    { title: "Faster to answer, no faster to finish",
+      text: "A developer posts a release note that takes 3,000 ms to check. Waiting on the call costs 3,100 ms; sending it asynchronously costs 25 ms. That is <em>responsiveness</em>. The work itself is no quicker, and the reply only means \"accepted\"." },
+    { title: "A blocking call fuses two systems",
+      text: "Recall the quantum: a synchronous call binds both sides into one. The portal then shares the deploy system's outages, slowness and scaling limits. With a queue between them, the portal keeps accepting requests and gets the confirmation later." },
+    { title: "What should the event carry?",
+      text: "A <em>data-based</em> payload carries everything: no database reads, but a brittle shared contract. A <em>key-based</em> payload carries an ID: one source of truth, but every listener queries the database. Choose separately for each type of event." },
+    { title: "Too little in it, or too many of them",
+      text: "An <em>anemic</em> event lacks what listeners need to act: a bare ID cannot say what changed. A <em>swarm of gnats</em> is the opposite failure, a flood of tiny events about one action. Send one event per outcome, with the old and new values." },
+    { title: "A mediator can run the steps instead",
+      text: "So far services chose what to do (the <em>broker</em> topology). A <em>mediator</em> knows the workflow: it sends commands into queues and waits for replies before the next step. On failure it stops, saves its state and can resume there." },
+    { title: "What to remember",
+      text: "Announce facts, size each event to its outcome, and pick the topology by what you need most. Next lesson: handling errors, preventing data loss, request-reply, data layouts, risks and ratings, and when to stay request-based." },
+  ],
+  quiz: [
+    { q: "Which of these is an event?",
+      options: ["\"Send the release note to the team\"", "\"A change was merged\"", "\"Everyone, rebase your branches\""], answer: 1,
+      why: "It reports a fact. A command is a message, even when broadcast." },
+    { q: "A record often changes while it is processed. Listeners must not act on old values. What do you send?",
+      options: ["Its ID only", "The whole record", "The whole record, with a version number in the header"], answer: 0,
+      why: "With only a key, every listener reads the single source of truth." },
+    { q: "One settings save fires eight tiny events. What is the fix?",
+      options: ["Add listeners to absorb them", "Send one event holding only the service ID", "Send one event with old and new values"], answer: 2,
+      why: "It ends the swarm without making the event anemic." },
+    { q: "A workflow must halt on a failed step and resume there later. Which topology?",
+      options: ["Broker, with more derived events", "Mediator, which holds the workflow state", "Either one, they behave the same"], answer: 1,
+      why: "Only the mediator knows the steps and where it stopped." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, tl, step }) {
+    /* a chip placed by its centre, and the tween that moves it to a new centre */
+    const ev = (parent, cx, cy, s, color, w = 130) => {
+      const c = chip(parent, cx - w / 2, cy - 14, w, s, { stroke: color, h: 28 });
+      c._at = [cx, cy];
+      return c;
+    };
+    const to = (c, cx, cy, more) => Object.assign({ x: cx - c._at[0], y: cy - c._at[1] }, more);
+
+    /* ---------- scene 0: the script that calls everyone ---------- */
+    const sScript = g();
+    const script = box(sScript, 470, 100, 260, 66, "merge script", "calls, then waits");
+    const calls = [["build", 100], ["security scan", 350], ["record contents", 600], ["chat notice", 850]]
+      .map(([s, x]) => box(sScript, x, 300, 210, 66, s));
+    const wires = [205, 455, 705, 955].map((x, i) => arrow(sScript, 510 + i * 60, 172, x, 294));
+    const nums = [205, 455, 705, 955].map((x, i) => txt(sScript, x, 392, "call " + (i + 1), { anchor: "middle", size: 13, fill: C.muted }));
+    const stuck = txt(sScript, 455, 424, "stuck: no answer yet", { anchor: "middle", fill: C.red, weight: 600 });
+    const held = txt(sScript, 830, 424, "waiting behind it", { anchor: "middle", fill: C.red, size: 14 });
+    const extra = g(sScript);
+    const extraBox = rect(extra, 450, 455, 300, 56, { stroke: C.yellow });
+    extraBox.setAttribute("stroke-dasharray", "7 5");
+    txt(extra, 600, 479, "new step: licence check", { anchor: "middle", weight: 600, size: 14 });
+    txt(extra, 600, 499, "means editing the script", { anchor: "middle", fill: C.yellow, size: 13 });
+    hide(script, calls, wires, nums, stuck, held, extra);
+
+    /* ---------- scene 1: event versus message ---------- */
+    const sVs = g();
+    const eHead = g(sVs);
+    txt(eHead, 290, 100, "event: it happened", { anchor: "middle", fill: C.teal, weight: 600, size: 18 });
+    ev(eHead, 290, 140, "change_merged", C.teal, 170);
+    const eFan = g(sVs), mFan = g(sVs);
+    [120, 290, 460].forEach((x) => {
+      arrow(eFan, 290, 160, x, 244, C.teal);
+      box(eFan, x - 70, 250, 140, 46, "listener");
+    });
+    const mHead = g(sVs);
+    txt(mHead, 910, 100, "message: do this", { anchor: "middle", fill: C.orange, weight: 600, size: 18 });
+    ev(mHead, 910, 140, "scan_this_image", C.orange, 170);
+    arrow(mFan, 888, 160, 888, 244, C.orange);
+    box(mFan, 840, 250, 140, 46, "scanner");
+    arrow(mFan, 932, 244, 932, 160);
+    txt(mFan, 944, 208, "reply", { size: 13, fill: C.muted });
+    const rows = [["already happened", "still to be done"], ["no response needed", "usually wants a response"],
+                  ["many subscribers", "one receiver"], ["topic or stream", "queue"]].map(([a, b], i) => {
+      const gg = g(sVs), y = 340 + i * 30;
+      txt(gg, 290, y, a, { anchor: "middle" });
+      txt(gg, 910, y, b, { anchor: "middle" });
+      line(gg, 440, y - 5, 760, y - 5, { stroke: C.line, dash: "3 6" });
+      return gg;
+    });
+    const trap = g(sVs);
+    rect(trap, 250, 468, 700, 56, { stroke: C.orange });
+    txt(trap, 600, 491, "“everyone, rebase your branches” sent to a topic", { anchor: "middle", size: 14 });
+    txt(trap, 600, 512, "many receivers, still a command, so still a message", { anchor: "middle", size: 13, fill: C.orange });
+    hide(eHead, eFan, mHead, mFan, rows, trap);
+
+    /* ---------- scenes 2 to 4: the topology. The base stays on stage for three steps. ---------- */
+    const sTopo = g();
+    const base = g(sTopo);
+    rect(base, 60, 280, 1080, 74, { stroke: C.line });
+    txt(base, 74, 298, "event broker", { size: 13, fill: C.muted });
+    const build = box(base, 250, 130, 190, 62, "build", "event processor");
+    const deploy = box(base, 840, 130, 190, 62, "deploy", "event processor");
+    const scan = box(base, 300, 440, 190, 62, "security scan", "event processor");
+    const inv = box(base, 545, 440, 190, 62, "record contents", "event processor");
+    const notif = box(base, 840, 440, 190, 62, "chat notice", "event processor");
+
+    const flow = g(sTopo); // step 3 only
+    const initLab = txt(flow, 120, 130, "initiating event", { anchor: "middle", size: 13, fill: C.yellow });
+    const buildIn = arrow(sTopo, 305, 278, 305, 196), buildOut = arrow(sTopo, 385, 194, 385, 278, C.teal);
+    const subs = [360, 610, 900].map((x) => arrow(sTopo, x, 356, x, 438));
+    const init = ev(flow, 120, 161, "change_merged", C.yellow);
+    const built = ev(flow, 385, 225, "image_built", C.teal);
+    const copies = [360, 610, 900].map((x) => ev(flow, x, 325, "image_built", C.teal, 110));
+    const dLab = txt(flow, 405, 232, "derived event", { size: 13, fill: C.teal });
+    const para3 = txt(flow, 760, 298, "three listeners, working in parallel", { anchor: "middle", size: 13, fill: C.muted });
+
+    const more = g(sTopo); // step 4 only
+    const scanOut = arrow(more, 430, 438, 430, 356, C.teal);
+    const depIn = arrow(more, 935, 278, 935, 196);
+    const passed = ev(more, 430, 397, "scan_passed", C.green, 112);
+    const failed = ev(more, 430, 397, "scan_failed", C.red, 112);
+    const loopA = arrow(more, 670, 438, 670, 356, C.red), loopB = arrow(more, 610, 356, 610, 438, C.red);
+    const poison = ev(more, 670, 420, "image_built", C.red, 110);
+    const poisonLab = txt(more, 640, 530, "poison event: announced again and again", { anchor: "middle", fill: C.red, size: 14, weight: 600 });
+
+    const ext = g(sTopo); // step 5 only
+    const noteOut = arrow(ext, 970, 438, 970, 356, C.teal);
+    const sent = ev(ext, 970, 397, "notice_sent", C.teal, 112);
+    const nobody = txt(ext, 790, 388, "nobody is listening", { anchor: "middle", fill: C.muted, size: 14 });
+    const audit = box(ext, 545, 130, 190, 62, "audit", "subscribes later", { stroke: C.yellow });
+    const audIn = arrow(ext, 640, 278, 640, 196, C.yellow);
+    const sent2 = ev(ext, 970, 397, "notice_sent", C.teal, 112);
+    const unchanged = txt(ext, 640, 112, "new service, no other service touched", { anchor: "middle", fill: C.yellow, size: 14 });
+    hide(base, initLab, buildIn, buildOut, subs, init, built, copies, dLab, para3,
+      scanOut, passed, failed, depIn, loopA, loopB, poison, poisonLab,
+      noteOut, sent, nobody, audit, audIn, sent2, unchanged);
+
+    /* ---------- scene 5: responsiveness versus performance ---------- */
+    const sTime = g();
+    const syncRow = g(sTime);
+    txt(syncRow, 40, 160, "synchronous", { weight: 600 });
+    const bar = (parent, x, y, w, fill, stroke) => {
+      const r = rect(parent, x, y, w, 46, { fill, stroke, rx: 2 });
+      gsap.set(r, { scaleX: 0, transformOrigin: "0% 50%" });
+      return r;
+    };
+    const s1 = bar(syncRow, 200, 130, 15, C.muted, C.muted);
+    const s2 = bar(syncRow, 215, 130, 900, C.redBg, C.red);
+    const s3 = bar(syncRow, 1115, 130, 15, C.muted, C.muted);
+    const sLab = g(syncRow);
+    txt(sLab, 200, 118, "50 ms there", { size: 13, fill: C.muted });
+    txt(sLab, 665, 158, "3,000 ms: check and post the note", { anchor: "middle", size: 14 });
+    txt(sLab, 1130, 118, "50 ms back", { anchor: "end", size: 13, fill: C.muted });
+    txt(sLab, 1130, 202, "developer waits 3,100 ms", { anchor: "end", fill: C.red, weight: 600 });
+    const asyncRow = g(sTime);
+    txt(asyncRow, 40, 285, "asynchronous", { weight: 600 });
+    const a1 = bar(asyncRow, 200, 255, 8, C.green, C.green);
+    const a2 = bar(asyncRow, 208, 255, 900, "none", C.muted);
+    a2.setAttribute("stroke-dasharray", "7 5");
+    const aWait = txt(asyncRow, 200, 327, "developer waits 25 ms", { fill: C.green, weight: 600 });
+    const aLab = txt(asyncRow, 665, 283, "3,000 ms: the same work, with nobody waiting", { anchor: "middle", size: 14, fill: C.muted });
+    const resp = g(sTime);
+    txt(resp, 300, 400, "responsiveness", { anchor: "middle", fill: C.muted });
+    txt(resp, 300, 434, "3,100 → 25 ms", { anchor: "middle", size: 26, weight: 600, fill: C.green });
+    const perf = g(sTime);
+    txt(perf, 900, 400, "performance, start to finish", { anchor: "middle", fill: C.muted });
+    txt(perf, 900, 434, "3,100 → 3,025 ms", { anchor: "middle", size: 26, weight: 600 });
+    const catch5 = g(sTime);
+    rect(catch5, 250, 475, 700, 50, { stroke: C.yellow });
+    txt(catch5, 600, 506, "the catch: if the note is rejected later, the call is already over", { anchor: "middle", fill: C.yellow, size: 14 });
+    hide(syncRow, sLab, asyncRow, aWait, aLab, resp, perf, catch5);
+
+    /* ---------- scene 6: quanta ---------- */
+    const sQ = g();
+    const portal = box(sQ, 160, 240, 230, 80, "release portal", "asks for a deploy");
+    const depSys = box(sQ, 810, 240, 230, 80, "deploy system", "checks, creates the job");
+    const together = g(sQ);
+    const oneR = rect(together, 120, 170, 960, 200, { fill: "none", stroke: C.yellow, rx: 14 });
+    oneR.setAttribute("stroke-dasharray", "8 6");
+    txt(together, 600, 152, "one quantum", { anchor: "middle", fill: C.yellow, weight: 600, size: 18 });
+    const sync = g(sQ);
+    arrow(sync, 396, 280, 804, 280, C.ink);
+    txt(sync, 600, 266, "call, then wait for a job ID", { anchor: "middle", size: 14 });
+    const down = txt(sQ, 925, 346, "✕ unavailable", { anchor: "middle", fill: C.red, weight: 600 });
+    const blockedQ = txt(sQ, 275, 346, "✕ stuck too", { anchor: "middle", fill: C.red, weight: 600 });
+    const apart = g(sQ);
+    [[130, "quantum 1", 275], [780, "quantum 2", 925]].forEach(([x, s, cx]) => {
+      const r = rect(apart, x, 190, 290, 180, { fill: "none", stroke: C.green, rx: 14 });
+      r.setAttribute("stroke-dasharray", "8 6");
+      txt(apart, cx, 176, s, { anchor: "middle", fill: C.green, weight: 600, size: 18 });
+    });
+    const queue = g(sQ);
+    rect(queue, 480, 252, 240, 56, { rx: 4 });
+    [560, 640].forEach((x) => line(queue, x, 252, x, 308, { stroke: C.line }));
+    txt(queue, 600, 332, "queue", { anchor: "middle", size: 14, fill: C.muted });
+    arrow(queue, 396, 280, 474, 280);
+    arrow(queue, 726, 280, 804, 280);
+    const reqs = [680, 600, 520].map((x) => ev(sQ, x, 280, "deploy", C.orange, 66));
+    const keeps = txt(sQ, 275, 346, "keeps sending", { anchor: "middle", fill: C.green, weight: 600 });
+    const back = g(sQ);
+    line(back, 925, 374, 925, 430, { stroke: C.teal, sw: 2 });
+    line(back, 925, 430, 275, 430, { stroke: C.teal, sw: 2 });
+    arrow(back, 275, 430, 275, 376, C.teal);
+    txt(back, 600, 456, "job ID comes back later, on its own channel", { anchor: "middle", size: 14, fill: C.teal });
+    hide(portal, depSys, together, sync, down, blockedQ, apart, queue, reqs, keeps, back);
+
+    /* ---------- scene 7: payload ---------- */
+    const sPay = g();
+    const dHead = txt(sPay, 310, 94, "data-based: everything rides along", { anchor: "middle", weight: 600, size: 17 });
+    const kHead = txt(sPay, 890, 94, "key-based: only the ID", { anchor: "middle", weight: 600, size: 17 });
+    const divider = line(sPay, 600, 84, 600, 530, { stroke: C.line });
+    const env = g(sPay);
+    rect(env, 50, 108, 250, 216, { stroke: C.teal });
+    txt(env, 175, 130, "change_merged", { anchor: "middle", fill: C.teal, weight: 600, size: 14 });
+    const fields = ["change_id", "repo", "author", "commit message", "full diff", "file list", "reviewers", "… and dozens more"]
+      .map((s, i) => txt(env, 70, 154 + i * 22, s, { size: 13 }));
+    const dList = g(sPay);
+    const dBoxes = ["scan", "record", "notice"].map((s, i) => {
+      arrow(dList, 306, 216, 424, 144 + i * 72);
+      return box(dList, 430, 122 + i * 72, 130, 44, s);
+    });
+    const stamp = txt(sPay, 310, 350, "stamp coupling: notice reads 2 fields, depends on the lot", { anchor: "middle", fill: C.yellow, size: 14 });
+    const keyEnv = g(sPay);
+    rect(keyEnv, 620, 190, 196, 52, { stroke: C.teal });
+    txt(keyEnv, 718, 212, "change_merged", { anchor: "middle", fill: C.teal, weight: 600, size: 14 });
+    txt(keyEnv, 718, 231, "{ \"change_id\": \"4821\" }", { anchor: "middle", size: 12 });
+    const kList = g(sPay);
+    ["scan", "record", "notice"].forEach((s, i) => {
+      arrow(kList, 820, 216, 872, 144 + i * 72);
+      box(kList, 878, 122 + i * 72, 120, 44, s);
+    });
+    const db = box(sPay, 1052, 148, 108, 136, "database", "one truth");
+    const queries = [144, 216, 288].map((y, i) => arrow(sPay, 1002, y, 1048, 180 + i * 36, C.orange));
+    const pro = (x, y, s) => txt(sPay, x, y, "✓  " + s, { fill: C.green, size: 14 });
+    const con = (x, y, s) => txt(sPay, x, y, "✕  " + s, { fill: C.red, size: 14 });
+    const dCost = [
+      pro(60, 394, "no database reads: fast and scalable"),
+      pro(60, 422, "listeners need no database access"),
+      con(60, 450, "copies go stale when the record changes"),
+      con(60, 478, "a contract to version and keep compatible"),
+      con(60, 506, "stamp coupling and wasted bandwidth"),
+    ];
+    const kCost = [
+      pro(640, 394, "a single system of record stays consistent"),
+      pro(640, 422, "tiny contract that rarely changes"),
+      pro(640, 450, "little bandwidth, no stamp coupling"),
+      con(640, 478, "every listener queries: the database may choke"),
+      con(640, 506, "awkward if a listener cannot reach the data"),
+    ];
+    hide(divider, dHead, kHead, env, dList, stamp, keyEnv, kList, db, queries, dCost, kCost);
+
+    /* ---------- scene 8: granularity ---------- */
+    const sGrain = g();
+    const saved = txt(sGrain, 600, 90, "a developer saves a service's settings page", { anchor: "middle", fill: C.muted });
+    const thin = g(sGrain);
+    txt(thin, 200, 132, "anemic", { anchor: "middle", fill: C.red, weight: 600, size: 18 });
+    ev(thin, 200, 170, "config_changed { id }", C.red, 200);
+    const asks = ["capacity planner", "pager rota", "cost report"].map((s, i) => {
+      const gg = g(sGrain), y = 214 + i * 66;
+      box(gg, 80, y, 240, 52, s, "what changed?");
+      return gg;
+    });
+    const only = txt(sGrain, 200, 440, "the database holds only the new values", { anchor: "middle", size: 13, fill: C.muted });
+    const swarmHead = txt(sGrain, 1000, 132, "swarm of gnats", { anchor: "middle", fill: C.red, weight: 600, size: 18 });
+    const gnats = [["memory_changed", 930, 180], ["owner_changed", 1076, 222], ["replicas_changed", 942, 268],
+                   ["timeout_changed", 1070, 316], ["region_changed", 928, 362], ["logging_changed", 1060, 410]]
+      .map(([s, x, y]) => ev(sGrain, x, y, s, C.red, 140));
+    const flyers = gnats.map((c) => ev(sGrain, c._at[0], c._at[1], c._text.textContent, C.red, 140));
+    const good = g(sGrain);
+    txt(good, 600, 132, "one event for the outcome", { anchor: "middle", fill: C.green, weight: 600, size: 18 });
+    rect(good, 430, 160, 340, 220, { stroke: C.green });
+    txt(good, 600, 192, "config_changed", { anchor: "middle", weight: 600 });
+    ["memory:  512 MB → 1 GB", "replicas:  2 → 4", "owner:  team A → team B", "timeout, region, logging:", "old and new values too"]
+      .forEach((s, i) => txt(good, 456, 232 + i * 30, s, { size: 14 }));
+    const rule8 = txt(sGrain, 600, 500, "size the event to the result of the work, not to each field touched", { anchor: "middle", fill: C.yellow, weight: 600 });
+    hide(saved, thin, asks, only, swarmHead, gnats, flyers, good, rule8);
+
+    /* ---------- scene 9: mediator ---------- */
+    const sMed = g();
+    const med = box(sMed, 455, 92, 290, 76, "mediator", "knows the steps, keeps state", { stroke: C.yellow });
+    const xs = [165, 455, 745, 1035];
+    const workers = ["build", "security scan", "record contents", "deploy"].map((s, i) => box(sMed, xs[i] - 100, 440, 200, 56, s));
+    const ques = xs.map((x, i) => {
+      const gg = g(sMed);
+      line(gg, 500 + i * 66, 172, x, 436, { stroke: C.line, sw: 2 });
+      return gg;
+    });
+    const qLab = txt(sMed, 60, 290, "one queue per service", { size: 13, fill: C.muted });
+    const stepLabs = [[165, "step 1"], [600, "step 2, both at once"], [1035, "step 3"]]
+      .map(([x, s]) => txt(sMed, x, 526, s, { anchor: "middle", size: 14, fill: C.muted }));
+    const cmds = ["build_image", "scan_image", "record_image", "deploy_image"].map((s, i) => ev(sMed, 500 + i * 66, 190, s, C.orange, 116));
+    const tick = (i, s, color) => {
+      const t = txt(sMed, xs[i] + 78, 430, s, { anchor: "middle", size: 22, weight: 700, fill: color });
+      return t;
+    };
+    const ok1 = tick(0, "✓", C.green), bad = tick(1, "✕", C.red), ok3 = tick(2, "✓", C.green),
+      ok2 = tick(1, "✓", C.green), ok4 = tick(3, "✓", C.green);
+    const stop = txt(sMed, 770, 122, "scan failed: stop before step 3", { fill: C.red, weight: 600 });
+    const savedState = txt(sMed, 770, 146, "state saved in its own datastore", { size: 14, fill: C.muted });
+    const resume = txt(sMed, 770, 122, "fixed: resume at step 3", { fill: C.green, weight: 600 });
+    const price = para(sMed, 890, 236, 270, "The price: the mediator can bottleneck, services are more coupled, performance is lower.", { size: 14, fill: C.yellow });
+    hide(price, med, workers, ques, qLab, stepLabs, cmds, ok1, bad, ok3, ok2, ok4, stop, savedState, resume);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [[60, "broker topology", "services react to broadcast events", "buys speed and scale", C.teal],
+                   [620, "mediator topology", "one component sends commands, waits", "buys control and error handling", C.orange]]
+      .map(([x, a, b, c, col]) => {
+        const o = g(sRecap);
+        rect(o, x, 82, 520, 108, { stroke: col });
+        txt(o, x + 260, 112, a, { anchor: "middle", size: 18, weight: 600, fill: col });
+        txt(o, x + 260, 142, b, { anchor: "middle" });
+        txt(o, x + 260, 170, c, { anchor: "middle", weight: 600 });
+        return o;
+      });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to(script, { autoAlpha: 1 }, "<")
+      .to([...calls, ...wires, ...nums], { autoAlpha: 1, duration: 0.3, stagger: 0.04 })
+      .to(calls[0]._rect, { stroke: C.green })
+      .to(calls[1]._rect, { stroke: C.red, fill: C.redBg }, "+=0.2")
+      .to(stuck, { autoAlpha: 1 }, "<")
+      .to([calls[2], calls[3], nums[2], nums[3], wires[2], wires[3]], { opacity: 0.4 }, "+=0.3")
+      .to(held, { autoAlpha: 1 }, "<")
+      .to(extra, { autoAlpha: 1 }, "+=0.7");
+
+    step();
+    tl.to(sScript, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(eHead, { autoAlpha: 1 })
+      .to(eFan, { autoAlpha: 1 })
+      .to(mHead, { autoAlpha: 1 }, "+=0.3")
+      .to(mFan, { autoAlpha: 1 })
+      .to(rows, { autoAlpha: 1, duration: 0.35, stagger: 0.35 })
+      .to(trap, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(sVs, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(base, { autoAlpha: 1 })
+      .to([init, initLab], { autoAlpha: 1, duration: 0.3 })
+      .to(init, to(init, 200, 325, { duration: 0.6 }))
+      .to(initLab, { autoAlpha: 0, duration: 0.2 }, "<")
+      .to(buildIn, { autoAlpha: 1, duration: 0.3 })
+      .to(init, { autoAlpha: 0, duration: 0.3 })
+      .to(build._rect, { stroke: C.yellow, duration: 0.3 }, "<")
+      .to([buildOut, built, dLab], { autoAlpha: 1, duration: 0.3 }, "+=0.2")
+      .to(built, to(built, 385, 325))
+      .to(built, { autoAlpha: 0, duration: 0.2 })
+      .to(copies, { autoAlpha: 1, duration: 0.2 }, "<")
+      .to([...subs, para3], { autoAlpha: 1, duration: 0.3 })
+      .to([scan._rect, inv._rect, notif._rect], { stroke: C.teal, duration: 0.3 });
+
+    step();
+    tl.to(flow, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([build._rect, inv._rect, notif._rect], { stroke: C.line, duration: 0.3 }, "<")
+      .to([scanOut, passed], { autoAlpha: 1, duration: 0.3 })
+      .to(passed, to(passed, 500, 325, { duration: 0.4 }))
+      .to(failed, { autoAlpha: 1, duration: 0.2 })
+      .to(failed, to(failed, 360, 325, { duration: 0.4 }))
+      .to(passed, to(passed, 935, 325, { duration: 0.6 }))
+      .to(depIn, { autoAlpha: 1, duration: 0.2 })
+      .to(deploy._rect, { stroke: C.green, duration: 0.2 }, "<")
+      .to(passed, to(passed, 935, 238, { duration: 0.4 }))
+      .to(failed, to(failed, 900, 325, { duration: 0.4 }), "<")
+      .to(failed, to(failed, 900, 397, { duration: 0.3 }))
+      .to(notif._rect, { stroke: C.red, duration: 0.2 })
+      .to([loopA, loopB, poison], { autoAlpha: 1, duration: 0.3 }, "+=0.5")
+      .to(inv._rect, { stroke: C.red, duration: 0.3 }, "<");
+    for (let i = 0; i < 2; i++) {
+      tl.to(poison, to(poison, 670, 325, { duration: 0.25 }))
+        .to(poison, to(poison, 610, 325, { duration: 0.15 }))
+        .to(poison, to(poison, 610, 420, { duration: 0.25 }))
+        .to(poison, to(poison, 670, 420, { duration: 0.15 }));
+    }
+    tl.to(poisonLab, { autoAlpha: 1, duration: 0.3 }, "-=0.8");
+
+    step();
+    tl.to(more, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([scan._rect, inv._rect, notif._rect, deploy._rect], { stroke: C.line, duration: 0.3 }, "<")
+      .to([noteOut, sent], { autoAlpha: 1, duration: 0.3 })
+      .to(sent, to(sent, 935, 325))
+      .to(sent, to(sent, 790, 325))
+      .to(nobody, { autoAlpha: 1, duration: 0.3 })
+      .to(sent, { autoAlpha: 0, duration: 0.6 }, "+=0.3")
+      .to(audit, { autoAlpha: 1 }, "+=0.3")
+      .to(audIn, { autoAlpha: 1, duration: 0.3 })
+      .to(nobody, { autoAlpha: 0, duration: 0.2 })
+      .to(sent2, { autoAlpha: 1, duration: 0.2 }, "<")
+      .to(sent2, to(sent2, 935, 325, { duration: 0.4 }))
+      .to(sent2, to(sent2, 640, 325, { duration: 0.6 }))
+      .to(sent2, to(sent2, 640, 222, { duration: 0.4 }))
+      .to(unchanged, { autoAlpha: 1 });
+
+    step();
+    tl.to(sTopo, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(syncRow, { autoAlpha: 1, duration: 0.3 })
+      .to(s1, { scaleX: 1, duration: 0.2, ease: "none" })
+      .to(s2, { scaleX: 1, duration: 1.2, ease: "none" })
+      .to(s3, { scaleX: 1, duration: 0.2, ease: "none" })
+      .to(sLab, { autoAlpha: 1 })
+      .to(asyncRow, { autoAlpha: 1, duration: 0.3 }, "+=0.2")
+      .to(a1, { scaleX: 1, duration: 0.2 })
+      .to(aWait, { autoAlpha: 1, duration: 0.3 })
+      .to(a2, { scaleX: 1, duration: 1, ease: "none" })
+      .to(aLab, { autoAlpha: 1, duration: 0.3 })
+      .to(resp, { autoAlpha: 1, duration: 0.3 })
+      .to(perf, { autoAlpha: 1, duration: 0.3 }, "+=0.2")
+      .to(catch5, { autoAlpha: 1, duration: 0.4 }, "+=0.3");
+
+    step();
+    tl.to(sTime, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([portal, depSys, sync], { autoAlpha: 1 })
+      .to(together, { autoAlpha: 1 }, "+=0.2")
+      .to(down, { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(depSys._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "<")
+      .to(blockedQ, { autoAlpha: 1, duration: 0.3 }, "+=0.2")
+      .to(portal._rect, { stroke: C.red, duration: 0.3 }, "<")
+      .to([together, sync, blockedQ], { autoAlpha: 0, duration: 0.3 }, "+=0.4")
+      .to([queue, apart], { autoAlpha: 1 })
+      .to([portal._rect], { stroke: C.green, duration: 0.3 })
+      .to(keeps, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(reqs, { autoAlpha: 1, duration: 0.25, stagger: 0.25 })
+      .to(down, { autoAlpha: 0, duration: 0.3 }, "+=0.1")
+      .to(depSys._rect, { stroke: C.green, fill: C.panel, duration: 0.3 }, "<")
+      .to(reqs, { x: "+=180", autoAlpha: 0, duration: 0.4, stagger: 0.15 })
+      .to(back, { autoAlpha: 1 });
+
+    step();
+    tl.to(sQ, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([divider, dHead, env], { autoAlpha: 1 })
+      .to(dList, { autoAlpha: 1 })
+      .to([fields[1], fields[2]], { fill: C.yellow, duration: 0.3 })
+      .to(dBoxes[2]._rect, { stroke: C.yellow, duration: 0.3 }, "<")
+      .to(stamp, { autoAlpha: 1, duration: 0.3 })
+      .to([kHead, keyEnv], { autoAlpha: 1 }, "+=0.4")
+      .to([kList, db], { autoAlpha: 1 })
+      .to(queries, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(dCost, { autoAlpha: 1, duration: 0.25, stagger: 0.12 }, "+=0.2")
+      .to(kCost, { autoAlpha: 1, duration: 0.25, stagger: 0.12 });
+
+    step();
+    tl.to(sPay, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([saved, thin], { autoAlpha: 1 })
+      .to(asks, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(only, { autoAlpha: 1, duration: 0.3 })
+      .to(swarmHead, { autoAlpha: 1, duration: 0.3 }, "+=0.4")
+      .to(gnats, { autoAlpha: 1, duration: 0.2, stagger: 0.18 })
+      .to(good, { autoAlpha: 1 }, "+=0.6");
+    tl.to(flyers, { autoAlpha: 1, duration: 0.1 }).to(gnats, { opacity: 0.35, duration: 0.3 }, "<");
+    flyers.forEach((c, i) => tl.to(c, to(c, 600, 270, { autoAlpha: 0, duration: 0.6, ease: "power2.in" }), i ? "<0.08" : "<"));
+    tl.to(rule8, { autoAlpha: 1 });
+
+    step();
+    tl.to(sGrain, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([med, ...workers, ...ques, qLab], { autoAlpha: 1, duration: 0.4 })
+      .to(cmds[0], { autoAlpha: 1, duration: 0.15 })
+      .to(stepLabs[0], { autoAlpha: 1, duration: 0.15 }, "<")
+      .to(cmds[0], to(cmds[0], xs[0], 390, { duration: 0.5 }))
+      .to(ok1, { autoAlpha: 1, duration: 0.2 })
+      .to(cmds[0], { autoAlpha: 0, duration: 0.2 })
+      .to([cmds[1], cmds[2], stepLabs[1]], { autoAlpha: 1, duration: 0.15 })
+      .to(cmds[1], to(cmds[1], xs[1], 390, { duration: 0.5 }))
+      .to(cmds[2], to(cmds[2], xs[2], 390, { duration: 0.5 }), "<")
+      .to(ok3, { autoAlpha: 1, duration: 0.2 })
+      .to(bad, { autoAlpha: 1, duration: 0.2 }, "+=0.3")
+      .to([cmds[1], cmds[2]], { autoAlpha: 0, duration: 0.2 }, "<")
+      .to(workers[1]._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "<")
+      .to([stop, savedState], { autoAlpha: 1, duration: 0.3 })
+      .to(med._rect, { stroke: C.red, duration: 0.3 }, "<")
+      .to([stop, savedState, bad], { autoAlpha: 0, duration: 0.2 }, "+=1")
+      .to(workers[1]._rect, { stroke: C.line, fill: C.panel, duration: 0.2 }, "<")
+      .to([resume, ok2, stepLabs[2]], { autoAlpha: 1, duration: 0.3 })
+      .to(med._rect, { stroke: C.green, duration: 0.3 }, "<")
+      .to(cmds[3], { autoAlpha: 1, duration: 0.15 })
+      .to(cmds[3], to(cmds[3], xs[3], 390, { duration: 0.5 }))
+      .to(ok4, { autoAlpha: 1, duration: 0.2 })
+      .to(price, { autoAlpha: 1, duration: 0.3 });
+
+    step();
+    tl.to(sMed, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 1.2 }, "+=0.3");
+  },
+});
+</script>
+</body>
+</html>

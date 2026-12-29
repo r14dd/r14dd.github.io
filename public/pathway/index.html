@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Study pathway</title>
+<link rel="stylesheet" href="_shared/lesson.css">
+</head>
+<body class="pathway">
+<main>
+  <h1>Study pathway</h1>
+  <p class="sub" id="sub"></p>
+  <a class="continue" id="continue" hidden></a>
+  <div id="stages"></div>
+</main>
+<script src="_shared/manifest.js"></script>
+<script>
+(() => {
+  let done = [];
+  try { done = JSON.parse(localStorage.getItem("pathway.done") || "[]"); } catch (e) {}
+  const all = PATHWAY.stages.flatMap((s) => s.lessons);
+  const built = all.filter((l) => l.built);
+  const finished = built.filter((l) => done.includes(l.id));
+  document.getElementById("sub").textContent =
+    `${all.length} short lessons from seven books. ${built.length} are ready, ${finished.length} done.`;
+
+  const next = built.find((l) => !done.includes(l.id));
+  const cont = document.getElementById("continue");
+  if (next) {
+    cont.hidden = false;
+    cont.href = `${next.id}/index.html`;
+    cont.textContent = (finished.length ? "Continue: " : "Start: ") + next.title;
+  }
+
+  const root = document.getElementById("stages");
+  PATHWAY.stages.forEach((st) => {
+    const h2 = document.createElement("h2");
+    h2.textContent = `Stage ${st.n}: ${st.name} `;
+    const span = document.createElement("span");
+    span.textContent = `${st.lessons.length} lessons`;
+    h2.append(span);
+    const ol = document.createElement("ol");
+    st.lessons.forEach((l, i) => {
+      const li = document.createElement("li");
+      const isDone = done.includes(l.id);
+      li.className = l.built ? (isDone ? "done" : "") : "unbuilt";
+      const num = document.createElement("span");
+      num.className = "num";
+      num.textContent = i + 1;
+      const t = document.createElement("span");
+      t.className = "t";
+      if (l.built) {
+        const a = document.createElement("a");
+        a.href = `${l.id}/index.html`;
+        a.textContent = l.title;
+        t.append(a);
+      } else t.textContent = l.title;
+      const from = document.createElement("span");
+      from.className = "from";
+      from.textContent = l.from;
+      const state = document.createElement("span");
+      state.className = "state";
+      state.textContent = l.built ? (isDone ? "done" : "") : "not built yet";
+      li.append(num, t, from, state);
+      ol.append(li);
+    });
+    root.append(h2, ol);
+  });
+})();
+</script>
+</body>
+</html>

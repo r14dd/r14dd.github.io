@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Strengthening isolation</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s7-11-strengthening-isolation",
+  minutes: 7,
+  credit: "After Rice, Container Security, 2nd ed., ch. 10. The bank platform running model-written report code is invented.",
+  steps: [
+    { title: "A hijacked job still talks to your kernel",
+      text: "A bank's platform runs model-written report code in containers. Hijacked, that code will try things a report never needs. Sandboxing means isolating an application so its access to resources is limited. Where can the limit sit between the job and the kernel?" },
+    { title: "Seccomp: a filter on system calls",
+      text: "A seccomp-bpf filter in the kernel checks each system call and its arguments against the process's profile, usually to allow it or return an error. Docker's default blocks over 40 of the 400+ calls, including clock setting, kernel modules and the keyring." },
+    { title: "A tighter profile needs upkeep",
+      text: "Better still is a profile with only the calls this job needs, recorded with <code>strace</code>, the Security Profiles Operator or a commercial tool. It ages: a library upgrade can quietly switch to a newer call, which a strict profile refuses. Recheck on kernel upgrades." },
+    { title: "AppArmor: a profile users cannot change",
+      text: "AppArmor is a Linux Security Module (LSM) inside the kernel. A profile tied to an executable sets its capabilities and file access. This is mandatory access control: an administrator sets it, and users cannot change it or pass it on. Docker applies one by default." },
+    { title: "SELinux: labels decide, not user identity",
+      text: "SELinux is another LSM. Each process runs in a domain, each file has a type, and policy says what may touch what. Normal file permissions must agree too. The cost: every file labelled, and knowing all the files an app needs, error paths included." },
+    { title: "All three still share one kernel",
+      text: "These limit what an application may do, but containers still share the kernel. A kernel flaw like Dirty COW would likely get through, unless a profile happens to block every path to it. Profiles are a burden to maintain, so people loosen them or turn them off." },
+    { title: "gVisor: a guest kernel in user space",
+      text: "gVisor's Sentry intercepts the job's system calls and implements them itself instead of passing them to the host kernel. File access goes to a separate process, the Gofer. Seccomp confines the Sentry. Namespaces, cgroups and a changed root still apply." },
+    { title: "Kata: every container gets its own VM",
+      text: "Kata Containers runs an ordinary OCI image with each container in a separate virtual machine, built by a lightweight monitor (VMM). You get VM isolation and pay in memory, CPU and performance. For workloads you essentially trust, that is often wasted." },
+    { title: "Micro VMs boot fast by doing less",
+      text: "Conventional VMs start too slowly for short-lived containers. Micro-VMMs strip what a container does not need, mainly devices. Each container has its own kernel, so escaping takes a virtualisation escape, but host eBPF tools lose sight inside." },
+    { title: "Unikernels: only the OS parts you use",
+      text: "A unikernel builds the app and just the OS parts it needs into one machine image that boots on the hypervisor: VM-level isolation, quick start, smaller attack surface. Every app must be compiled this way, and it is rarely used. Unikernels are not containers." },
+    { title: "What to remember",
+      text: "Choose by risk profile. Profiles harden ordinary containers but are hard to manage, gVisor sits between containers and VMs, and micro VMs give VM isolation at some performance cost. Runtime security tools, a later lesson, can replace or back up static profiles." },
+  ],
+  quiz: [
+    { q: "After a library upgrade the job fails under its tailored seccomp profile. Likely cause?",
+      options: ["The profile was left in complain mode", "The library now makes a call the profile refuses", "The volume lost its SELinux label"], answer: 1,
+      why: "Libraries can change which system calls they use without you noticing." },
+    { q: "File permissions let the job read a payments file. SELinux policy does not. Result?",
+      options: ["Denied: both have to permit it", "Allowed: the file's owner decides", "Allowed: SELinux ignores user identity"], answer: 0,
+      why: "An action has to pass the file permissions and the SELinux policy." },
+    { q: "Under gVisor, where are the job's system calls implemented?",
+      options: ["In a Linux Security Module", "In a Linux kernel inside a separate VM", "In the Sentry, running in user space"], answer: 2,
+      why: "The Sentry is essentially a guest kernel running in user space." },
+    { q: "What do you lose by putting each container in its own micro VM?",
+      options: ["The use of OCI images", "A host eBPF tool's view of every container", "The barrier of a separate kernel"], answer: 1,
+      why: "With no shared kernel, a tool on the host cannot see inside each VM." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, tl, step }) {
+    const job = (parent, x, y, w, h = 60) => box(parent, x, y, w, h, "report job", "model-written code", { stroke: C.blue });
+    const mark = (parent, x, y, ok) => txt(parent, x, y, ok ? "✓" : "✕", { anchor: "middle", fill: ok ? C.green : C.red, size: 18, weight: 700 });
+
+    /* ---------- scene 0: the job, its neighbours and one kernel ---------- */
+    const s0 = g();
+    const c0 = [job(s0, 90, 90, 320), box(s0, 450, 90, 320, 60, "payments API", "neighbour"), box(s0, 810, 90, 320, 60, "ledger export", "neighbour")];
+    const k0 = g(s0);
+    rect(k0, 60, 420, 1080, 80);
+    txt(k0, 1120, 466, "one host kernel, shared by all three", { anchor: "end", weight: 600 });
+    const normal = [["read", 100], ["write", 180]].map(([s, x]) => chip(s0, x, 170, 70, s, { stroke: C.green }));
+    const bad = [["clock_settime", 270, 130], ["init_module", 410, 120], ["keyctl", 540, 90]].map(([s, x, w]) => chip(s0, x, 170, w, s, { stroke: C.red }));
+    const needs = txt(s0, 100, 486, "what a report needs", { fill: C.green, size: 13 });
+    const tries = txt(s0, 270, 486, "what a hijacked one tries: the clock, kernel modules, the keyring", { fill: C.red, size: 13 });
+    const ask = g(s0);
+    rect(ask, 270, 300, 660, 56, { fill: "none", stroke: C.yellow });
+    txt(ask, 600, 334, "where can a limit sit between the job and the kernel?", { anchor: "middle", fill: C.yellow, weight: 600 });
+    hide(c0, k0, normal, bad, needs, tries, ask);
+
+    /* ---------- scene 1: seccomp ---------- */
+    const s1 = g();
+    const j1 = job(s1, 80, 80, 520);
+    const k1 = g(s1);
+    rect(k1, 60, 350, 580, 150);
+    txt(k1, 620, 488, "host kernel", { anchor: "end", fill: C.muted, size: 13 });
+    const f1 = box(k1, 80, 362, 540, 44, "seccomp-bpf filter: which call, with which arguments", "", { stroke: C.yellow, ink: C.yellow });
+    const pass = chip(s1, 90, 160, 90, "read", { stroke: C.green });
+    const stop = [["clock_settime", 195, 130], ["init_module", 340, 120], ["keyctl", 475, 90]].map(([s, x, w]) => {
+      const c = chip(s1, x, 160, w, s);
+      const e = txt(s1, x + w / 2, 300, "error", { anchor: "middle", fill: C.red, size: 13, weight: 600 });
+      return { c, e };
+    });
+    const done1 = txt(s1, 200, 444, "allowed: the kernel does it", { fill: C.green, size: 13 });
+    const side1 = g(s1);
+    txt(side1, 690, 130, "Docker's default profile", { fill: C.muted });
+    txt(side1, 690, 172, "blocks 40+ of 400+ calls", { size: 26, weight: 600, fill: C.yellow });
+    para(side1, 690, 204, 440, "Nearly every containerised app runs under it unharmed.", { fill: C.muted });
+    const k8s = g(s1);
+    txt(k8s, 690, 300, "Kubernetes, since 1.22", { fill: C.muted });
+    chip(k8s, 690, 314, 340, "seccompProfile: RuntimeDefault", { h: 36 });
+    txt(k8s, 690, 378, "uses the container runtime's default profile", { size: 13, fill: C.muted });
+    hide(j1, k1, pass, stop.map((s) => [s.c, s.e]), done1, side1, k8s);
+
+    /* ---------- scene 2: tailored profiles ---------- */
+    const s2 = g();
+    const flow = [["run the report job", "exercise what it does"], ["record its calls", "strace, Security Profiles Operator"], ["tailored profile", "permits only those"]]
+      .map(([a, b], i) => box(s2, 70 + i * 390, 90, 280, 66, a, b));
+    const fl = [arrow(s2, 356, 123, 454, 123), arrow(s2, 746, 123, 844, 123)];
+    const prof = g(s2);
+    rect(prof, 640, 245, 500, 96, { fill: "none", stroke: C.yellow });
+    txt(prof, 660, 270, "profile: allowed calls", { fill: C.yellow, weight: 600 });
+    ["read", "write", "exit", "…"].forEach((s, i) => chip(prof, 660 + i * 115, 280, 100, s, { stroke: C.green }));
+    const lib = g(s2);
+    box(lib, 70, 275, 260, 66, "library upgrade", "nobody edited the app");
+    const libArrow = arrow(s2, 336, 308, 380, 308);
+    const newc = chip(s2, 390, 293, 160, "a newer call", { stroke: C.yellow });
+    const refused = txt(s2, 640, 372, "✕ refused, although the use is legitimate", { fill: C.red, weight: 600 });
+    const up = g(s2);
+    txt(up, 70, 460, "A kernel upgrade that adds system calls is the moment to review every profile.", { size: 16 });
+    txt(up, 70, 494, "The same operator can also generate AppArmor and SELinux profiles.", { size: 13, fill: C.muted });
+    hide(flow, fl, prof, lib, libArrow, newc, refused, up);
+
+    /* ---------- scene 3: AppArmor ---------- */
+    const s3 = g();
+    const j3 = job(s3, 90, 80, 500);
+    const a3 = arrow(s3, 340, 144, 340, 224);
+    const k3 = g(s3);
+    rect(k3, 60, 230, 600, 260);
+    txt(k3, 640, 478, "host kernel", { anchor: "end", fill: C.muted, size: 13 });
+    const aa = g(s3);
+    rect(aa, 85, 248, 550, 204, { fill: "none", stroke: C.yellow });
+    txt(aa, 105, 278, "AppArmor profile for this executable", { fill: C.yellow, weight: 600 });
+    const rows3 = [["file access the profile grants", true], ["a capability it does not grant", false], ["ptrace, blocked by Docker's default", false]].map(([s, ok], i) => {
+      const r = g(s3), y = 298 + i * 48;
+      rect(r, 105, y, 510, 38, { stroke: ok ? C.green : C.red, fill: ok ? C.greenBg : C.redBg });
+      mark(r, 128, y + 25, ok);
+      txt(r, 148, y + 24, s);
+      return r;
+    });
+    const admin = g(s3);
+    box(admin, 760, 270, 320, 60, "central administrator", "sets and loads the profile", { stroke: C.green });
+    arrow(admin, 754, 300, 642, 300, C.green);
+    const user = g(s3);
+    box(user, 760, 370, 320, 60, "users on the system", "cannot change it or pass it on", { stroke: C.red });
+    arrow(user, 754, 400, 672, 400, C.red);
+    mark(user, 700, 406, false);
+    const dev = g(s3);
+    txt(dev, 760, 100, "building one", { fill: C.muted });
+    const devSteps = ["complain mode: log violations", "update the profile from the logs", "no new violations: enforce"].map((s, i) => chip(dev, 760, 114 + i * 46, 320, s, { stroke: i === 2 ? C.green : C.line }));
+    const dk = txt(s3, 60, 524, "docker run --security-opt=\"apparmor:<profile name>\"   ·   docker inspect shows docker-default", { size: 13, fill: C.muted });
+    hide(j3, a3, k3, aa, rows3, admin, user, dev, dk);
+
+    /* ---------- scene 4: SELinux ---------- */
+    const s4 = g();
+    const j4 = box(s4, 60, 135, 240, 270, "report job", "domain: report", { stroke: C.blue });
+    const gates = g(s4);
+    txt(gates, 560, 84, "both checks must pass", { anchor: "middle", fill: C.muted, size: 13 });
+    [[440, "file permissions", C.line], [600, "SELinux policy", C.yellow]].forEach(([x, s, c]) => {
+      rect(gates, x, 122, 100, 300, { fill: "none", stroke: c });
+      txt(gates, x + 50, 110, s, { anchor: "middle", size: 13, fill: c === C.yellow ? C.yellow : C.ink });
+    });
+    const files = [box(s4, 860, 135, 270, 80, "report files", "type: report"), box(s4, 860, 325, 270, 80, "payments files", "type: payments")];
+    const l4 = [arrow(s4, 304, 175, 856, 175), arrow(s4, 304, 365, 596, 365, C.red)];
+    const q1 = chip(s4, 330, 160, 80, "open", { stroke: C.blue });
+    const q2 = chip(s4, 330, 350, 80, "open", { stroke: C.blue });
+    const m1 = [mark(s4, 490, 150, true), mark(s4, 650, 150, true)];
+    const m2 = [mark(s4, 490, 340, true), mark(s4, 650, 340, false)];
+    const why4 = txt(s4, 860, 440, "refused, even though the permissions allow it", { fill: C.red, size: 13 });
+    const pod = g(s4);
+    txt(pod, 60, 478, "podman and CRI-O run each container in its own SELinux domain.");
+    txt(pod, 60, 506, "Mark a volume :z or :Z to relabel its content for container access.", { fill: C.muted });
+    hide(j4, gates, files, q1, q2, l4, m1, m2, why4, pod);
+
+    /* ---------- scene 5: one kernel under every profile ---------- */
+    const s5 = g();
+    const c5 = [["report job", "model-written code", C.blue], ["payments API", "neighbour", C.line], ["ledger export", "neighbour", C.line]].map(([a, b, c], i) => {
+      const n = g(s5), x = 90 + i * 360;
+      box(n, x, 90, 300, 60, a, b, { stroke: c });
+      chip(n, x, 165, 300, "seccomp · AppArmor · SELinux", { stroke: C.yellow });
+      return n;
+    });
+    const k5 = g(s5);
+    const k5r = rect(k5, 60, 370, 1080, 130);
+    txt(k5, 1120, 486, "the same kernel under all of them", { anchor: "end", weight: 600 });
+    const flaw = g(s5);
+    rect(flaw, 120, 395, 360, 56, { fill: C.redBg, stroke: C.red });
+    txt(flaw, 300, 429, "flaw in the kernel, e.g. Dirty COW", { anchor: "middle", weight: 600, fill: C.red });
+    const call5 = chip(s5, 170, 215, 140, "allowed call", { stroke: C.green });
+    const note5 = txt(s5, 330, 300, "the profile permits it, so nothing stops it here", { fill: C.red, size: 14 });
+    hide(c5, k5, flaw, call5, note5);
+
+    /* ---------- scene 6: gVisor ---------- */
+    const s6 = g();
+    const j6 = job(s6, 80, 80, 300);
+    const sentry = box(s6, 80, 225, 440, 90, "Sentry", "implements the system calls itself", { stroke: C.yellow, size: 17, subSize: 13 });
+    const gofer = box(s6, 600, 225, 240, 90, "Gofer", "separate process for files");
+    const kern6 = g(s6);
+    line(kern6, 60, 410, 860, 410, { dash: "6 6" });
+    txt(kern6, 860, 398, "user space", { anchor: "end", size: 13, fill: C.muted });
+    rect(kern6, 60, 430, 800, 70);
+    txt(kern6, 460, 472, "host kernel", { anchor: "middle", weight: 600 });
+    const in6 = g(s6);
+    arrow(in6, 130, 144, 130, 221, C.blue);
+    txt(in6, 300, 190, "intercepted here", { size: 13, fill: C.muted });
+    const calls6 = [0, 1, 2].map(() => chip(s6, 165, 150, 100, "syscall", { stroke: C.blue, h: 26 }));
+    const files6 = g(s6);
+    arrow(files6, 524, 270, 596, 270);
+    txt(files6, 560, 254, "files", { anchor: "middle", size: 13, fill: C.muted });
+    arrow(files6, 720, 319, 720, 427);
+    const own = g(s6);
+    arrow(own, 220, 319, 220, 427);
+    chip(own, 140, 345, 160, "seccomp filter", { stroke: C.yellow, fill: C.yellowBg });
+    txt(own, 315, 365, "on the Sentry's own calls", { size: 13, fill: C.muted });
+    const cost6 = g(s6);
+    txt(cost6, 890, 104, "costs and limits", { weight: 600 });
+    para(cost6, 890, 134, 260, "Not every Linux system call is implemented.");
+    para(cost6, 890, 192, 260, "Performance will likely drop. A KVM platform mode may help on bare metal.");
+    const host6 = g(s6);
+    txt(host6, 890, 320, "seen from the host", { weight: 600 });
+    para(host6, 890, 350, 260, "ps shows runsc processes, never the job's own.", { fill: C.muted });
+    para(host6, 890, 408, 260, "Yet root on the host can still use runsc exec to get inside.", { fill: C.muted });
+    const oci = txt(s6, 410, 116, "run by runsc, an OCI runtime like runc", { size: 13, fill: C.muted });
+    hide(j6, oci, sentry, gofer, kern6, in6, calls6, files6, own, cost6, host6);
+
+    /* ---------- scene 7: Kata ---------- */
+    const s7 = g();
+    const img = chip(s7, 60, 82, 300, "ordinary OCI container image", { h: 34 });
+    const vms = [["report job", "model-written code", C.blue, 60], ["payments API", "neighbour", C.line, 450]].map(([a, b, c, x]) => {
+      const v = g(s7);
+      rect(v, x, 140, 360, 280, { fill: "none", stroke: C.yellow, rx: 12 });
+      txt(v, x + 16, 166, "its own virtual machine", { size: 13, fill: C.yellow });
+      box(v, x + 30, 190, 300, 70, a, b, { stroke: c });
+      box(v, x + 30, 320, 300, 70, "guest kernel", "belongs to this container only", { stroke: C.green });
+      arrow(v, x + 180, 264, x + 180, 316);
+      return v;
+    });
+    const host7 = g(s7);
+    box(host7, 60, 450, 750, 54, "host", "a lightweight VMM starts one VM per container");
+    const vmm = g(s7);
+    txt(vmm, 850, 166, "the lightweight VMM can be", { fill: C.muted });
+    ["Firecracker", "QEMU", "Cloud Hypervisor"].forEach((s, i) => chip(vmm, 850, 180 + i * 40, 240, s));
+    const cost7 = g(s7);
+    txt(cost7, 850, 344, "the price", { weight: 600, fill: C.red });
+    ["more memory and CPU", "slower performance", "shared volumes or GPU", "support may be missing"].forEach((s, i) => txt(cost7, 850, 374 + i * 26, s));
+    hide(img, vms, host7, vmm, cost7);
+
+    /* ---------- scene 8: micro VMs ---------- */
+    const s8 = g();
+    const devHead = g(s8);
+    txt(devHead, 60, 96, "devices a booting system enumerates", { weight: 600 });
+    txt(devHead, 60, 120, "one of the slowest parts of boot", { size: 13, fill: C.muted });
+    const devs = [];
+    for (let i = 0; i < 18; i++) {
+      const x = 60 + (i % 6) * 78, y = 140 + Math.floor(i / 6) * 52;
+      devs.push(box(s8, x, y, 68, 40, "device", "", { size: 12, weight: 400 }));
+    }
+    const keep = [1, 9, 16];
+    const keepDevs = keep.map((i) => devs[i]), dropDevs = devs.filter((_, i) => !keep.includes(i));
+    const fast = g(s8);
+    txt(fast, 60, 330, "only the essential ones stay", { size: 13, fill: C.green });
+    txt(fast, 60, 386, "around 100ms to start", { size: 30, weight: 600, fill: C.yellow });
+    txt(fast, 60, 414, "Firecracker and Cloud Hypervisor, both written in Rust", { size: 13, fill: C.muted });
+    para(fast, 60, 456, 460, "Firecracker (from AWS, runs Lambda) aims for the minimum. Cloud Hypervisor adds nested virtualisation, Windows guests and GPUs.", { size: 13, fill: C.muted });
+    const mv = [["report job", C.blue, 620], ["payments API", C.line, 900]].map(([a, c, x]) => {
+      const v = g(s8);
+      rect(v, x, 90, 240, 170, { fill: "none", stroke: C.yellow, rx: 12 });
+      box(v, x + 20, 108, 200, 56, a, "", { stroke: c });
+      box(v, x + 20, 188, 200, 56, "own kernel", "", { stroke: C.green });
+      return v;
+    });
+    const tool = g(s8);
+    box(tool, 620, 420, 520, 66, "one eBPF tool on the host", "watches the host's kernel");
+    const blind = g(s8);
+    [740, 1020].forEach((x) => {
+      line(blind, x, 414, x, 266, { stroke: C.red, dash: "6 6" });
+      mark(blind, x + 20, 346, false);
+    });
+    txt(blind, 880, 332, "no view inside:", { anchor: "middle", size: 13, fill: C.red });
+    txt(blind, 880, 354, "one tool per VM", { anchor: "middle", size: 13, fill: C.red });
+    const cost8 = txt(s8, 620, 522, "performance cost: likely minimal for many workloads, but it can matter", { size: 13, fill: C.muted });
+    hide(devHead, devs, fast, mv, tool, blind, cost8);
+
+    /* ---------- scene 9: unikernels ---------- */
+    const s9 = g();
+    const os = g(s9);
+    txt(os, 60, 96, "general-purpose operating system", { weight: 600 });
+    const parts = [];
+    for (let i = 0; i < 12; i++) {
+      const x = 60 + (i % 4) * 120, y = 112 + Math.floor(i / 4) * 46;
+      parts.push(box(s9, x, y, 108, 36, "OS part", "", { size: 12, weight: 400 }));
+    }
+    const used = [1, 6, 8];
+    const usedParts = used.map((i) => parts[i]), unused = parts.filter((_, i) => !used.includes(i));
+    const image = g(s9);
+    rect(image, 60, 300, 470, 96, { fill: C.blueBg, stroke: C.blue });
+    txt(image, 295, 326, "one machine image", { anchor: "middle", weight: 600 });
+    box(image, 80, 340, 200, 40, "the report app", "", { stroke: C.blue, size: 13 });
+    box(image, 300, 340, 210, 40, "the OS parts it needs", "", { stroke: C.green, size: 13 });
+    const hyp = g(s9);
+    box(hyp, 60, 440, 470, 56, "hypervisor", "boots it like any Linux VM image");
+    const bootA = arrow(s9, 295, 400, 295, 436);
+    const nab = g(s9);
+    txt(nab, 640, 96, "Nabla (IBM, mostly inactive now)", { weight: 600 });
+    txt(nab, 640, 120, "used unikernel techniques for containers", { size: 13, fill: C.muted });
+    box(nab, 640, 140, 480, 56, "application", "", { stroke: C.blue });
+    arrow(nab, 880, 200, 880, 228);
+    box(nab, 640, 232, 480, 66, "unikernel library OS", "handles all the other system calls", { stroke: C.green });
+    const seven = g(s9);
+    arrow(seven, 880, 302, 880, 436, C.yellow);
+    chip(seven, 700, 352, 360, "seccomp: just 7 system calls get through", { stroke: C.yellow, fill: C.yellowBg, h: 34 });
+    box(seven, 640, 440, 480, 56, "host kernel", "only a small part of it is reached");
+    hide(os, parts, image, hyp, bootA, nab, seven);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const s10 = g();
+    const recap = [
+      ["profiles, shared kernel", "seccomp, AppArmor, SELinux", "cost: hard to manage", C.line],
+      ["in between", "gVisor", "cost: call gaps, speed", C.yellow],
+      ["own kernel, VM isolation", "Kata, micro VMs, unikernels", "cost: performance and more", C.green],
+    ].map(([a, b, c, col], i) => {
+      const o = g(s10), x = 60 + i * 370;
+      rect(o, x, 80, 340, 106, { stroke: col });
+      txt(o, x + 170, 110, a, { anchor: "middle", size: 13, fill: C.muted });
+      txt(o, x + 170, 141, b, { anchor: "middle", size: 17, weight: 600 });
+      txt(o, x + 170, 170, c, { anchor: "middle", size: 13, fill: C.muted });
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to([...c0, k0], { autoAlpha: 1, stagger: 0.12 }, "<")
+      .to(normal, { autoAlpha: 1, stagger: 0.1 })
+      .to(normal, { y: 260, duration: 0.8, ease: "power1.inOut" })
+      .to(needs, { autoAlpha: 1, duration: 0.3 })
+      .to(bad, { autoAlpha: 1, stagger: 0.2 }, "+=0.2")
+      .to(bad, { y: 260, duration: 0.9, stagger: 0.2, ease: "power1.inOut" }, "+=0.3")
+      .to(tries, { autoAlpha: 1, duration: 0.3 })
+      .to(ask, { autoAlpha: 1 });
+
+    step();
+    tl.to(s0, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([j1, k1], { autoAlpha: 1, stagger: 0.15 })
+      .to([pass, ...stop.map((s) => s.c)], { autoAlpha: 1, stagger: 0.1 })
+      .to(pass, { y: 265, duration: 1, ease: "power1.inOut" })
+      .to(done1, { autoAlpha: 1, duration: 0.3 })
+      .to(stop.map((s) => s.c), { y: 165, duration: 0.6, stagger: 0.15, ease: "power1.in" }, "<")
+      .to(stop.map((s) => s.c._rect), { stroke: C.red, fill: C.redBg, duration: 0.3 })
+      .to(stop.map((s) => s.c), { y: 90, duration: 0.6 })
+      .to(stop.map((s) => s.e), { autoAlpha: 1, duration: 0.3 }, "<0.3")
+      .to(side1, { autoAlpha: 1 })
+      .to(k8s, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(s1, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(flow[0], { autoAlpha: 1 })
+      .to([fl[0], flow[1]], { autoAlpha: 1, duration: 0.4 })
+      .to([fl[1], flow[2]], { autoAlpha: 1, duration: 0.4 })
+      .to(prof, { autoAlpha: 1 })
+      .to(lib, { autoAlpha: 1 }, "+=0.5")
+      .to([libArrow, newc], { autoAlpha: 1 })
+      .to(newc, { x: 80, duration: 0.7, ease: "power1.in" }, "+=0.2")
+      .to(newc._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 })
+      .to(refused, { autoAlpha: 1 }, "<")
+      .to(up, { autoAlpha: 1 }, "+=0.5");
+
+    step();
+    tl.to(s2, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([j3, k3], { autoAlpha: 1, stagger: 0.1 })
+      .to([a3, aa], { autoAlpha: 1, stagger: 0.15 })
+      .to(rows3, { autoAlpha: 1, stagger: 0.3 })
+      .to(admin, { autoAlpha: 1 }, "+=0.3")
+      .to(user, { autoAlpha: 1 }, "+=0.4")
+      .to(dev, { autoAlpha: 1 }, "+=0.4")
+      .to(dk, { autoAlpha: 1 });
+
+    step();
+    tl.to(s3, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([j4, gates, ...files], { autoAlpha: 1, stagger: 0.1 })
+      .to([l4[0], q1], { autoAlpha: 1, duration: 0.3 })
+      .to(q1, { x: 440, duration: 1.2, ease: "none" })
+      .to(m1, { autoAlpha: 1, duration: 0.2, stagger: 0.4 }, "<0.3")
+      .to(q1._rect, { stroke: C.green, fill: C.greenBg, duration: 0.3 })
+      .to([l4[1], q2], { autoAlpha: 1, duration: 0.3 })
+      .to(q2, { x: 186, duration: 0.8, ease: "none" })
+      .to(m2[0], { autoAlpha: 1, duration: 0.2 }, "<0.4")
+      .to(m2[1], { autoAlpha: 1, duration: 0.2 })
+      .to(q2._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "<")
+      .to(why4, { autoAlpha: 1 })
+      .to(pod, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(s4, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(c5, { autoAlpha: 1, stagger: 0.15 })
+      .to(k5, { autoAlpha: 1 })
+      .to(flaw, { autoAlpha: 1 }, "+=0.3")
+      .to(call5, { autoAlpha: 1 })
+      .to(call5, { y: 150, duration: 1.3, ease: "power1.inOut" })
+      .to(k5r, { stroke: C.red, duration: 0.4 })
+      .to(note5, { autoAlpha: 1 }, "<");
+
+    step();
+    tl.to(s5, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([j6, oci, kern6], { autoAlpha: 1, stagger: 0.1 })
+      .to(sentry, { autoAlpha: 1 })
+      .to([in6, ...calls6], { autoAlpha: 1, duration: 0.3 })
+      .to(calls6, { y: 90, duration: 0.5, stagger: 0.25, ease: "power1.in" })
+      .to(calls6, { autoAlpha: 0, duration: 0.2, stagger: 0.25 }, "<0.5")
+      .to([gofer, files6], { autoAlpha: 1, stagger: 0.2 })
+      .to(own, { autoAlpha: 1 }, "+=0.3")
+      .to([cost6, host6], { autoAlpha: 1, stagger: 0.6 }, "+=0.3");
+
+    step();
+    tl.to(s6, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(img, { autoAlpha: 1 })
+      .to(host7, { autoAlpha: 1 })
+      .to(vms, { autoAlpha: 1, stagger: 0.6 })
+      .to(vmm, { autoAlpha: 1 }, "+=0.4")
+      .to(cost7, { autoAlpha: 1 }, "+=0.6");
+
+    step();
+    tl.to(s7, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([devHead, ...devs], { autoAlpha: 1, duration: 0.25, stagger: 0.03 })
+      .to(dropDevs, { autoAlpha: 0.15, duration: 0.3, stagger: 0.05 }, "+=0.4")
+      .to(keepDevs.map((d) => d._rect), { stroke: C.green, fill: C.greenBg, duration: 0.3 }, "<")
+      .to(fast, { autoAlpha: 1 })
+      .to(mv, { autoAlpha: 1, stagger: 0.2 }, "+=0.4")
+      .to(tool, { autoAlpha: 1 }, "+=0.3")
+      .to(blind, { autoAlpha: 1 }, "+=0.2")
+      .to(cost8, { autoAlpha: 1, duration: 0.3 });
+
+    step();
+    tl.to(s8, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([os, ...parts], { autoAlpha: 1, duration: 0.25, stagger: 0.04 })
+      .to(usedParts.map((d) => d._rect), { stroke: C.green, fill: C.greenBg, duration: 0.3 }, "+=0.3")
+      .to(unused, { autoAlpha: 0.15, duration: 0.3, stagger: 0.04 })
+      .to(image, { autoAlpha: 1 }, "+=0.2")
+      .to([hyp, bootA], { autoAlpha: 1, stagger: 0.2 }, "+=0.2")
+      .to(nab, { autoAlpha: 1 }, "+=0.6")
+      .to(seven, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(s9, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.4 });
+  },
+});
+</script>
+</body>
+</html>

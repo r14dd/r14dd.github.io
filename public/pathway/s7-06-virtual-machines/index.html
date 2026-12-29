@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Virtual machines</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s7-06-virtual-machines",
+  minutes: 6,
+  credit: "After Rice, Container Security, 2nd ed., ch. 5. The bank's platform for model-written code is invented.",
+  steps: [
+    { title: "Two very different jobs, one kernel",
+      text: "A bank's platform runs model-written code in containers, beside a job that holds customer balances. Both containers rest on one kernel. A virtual machine (VM) is the other option: it runs an entire operating system of its own, kernel included." },
+    { title: "First, how a machine boots",
+      text: "The BIOS (today mostly UEFI) inventories memory, network interfaces and devices. A bootloader then starts the kernel, which runs in Ring 0, the most privileged level on x86. Programs run in Ring 3 and cannot drive the hardware directly." },
+    { title: "A VMM takes the first cut",
+      text: "A virtual machine monitor (VMM) manages the resources first. It gives each VM its own guest kernel, a share of CPU and memory, and virtual devices. The guest believes it sees real hardware, and reaching outside its memory range is forbidden." },
+    { title: "Two main types, with a blurry middle",
+      text: "A Type 1 VMM, or hypervisor, runs on bare metal. A Type 2 VMM is hosted on an ordinary operating system such as macOS. KVM sits inside the Linux kernel: it is usually counted as Type 1, a label Rice considers too simple." },
+    { title: "Trap-and-emulate",
+      text: "Privileged instructions run only in Ring 0. With the VMM there and the guest kernel above it in Ring 1, the CPU traps such an instruction into the VMM, which emulates it. Some x86 instructions that touch resources never trap and need other tricks." },
+    { title: "A kernel lets processes see each other",
+      text: "Processes on one kernel may legitimately learn about each other: <code>ps</code>, <code>/proc</code>, shared memory through IPC. Each permitted path is somewhere a flaw could grant access nobody intended. The kernel is also huge, complex and still changing." },
+    { title: "A hypervisor has a much simpler job",
+      text: "VMs cannot see each other's processes and do not share memory, so a hypervisor needs far less code. That means a smaller attack surface and fewer likely flaws. Exploits against VMs still happen, and NIST publishes hardening guidelines." },
+    { title: "What a VM costs",
+      text: "A container starts as one Linux process. A general-purpose VM has to boot a whole machine, which is orders of magnitude slower and hurts autoscaling and frequent releases. A rented VM also bills all its CPU and memory, used or not." },
+    { title: "Containers next to VMs",
+      text: "Containers are processes fenced in by namespaces, cgroups and a changed root. The shared kernel still leaves them weaker than VMs, and generally not secure enough for hard multitenancy. Extra sandboxing, covered later, strengthens them." },
+    { title: "What to remember",
+      text: "A container shares the host's kernel. A VM brings its own, kept apart by a VMM with a far smaller job. You buy a stronger boundary with slower starts and idle spend, so choose per workload by how hard the wall has to be to cross." },
+  ],
+  quiz: [
+    { q: "The bank wants the model's script off the host's kernel. What does that?",
+      options: ["A tighter set of namespaces", "A virtual machine", "A changed root directory"], answer: 1,
+      why: "Only a VM brings its own kernel. The other two still share the host's." },
+    { q: "A guest kernel in Ring 1 tries a privileged instruction. What happens?",
+      options: ["It runs straight on the hardware", "The VMM shuts the guest down", "It traps, and the VMM emulates it"], answer: 2,
+      why: "Only Ring 0 may run it, so the CPU calls a handler in the VMM." },
+    { q: "Why is a hypervisor's boundary considered stronger than a kernel's?",
+      options: ["A simpler job, with far less code", "Hypervisors cannot contain flaws", "It encrypts each guest's memory"], answer: 0,
+      why: "Less code and no sharing between machines leave less to attack." },
+    { q: "What do you pay for choosing general-purpose VMs over containers?",
+      options: ["Guests must run the host's OS", "Slow starts, so sluggish autoscaling", "Guests share one kernel"], answer: 1,
+      why: "A VM boots a whole machine; a container just starts a process." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, hide, prepDraw, tl, step }) {
+    const head = (parent, x, y, w, h, color) => el("polygon", { points: `${x},${y} ${x - w},${y + h} ${x + w},${y + h}`, fill: color }, parent);
+    const dashed = (parent, d, color) => el("path", { d, fill: "none", stroke: color, "stroke-width": 2.5 }, parent);
+
+    /* ---------- scene 0: two containers, one kernel ---------- */
+    const sOne = g();
+    const hw0 = g(sOne);
+    rect(hw0, 180, 456, 840, 50);
+    txt(hw0, 600, 487, "one server", { anchor: "middle", fill: C.muted });
+    const kern0 = g(sOne);
+    rect(kern0, 180, 360, 840, 84, { stroke: C.yellow, sw: 2 });
+    txt(kern0, 600, 428, "one host kernel", { anchor: "middle", fill: C.yellow, weight: 600, size: 17 });
+    const risk0 = box(sOne, 220, 190, 330, 120, "container: risk report job", "holds customer balances", { size: 16, subSize: 13 });
+    const code0 = box(sOne, 650, 190, 330, 120, "container: model's script", "written a minute ago", { stroke: C.blue, size: 16, subSize: 13 });
+    const flaw0 = g(sOne);
+    const flawPath0 = prepDraw(dashed(flaw0, "M 815 312 V 388 H 385 V 318", C.red));
+    const flawHead0 = head(flaw0, 385, 311, 6, 10, C.red);
+    const flawText0 = txt(sOne, 600, 150, "one exploitable kernel flaw could be a way across", { anchor: "middle", fill: C.red, weight: 600 });
+    hide(hw0, kern0, risk0, code0, flawPath0, flawHead0, flawText0);
+
+    /* ---------- scene 1: boot and rings ---------- */
+    const sBoot = g();
+    const bios = box(sBoot, 80, 90, 280, 60, "BIOS / UEFI", "enumerates the hardware");
+    const loader = box(sBoot, 460, 90, 280, 60, "bootloader", "loads and runs the kernel");
+    const kstart = box(sBoot, 840, 90, 300, 60, "kernel initialises", "root filesystem, network, daemons");
+    const b1 = arrow(sBoot, 366, 120, 454, 120), b2 = arrow(sBoot, 746, 120, 834, 120);
+    const found = [["CPUs", 80, 58], ["memory", 146, 72], ["network", 226, 72], ["devices", 306, 72]]
+      .map(([s, x, w]) => chip(sBoot, x, 166, w, s, { h: 28, size: 12 }));
+    const ring3 = g(sBoot);
+    rect(ring3, 200, 240, 800, 90);
+    txt(ring3, 222, 272, "Ring 3: user space", { weight: 600 });
+    txt(ring3, 222, 304, "your programs", { fill: C.muted, size: 13 });
+    txt(ring3, 1020, 290, "least privileged", { fill: C.muted, size: 13 });
+    const ring0 = g(sBoot);
+    rect(ring0, 200, 340, 800, 90, { stroke: C.yellow, sw: 2 });
+    txt(ring0, 222, 372, "Ring 0: kernel", { weight: 600, fill: C.yellow });
+    txt(ring0, 222, 404, "schedules processes and keeps their memory apart", { fill: C.muted, size: 13 });
+    txt(ring0, 1020, 390, "most privileged", { fill: C.yellow, size: 13 });
+    const hw1 = g(sBoot);
+    rect(hw1, 200, 460, 800, 50);
+    txt(hw1, 600, 491, "hardware: CPUs, memory, network interfaces", { anchor: "middle", fill: C.muted });
+    const touch = arrow(sBoot, 780, 432, 780, 457, C.yellow);
+    const noTouch = txt(sBoot, 978, 290, "no direct hardware access", { anchor: "end", fill: C.red, size: 13 });
+    hide(bios, loader, kstart, b1, b2, found, ring3, ring0, hw1, touch, noTouch);
+
+    /* ---------- scene 2: the VMM divides the machine ---------- */
+    const sVmm = g();
+    const memLabel = txt(sVmm, 60, 486, "physical memory", { fill: C.muted });
+    const range1 = g(sVmm);
+    rect(range1, 230, 454, 360, 56);
+    txt(range1, 410, 487, "range for the risk report VM", { anchor: "middle", size: 13 });
+    const range2 = g(sVmm);
+    rect(range2, 610, 454, 360, 56, { stroke: C.blue });
+    txt(range2, 790, 487, "range for the script VM", { anchor: "middle", size: 13 });
+    const vmm = g(sVmm);
+    const vmmRect = rect(vmm, 150, 346, 900, 60, { stroke: C.yellow, sw: 2 });
+    txt(vmm, 172, 382, "VMM: hands out CPU, memory and devices", { fill: C.yellow, weight: 600 });
+    function vm(x, title, color) {
+      const gg = g(sVmm);
+      rect(gg, x, 90, 360, 200, { stroke: color });
+      txt(gg, x + 180, 116, title, { anchor: "middle", weight: 600 });
+      box(gg, x + 20, 132, 320, 44, "guest kernel");
+      [["CPU share", 20, 100], ["memory share", 126, 108], ["virtual NIC", 240, 100]]
+        .forEach(([s, dx, w]) => chip(gg, x + dx, 188, w, s, { size: 12 }));
+      const belief = txt(gg, x + 180, 260, "thinks this is the real machine", { anchor: "middle", fill: C.muted, size: 13 });
+      return { g: gg, belief };
+    }
+    const vmA = vm(230, "VM: risk report job", C.line), vmB = vm(610, "VM: model's script", C.blue);
+    const give1 = arrow(sVmm, 410, 344, 410, 294), give2 = arrow(sVmm, 790, 344, 790, 294);
+    const reach = prepDraw(dashed(sVmm, "M 640 292 L 591 366", C.red));
+    const denied = g(sVmm);
+    txt(denied, 588, 378, "✕", { anchor: "middle", fill: C.red, size: 22, weight: 700 });
+    txt(denied, 622, 381, "outside its range: forbidden", { fill: C.red, size: 13 });
+    hide(memLabel, range1, range2, vmm, vmA.g, vmB.g, vmA.belief, vmB.belief, give1, give2, reach, denied);
+
+    /* ---------- scene 3: Type 1, Type 2, KVM ---------- */
+    const sTypes = g();
+    function column(x, title, examples) {
+      const gg = g(sTypes);
+      txt(gg, x + 170, 100, title, { anchor: "middle", weight: 600, size: 17 });
+      txt(gg, x + 170, 124, examples, { anchor: "middle", fill: C.muted, size: 13 });
+      box(gg, x, 326, 340, 44, "hardware", null, { ink: C.muted, weight: 400 });
+      return gg;
+    }
+    const t1 = column(60, "Type 1: on bare metal", "Hyper-V, Xen, ESX/ESXi");
+    box(t1, 60, 274, 340, 44, "hypervisor", null, { stroke: C.yellow });
+    box(t1, 60, 166, 165, 100, "guest OS", "+ guest apps");
+    box(t1, 235, 166, 165, 100, "guest OS", "+ guest apps");
+    const t2 = column(430, "Type 2: hosted", "QEMU, Parallels, VirtualBox");
+    box(t2, 430, 274, 340, 44, "host OS, e.g. macOS");
+    box(t2, 430, 166, 165, 100, "host apps");
+    box(t2, 605, 166, 165, 48, "guest OS + apps", null, { size: 13 });
+    box(t2, 605, 222, 165, 44, "VMM", null, { stroke: C.yellow });
+    const t3 = column(800, "KVM: in the host kernel", "a Linux kernel module");
+    rect(t3, 800, 274, 340, 44);
+    txt(t3, 820, 301, "host Linux kernel", { weight: 600, size: 14 });
+    chip(t3, 1040, 281, 86, "KVM", { stroke: C.yellow, ink: C.yellow });
+    box(t3, 800, 166, 165, 100, "host apps");
+    box(t3, 975, 166, 165, 100, "guest OS", "+ guest apps");
+    const nest = g(sTypes);
+    line(nest, 60, 406, 1140, 406, { stroke: C.line });
+    txt(nest, 60, 448, "Nested", { weight: 600, fill: C.muted });
+    txt(nest, 180, 448, "A VM inside a VM can lose a lot of performance, and may have no GPU or device passthrough.");
+    const kube = g(sTypes);
+    txt(kube, 60, 496, "KubeVirt", { weight: 600, fill: C.muted });
+    txt(kube, 180, 496, "Runs a KVM guest inside a container in a Kubernetes pod, often to move VM workloads to cloud native.");
+    hide(t1, t2, t3, nest, kube);
+
+    /* ---------- scene 4: trap-and-emulate ---------- */
+    const sTrap = g();
+    const guestLane = g(sTrap);
+    rect(guestLane, 60, 100, 1080, 170, { stroke: C.blue });
+    txt(guestLane, 80, 128, "Ring 1: guest kernel, in the script's VM", { fill: C.blue, weight: 600 });
+    const vmmLane = g(sTrap);
+    rect(vmmLane, 60, 320, 1080, 160, { stroke: C.yellow });
+    txt(vmmLane, 80, 462, "Ring 0: VMM", { fill: C.yellow, weight: 600 });
+    para(vmmLane, 760, 376, 350, "Only the VMM has the true view of the machine's resources.", { fill: C.muted });
+    const edge = g(sTrap);
+    line(edge, 60, 295, 1140, 295, { stroke: C.muted, dash: "6 6" });
+    const drop = arrow(sTrap, 210, 172, 210, 354, C.red);
+    const trapWord = txt(sTrap, 240, 290, "trap", { fill: C.red, weight: 700, size: 17 });
+    const instr = chip(sTrap, 100, 170, 220, "privileged instruction", { stroke: C.blue });
+    const toHandler = arrow(sTrap, 326, 375, 384, 375, C.yellow);
+    const handler = box(sTrap, 390, 345, 260, 60, "trap handler", "emulates the instruction", { stroke: C.yellow });
+    const back = arrow(sTrap, 640, 340, 716, 218, C.green);
+    const resume = chip(sTrap, 650, 180, 180, "guest carries on", { stroke: C.green });
+    const sneaky = g(sTrap);
+    chip(sneaky, 880, 160, 240, "sensitive, not privileged", { stroke: C.orange });
+    txt(sneaky, 1000, 218, "no trap: “non-virtualizable”", { anchor: "middle", fill: C.orange, size: 13 });
+    const apart = txt(sTrap, 600, 506, "so guests cannot use privileged instructions to interfere with each other", { anchor: "middle", fill: C.green });
+    const today = txt(sTrap, 600, 534, "with hardware virtualisation (Intel VT-x) the VMM moves to a deeper root mode, and guest kernels run in Ring 0", { anchor: "middle", fill: C.muted, size: 13 });
+    hide(today, guestLane, vmmLane, edge, drop, trapWord, instr, toHandler, handler, back, resume, sneaky, apart);
+
+    /* ---------- scene 5: what a shared kernel allows ---------- */
+    const sSee = g();
+    const pRisk = box(sSee, 100, 100, 300, 150, "risk report process", "holds customer balances", { size: 16, subSize: 13 });
+    const pCode = box(sSee, 800, 100, 300, 150, "script's process", "same kernel", { stroke: C.blue, size: 16, subSize: 13 });
+    const paths = [["ps: list running processes", 130], ["/proc: read details about them", 178], ["IPC: share memory on purpose", 226]].map(([s, y]) => {
+      const gg = g(sSee);
+      arrow(gg, 796, y, 406, y);
+      txt(gg, 600, y - 9, s, { anchor: "middle" });
+      return gg;
+    });
+    const kern5 = g(sSee);
+    rect(kern5, 100, 290, 1000, 100, { stroke: C.yellow, sw: 2 });
+    txt(kern5, 600, 320, "one kernel enforces who may use each path", { anchor: "middle", fill: C.yellow, weight: 600 });
+    const flaw5 = g(sSee);
+    const flawPath5 = prepDraw(dashed(flaw5, "M 950 252 V 350 H 250 V 258", C.red));
+    const flawHead5 = head(flaw5, 250, 251, 6, 10, C.red);
+    const flawText5 = txt(sSee, 600, 374, "a flaw: access in ways nobody intended", { anchor: "middle", fill: C.red, size: 13 });
+    const cpu = g(sSee);
+    rect(cpu, 100, 440, 1000, 60);
+    txt(cpu, 600, 476, "Flaws can start in the CPU too: speculative processing opened Spectre and Meltdown", { anchor: "middle", fill: C.muted });
+    hide(pRisk, pCode, paths, kern5, flawPath5, flawHead5, flawText5, cpu);
+
+    /* ---------- scene 6: a simpler, smaller job ---------- */
+    const sSmall = g();
+    const wRisk = box(sSmall, 160, 90, 370, 100, "VM: risk report job", "sees only its own processes", { size: 16, subSize: 13 });
+    const wCode = box(sSmall, 670, 90, 370, 100, "VM: model's script", "sees only its own processes", { stroke: C.blue, size: 16, subSize: 13 });
+    const wall = g(sSmall);
+    line(wall, 600, 82, 600, 204, { stroke: C.green, sw: 6 });
+    txt(wall, 600, 232, "no ps across, no shared memory", { anchor: "middle", fill: C.green, size: 13 });
+    const linux = g(sSmall);
+    txt(linux, 140, 290, "Linux kernel: well over 20 million lines of code", { weight: 600 });
+    const linuxBar = el("rect", { x: 140, y: 304, width: 920, height: 36, fill: C.muted }, linux);
+    const xen = g(sSmall);
+    txt(xen, 140, 390, "Xen hypervisor: around 50,000 lines", { weight: 600, fill: C.green });
+    el("rect", { x: 140, y: 404, width: 2.3, height: 36, fill: C.green }, xen);
+    txt(xen, 156, 427, "drawn to the same scale", { fill: C.muted, size: 13 });
+    const less = txt(sSmall, 600, 510, "less code → smaller attack surface → an exploitable flaw is less likely", { anchor: "middle", size: 17, weight: 600, fill: C.green });
+    gsap.set(linuxBar, { scaleX: 0, transformOrigin: "0% 50%" });
+    hide(wRisk, wCode, wall, linux, xen, less);
+
+    /* ---------- scene 7: what a VM costs ---------- */
+    const sCost = g();
+    const cLab = txt(sCost, 60, 115, "start a container", { weight: 600 });
+    const cRun = chip(sCost, 250, 94, 210, "start a Linux process", { stroke: C.green });
+    const cUp = txt(sCost, 478, 115, "running", { fill: C.green, weight: 600 });
+    const vLab = txt(sCost, 60, 190, "start a VM", { weight: 600 });
+    const boot = [["set up virtual hardware", 250, 195], ["boot a guest kernel", 455, 180], ["mount, network, daemons", 645, 215], ["start your app", 870, 160]]
+      .map(([s, x, w]) => chip(sCost, x, 169, w, s));
+    const vUp = txt(sCost, 1048, 190, "running", { fill: C.green, weight: 600 });
+    const slow = txt(sCost, 600, 232, "several orders of magnitude slower (lightweight micro-VMs start far faster)", { anchor: "middle", fill: C.red });
+    const bill = g(sCost);
+    line(bill, 60, 262, 1140, 262, { stroke: C.line });
+    txt(bill, 60, 300, "the bill for a rented VM", { weight: 600 });
+    rect(bill, 60, 318, 480, 150, { stroke: C.red });
+    txt(bill, 300, 348, "CPU and memory you specified", { anchor: "middle" });
+    rect(bill, 84, 372, 180, 70, { fill: C.greenBg, stroke: C.green });
+    txt(bill, 174, 412, "what your code uses", { anchor: "middle", size: 13 });
+    txt(bill, 400, 412, "idle, still billed", { anchor: "middle", size: 13, fill: C.red });
+    txt(bill, 300, 500, "you pay for the whole box", { anchor: "middle", fill: C.red, size: 13 });
+    const ship = g(sCost);
+    txt(ship, 640, 300, "moving it around", { weight: 600 });
+    box(ship, 640, 318, 500, 66, "container: build once, run anywhere", "quick and convenient", { stroke: C.green });
+    box(ship, 640, 402, 500, 66, "VM: build a whole machine image", "possible on a laptop, but very slow; it has not caught on", { stroke: C.line });
+    hide(cLab, cRun, cUp, vLab, boot, vUp, slow, bill, ship);
+
+    /* ---------- scene 8: side by side ---------- */
+    const sVs = g();
+    const left = g(sVs);
+    txt(left, 290, 96, "containers", { anchor: "middle", weight: 600, size: 17 });
+    box(left, 60, 112, 225, 100, "risk report job", "a restricted process");
+    box(left, 295, 112, 225, 100, "model's script", "a restricted process", { stroke: C.blue });
+    box(left, 60, 222, 460, 46, "one host kernel", null, { stroke: C.yellow });
+    box(left, 60, 278, 460, 40, "hardware", null, { ink: C.muted, weight: 400 });
+    const right = g(sVs);
+    txt(right, 910, 96, "virtual machines", { anchor: "middle", weight: 600, size: 17 });
+    [[680, "risk report job", C.line], [915, "model's script", C.blue]].forEach(([x, s, c]) => {
+      box(right, x, 112, 225, 46, s, null, { stroke: c });
+      box(right, x, 166, 225, 46, "its own kernel", null, { stroke: C.green });
+    });
+    box(right, 680, 222, 460, 46, "hypervisor", null, { stroke: C.yellow });
+    box(right, 680, 278, 460, 40, "hardware", null, { ink: C.muted, weight: 400 });
+    const scale = g(sVs);
+    txt(scale, 60, 366, "isolation, weakest to strongest", { fill: C.muted, size: 13 });
+    const rungs = [["containers", 60, C.orange], ["virtual machines", 440, C.teal], ["separate physical machines", 820, C.green]].map(([s, x, c]) => {
+      const gg = g(scale);
+      chip(gg, x, 380, 320, s, { stroke: c, h: 38, size: 15 });
+      return gg;
+    });
+    arrow(rungs[1], 386, 399, 434, 399);
+    arrow(rungs[2], 766, 399, 814, 399);
+    const trade = txt(sVs, 600, 470, "Weigh performance, price, convenience, risk, and how strong the boundary must be.", { anchor: "middle", size: 16 });
+    const bank = txt(sVs, 600, 510, "For the bank, untrusted code beside customer balances makes the last one weigh heavily.", { anchor: "middle", size: 16, fill: C.yellow, weight: 600 });
+    hide(left, right, scale, rungs, trade, bank);
+
+    /* ---------- scene 9: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["container", "shares the host's kernel", C.orange],
+                   ["virtual machine", "own kernel, small VMM beneath", C.teal],
+                   ["the price of the VM", "slow starts, paying for idle", C.red]]
+      .map(([a, b, c], i) => box(sRecap, 75 + i * 360, 96, 330, 72, a, b, { stroke: c, size: 17, subSize: 13 }));
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to([hw0, kern0], { autoAlpha: 1 }, "<")
+      .to([risk0, code0], { autoAlpha: 1, stagger: 0.5 })
+      .to(flawPath0, { autoAlpha: 1, duration: 0.01 }, "+=0.6")
+      .to(flawPath0, { strokeDashoffset: 0, duration: 1.2, ease: "power1.inOut" })
+      .to([flawHead0, flawText0], { autoAlpha: 1 });
+
+    step();
+    tl.to(sOne, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(bios, { autoAlpha: 1 })
+      .to(found, { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to([b1, loader], { autoAlpha: 1 })
+      .to([b2, kstart], { autoAlpha: 1 })
+      .to([hw1, ring0, touch], { autoAlpha: 1 }, "+=0.2")
+      .to(ring3, { autoAlpha: 1 }, "+=0.2")
+      .to(noTouch, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sBoot, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([memLabel, range1, range2], { autoAlpha: 1 })
+      .to(vmm, { autoAlpha: 1 })
+      .to([give1, vmA.g, give2, vmB.g], { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to([vmA.belief, vmB.belief], { autoAlpha: 1 }, "+=0.3")
+      .to(reach, { autoAlpha: 1, duration: 0.01 }, "+=0.5")
+      .to(reach, { strokeDashoffset: 0, duration: 0.7 })
+      .to(denied, { autoAlpha: 1 })
+      .to(vmmRect, { stroke: C.red, duration: 0.3 }, "<");
+
+    step();
+    tl.to(sVmm, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(t1, { autoAlpha: 1 })
+      .to(t2, { autoAlpha: 1 }, "+=0.6")
+      .to(t3, { autoAlpha: 1 }, "+=0.8")
+      .to(nest, { autoAlpha: 1 }, "+=0.8")
+      .to(kube, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(sTypes, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([guestLane, vmmLane, edge], { autoAlpha: 1 })
+      .to(instr, { autoAlpha: 1 })
+      .to(instr, { y: 190, duration: 0.9, ease: "power2.in" }, "+=0.4")
+      .to([drop, trapWord], { autoAlpha: 1 }, "-=0.45")
+      .to([toHandler, handler], { autoAlpha: 1 })
+      .to([back, resume], { autoAlpha: 1 }, "+=0.5")
+      .to(apart, { autoAlpha: 1 }, "+=0.2")
+      .to(sneaky, { autoAlpha: 1 }, "+=0.6")
+      .to(today, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sTrap, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([pRisk, pCode, kern5], { autoAlpha: 1 })
+      .to(paths, { autoAlpha: 1, duration: 0.3, stagger: 0.45 })
+      .to(flawPath5, { autoAlpha: 1, duration: 0.01 }, "+=0.5")
+      .to(flawPath5, { strokeDashoffset: 0, duration: 1.1, ease: "power1.inOut" })
+      .to([flawHead5, flawText5], { autoAlpha: 1 })
+      .to(cpu, { autoAlpha: 1 }, "+=0.5");
+
+    step();
+    tl.to(sSee, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([wRisk, wCode], { autoAlpha: 1 })
+      .to(wall, { autoAlpha: 1 })
+      .to(linux, { autoAlpha: 1 }, "+=0.4")
+      .to(linuxBar, { scaleX: 1, duration: 1.4, ease: "power1.inOut" })
+      .to(xen, { autoAlpha: 1 }, "+=0.3")
+      .to(less, { autoAlpha: 1 }, "+=0.5");
+
+    step();
+    tl.to(sSmall, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([cLab, cRun, cUp], { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(vLab, { autoAlpha: 1 }, "+=0.3")
+      .to(boot, { autoAlpha: 1, duration: 0.3, stagger: 0.45 })
+      .to(vUp, { autoAlpha: 1 })
+      .to(slow, { autoAlpha: 1 })
+      .to(bill, { autoAlpha: 1 }, "+=0.4")
+      .to(ship, { autoAlpha: 1 }, "+=0.6");
+
+    step();
+    tl.to(sCost, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(left, { autoAlpha: 1 })
+      .to(right, { autoAlpha: 1 }, "+=0.4")
+      .to(scale, { autoAlpha: 1 }, "+=0.5")
+      .to(rungs, { autoAlpha: 1, duration: 0.35, stagger: 0.45 })
+      .to(trade, { autoAlpha: 1 }, "+=0.3")
+      .to(bank, { autoAlpha: 1 }, "+=0.5");
+
+    step();
+    tl.to(sVs, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.3 });
+  },
+});
+</script>
+</body>
+</html>

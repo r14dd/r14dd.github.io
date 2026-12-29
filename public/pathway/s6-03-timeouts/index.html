@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Timeouts</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s6-03-timeouts",
+  minutes: 6,
+  credit: "After Newman, Building Resilient Distributed Systems, ch. 3. The helpdesk assistant, its ticket system and all their timings are invented.",
+  steps: [
+    { title: "A call that connects, then goes quiet",
+      text: "The helpdesk assistant asks the ticket system for a user's open tickets. The connection opens and no answer follows. The service may be overloaded, or something on the way may be broken. With no limit set, the assistant just keeps waiting." },
+    { title: "A timeout caps how long you will wait",
+      text: "A <em>timeout</em> ends an operation once a set time has passed. Set it in the code that connects or sends, for databases and message brokers as much as for HTTP. Log every one that fires, and tell the caller where that makes sense." },
+    { title: "Waiting calls pile up",
+      text: "Each waiting call ties up resources at both ends, and pools are finite. A longer timeout means more calls in flight, which can slow them all and pile up more. A faster service shrinks the pile, though tricks such as caching have costs of their own." },
+    { title: "Too short hurts, and so does too long",
+      text: "Cut too early and you drop a call that would have worked: the client has to assume failure, even if the server finished. A retry then repeats the work and adds traffic. Wait too long and resources stay tied up for nothing." },
+    { title: "Connecting and answering are timed apart",
+      text: "The <em>connection timeout</em> limits reaching the server. The <em>request timeout</em> limits how long it may take to handle what you sent. With one request per connection, count the sum. HTTP/2 can send many requests over one connection." },
+    { title: "Do not wait longer than the user will",
+      text: "The system might cope with a 10 second wait. If people give up at 5 and try again, you are working on an answer nobody wants, plus a second request. Set 5, or make the page faster: parallel calls, a cache, partial results." },
+    { title: "Prove it fires: inject a delay",
+      text: "<em>Fault injection</em> adds a failure on purpose, here a delay between two services, to check that the timeout really trips. Fake it in the client with a mocking library such as WireMock, or slow the real network with Linux <code>tc</code>." },
+    { title: "The caller quit, the work carried on",
+      text: "The web app waits 3 s for the assistant, but the assistant allows the ticket system 8 s. At 3 s the user sees an error. At 5 s the ticket is created anyway. A shorter inner timeout helps; making repeats safe belongs to the retries lesson." },
+    { title: "Pass down the time that is left",
+      text: "<em>Timeout budget propagation</em> sends the remaining time with each call, so every service knows when to stop. It travels in an HTTP header or message metadata; gRPC calls it deadline propagation. The author rarely sees it: the plumbing is work." },
+    { title: "A deadline needs clocks that agree",
+      text: "Time left does not count down while a message sits in a queue, so you can send a deadline instead. But machine clocks drift apart; the gap is <em>clock skew</em>. NTP narrows it, yet its corrections make clocks jump. Atomic clocks, often via PTP, do better." },
+    { title: "What to remember",
+      text: "Put a timeout on every call, even a generous one. Then fit it to how the service behaves in production and check it against user patience. Budgets across a chain come last. What to do after a timeout is the next topic: retries." },
+  ],
+  quiz: [
+    { q: "A call times out at the client. What do you know?",
+      options: ["The server never received it", "The server rolled the work back", "No answer came in time; the work may still happen"], answer: 2,
+      why: "The server can finish work the client has already written off." },
+    { q: "A service stops answering and the timeout is very long. What follows?",
+      options: ["Waiting calls pile up and hold pool slots", "Little, since idle calls cost nothing", "New calls get through faster"], answer: 0,
+      why: "Every waiting call holds resources, and pools are finite." },
+    { q: "Web app waits 3 s; the service behind it allows 8 s downstream. Best fix?",
+      options: ["Raise the web app to 8 s", "Pass down the time left, so work stops with the caller", "Remove the inner timeout"], answer: 1,
+      why: "Work done after the caller gave up is work nobody reads." },
+    { q: "Why can a deadline be expired the moment it arrives?",
+      options: ["The receiver's clock runs ahead of the sender's", "Queues rewrite timestamps", "HTTP headers round times down"], answer: 0,
+      why: "Skewed clocks disagree about what time it already is." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, hide, tl, step }) {
+    /* A time bar that grows from its left end. */
+    function bar(parent, x, y, w, color, fill, h = 30) {
+      const r = rect(parent, x, y, w, h, { stroke: color, fill, rx: 4 });
+      gsap.set(r, { autoAlpha: 0, scaleX: 0, transformOrigin: "0% 50%" });
+      return r;
+    }
+    const grow = (r, duration, pos) => tl.to(r, { autoAlpha: 1, duration: 0.05 }, pos).to(r, { scaleX: 1, duration, ease: "none" });
+    const mid = { anchor: "middle" };
+
+    /* ---------- scene 0: a call that goes quiet ---------- */
+    const s0 = g();
+    const asst = box(s0, 80, 100, 240, 170, "helpdesk assistant", "wants the open tickets", { stroke: C.blue, size: 17, subSize: 13 });
+    const tick = box(s0, 880, 100, 240, 170, "ticket system", "somewhere on the network", { size: 17, subSize: 13 });
+    const c0 = g(s0);
+    arrow(c0, 326, 130, 874, 130, C.green);
+    txt(c0, 600, 120, "connection opens", { ...mid, size: 13, fill: C.green });
+    const q0 = g(s0);
+    arrow(q0, 326, 185, 874, 185);
+    txt(q0, 600, 175, "“open tickets for this user?”", mid);
+    const no0 = g(s0);
+    line(no0, 874, 240, 326, 240, { stroke: C.red, dash: "7 7", sw: 2 });
+    txt(no0, 600, 232, "no reply", { ...mid, fill: C.red, weight: 600 });
+    const why0 = g(s0);
+    txt(why0, 80, 345, "it could be", { fill: C.muted });
+    ["service overloaded", "network congested", "proxy in trouble", "bad network config change"]
+      .forEach((s, i) => chip(why0, 180 + i * 236, 325, 220, s));
+    const w0 = g(s0);
+    txt(w0, 80, 430, "the assistant is still waiting", { fill: C.yellow, weight: 600 });
+    const wait0 = bar(s0, 80, 448, 1040, C.yellow, C.yellowBg);
+    const marks = ["1 second", "1 minute", "1 hour", "no end set"].map((s, i) => txt(s0, 100 + i * 333, 505, s, { anchor: i === 3 ? "end" : "start", size: 14, fill: C.muted }));
+    marks[3].setAttribute("x", 1120);
+    hide(asst, tick, c0, q0, no0, why0, w0, marks);
+
+    /* ---------- scene 1: the pattern ---------- */
+    const s1 = g();
+    const limit = g(s1);
+    line(limit, 700, 112, 700, 295, { stroke: C.yellow, dash: "6 6", sw: 2 });
+    txt(limit, 700, 100, "timeout: 3 s", { ...mid, fill: C.yellow, weight: 600 });
+    const lab1 = [txt(s1, 80, 165, "reply after 1 s"), txt(s1, 80, 250, "no reply")];
+    const okBar = bar(s1, 220, 143, 160, C.green, C.greenBg, 34);
+    const okTxt = txt(s1, 396, 165, "✓ answer used", { fill: C.green, weight: 600 });
+    const cutBar = bar(s1, 220, 228, 480, C.red, C.redBg, 34);
+    const cut1 = txt(s1, 716, 250, "✕ operation terminated", { fill: C.red, weight: 600 });
+    const after1 = g(s1);
+    chip(after1, 920, 205, 200, "write it to the log");
+    chip(after1, 920, 255, 200, "tell the caller");
+    const study = txt(s1, 220, 325, "One study of 159 timeout bugs in cloud software found 83 with missing error messages.", { size: 13, fill: C.muted });
+    const beyond = g(s1);
+    txt(beyond, 600, 415, "any call to another process can use one", { ...mid, fill: C.muted });
+    [["HTTP calls", "the usual example"], ["database reads and writes", "one you will meet often"], ["message brokers", "often hidden inside the SDK"]]
+      .forEach(([a, b], i) => box(beyond, 170 + i * 295, 435, 270, 62, a, b));
+    hide(limit, lab1, okTxt, cut1, after1, study, beyond);
+
+    /* ---------- scene 2: waiting calls pile up ---------- */
+    const s2 = g();
+    const head2 = txt(s2, 80, 100, "the ticket system has stopped answering, one new call arrives each second, the pool holds 12", { fill: C.muted });
+    const rows = [["timeout 2 s", 2, C.green, C.greenBg, "2 held"], ["timeout 8 s", 8, C.yellow, C.yellowBg, "8 held"], ["no timeout", 12, C.red, C.redBg, "all 12 held"]]
+      .map(([name, n, c, bg, count], r) => {
+        const y = 125 + r * 70, row = g(s2);
+        txt(row, 80, y + 26, name, { weight: 600 });
+        for (let i = 0; i < 12; i++) rect(row, 230 + i * 58, y, 48, 40, { fill: "none", rx: 4 });
+        const fills = Array.from({ length: n }, (_, i) => rect(s2, 230 + i * 58, y, 48, 40, { stroke: c, fill: bg, rx: 4 }));
+        const sum = txt(s2, 945, y + 26, count, { fill: c, weight: 600 });
+        hide(row, fills, sum);
+        return { row, fills, sum };
+      });
+    const refused = txt(s2, 945, 318, "next call: no slot", { size: 13, fill: C.red });
+    const circle = g(s2);
+    ["more calls waiting", "fewer free resources", "each call gets slower"].forEach((s, i) => {
+      chip(circle, 190 + i * 310, 390, 220, s, { h: 40, stroke: C.red });
+      if (i) arrow(circle, 190 + i * 310 - 84, 410, 190 + i * 310 - 6, 410, C.red);
+    });
+    line(circle, 920, 431, 920, 470, { stroke: C.red, sw: 2 });
+    line(circle, 920, 470, 300, 470, { stroke: C.red, sw: 2 });
+    arrow(circle, 300, 470, 300, 436, C.red);
+    txt(circle, 610, 498, "a vicious circle that can grind the server to a halt", { ...mid, size: 14, fill: C.red });
+    hide(head2, refused, circle);
+
+    /* ---------- scene 3: too short, too long ---------- */
+    const s3 = g();
+    const short3 = g(s3);
+    txt(short3, 80, 105, "too short: client waits 1 s, the work takes 2 s", { weight: 600, size: 17 });
+    txt(short3, 80, 158, "client waits");
+    txt(short3, 80, 208, "server works");
+    const cl3 = bar(s3, 220, 137, 200, C.red, C.redBg);
+    const sv3 = bar(s3, 220, 187, 400, C.green, C.greenBg);
+    const gave = txt(s3, 436, 158, "✕ client: “it failed”", { fill: C.red, weight: 600 });
+    const done3 = txt(s3, 636, 208, "✓ server: ticket created", { fill: C.green, weight: 600 });
+    const again = chip(s3, 860, 187, 260, "retry: a second ticket", { stroke: C.red, ink: C.red });
+    const long3 = g(s3);
+    line(long3, 80, 260, 1120, 260, { stroke: C.line });
+    txt(long3, 80, 305, "too long: client waits 60 s on a call that will never answer", { weight: 600, size: 17 });
+    const held = ["client", "network", "server"].map((s, i) => {
+      txt(long3, 80, 356 + i * 46, s);
+      return bar(s3, 220, 335 + i * 46, 900, C.yellow, C.yellowBg);
+    });
+    const waste = txt(s3, 670, 500, "all three held for a full minute, for nothing", { ...mid, fill: C.yellow, weight: 600 });
+    hide(short3, gave, done3, again, long3, waste);
+
+    /* ---------- scene 4: connection and request ---------- */
+    const s4 = g();
+    const t4 = txt(s4, 80, 105, "one request per connection", { weight: 600, size: 17 });
+    const con = bar(s4, 80, 130, 190, C.teal, C.panel, 44);
+    const req = bar(s4, 274, 130, 760, C.yellow, C.yellowBg, 44);
+    const conT = txt(s4, 175, 157, "connect: 1 s", mid);
+    const reqT = txt(s4, 654, 157, "request: 4 s", mid);
+    const sum4 = g(s4);
+    line(sum4, 80, 190, 1034, 190, { stroke: C.ink });
+    line(sum4, 80, 182, 80, 198, { stroke: C.ink });
+    line(sum4, 1034, 182, 1034, 198, { stroke: C.ink });
+    txt(sum4, 557, 215, "longest possible wait: 1 s + 4 s = 5 s", { ...mid, weight: 600 });
+    const h4 = g(s4);
+    line(h4, 80, 250, 1120, 250, { stroke: C.line });
+    txt(h4, 80, 295, "one shared connection, several requests (HTTP/2)", { weight: 600, size: 17 });
+    const con2 = g(s4);
+    rect(con2, 80, 320, 190, 44, { stroke: C.teal });
+    txt(con2, 175, 347, "connect once", mid);
+    const many = [[274, 320, 360], [420, 372, 420], [600, 424, 300]].map(([x, y, w], i) => {
+      const o = g(s4);
+      rect(o, x, y, w, 44, { stroke: C.yellow, fill: C.yellowBg, rx: 4 });
+      txt(o, x + w / 2, y + 27, `request ${i + 1}: its own 4 s`, mid);
+      return o;
+    });
+    const n4 = txt(s4, 80, 510, "opening and keeping many connections costs more than sharing one", { size: 13, fill: C.muted });
+    hide(t4, conT, reqT, sum4, h4, con2, many, n4);
+
+    /* ---------- scene 5: user patience. x = 250 + seconds * 85 ---------- */
+    const s5 = g();
+    const axis = g(s5);
+    line(axis, 250, 300, 1100, 300, { stroke: C.line });
+    [0, 5, 10].forEach((t) => txt(axis, 250 + t * 85, 320, `${t} s`, { ...mid, size: 13, fill: C.muted }));
+    const first = txt(s5, 80, 162, "first try");
+    const second = txt(s5, 80, 222, "user tries again");
+    const r1 = bar(s5, 250, 141, 850, C.yellow, C.yellowBg);
+    const quit = g(s5);
+    line(quit, 675, 112, 675, 295, { stroke: C.ink, dash: "6 6" });
+    txt(quit, 675, 100, "user gives up: 5 s", { ...mid, weight: 600 });
+    const r2 = bar(s5, 675, 201, 425, C.blue, C.blueBg);
+    const dead = g(s5);
+    rect(dead, 675, 141, 425, 30, { stroke: C.red, fill: C.redBg, rx: 4 });
+    txt(dead, 887, 161, "nobody is waiting for this", { ...mid, fill: C.red });
+    const fix5 = g(s5);
+    txt(fix5, 80, 376, "timeout set to 5 s", { fill: C.green, weight: 600 });
+    const r3 = bar(s5, 250, 355, 425, C.green, C.greenBg);
+    const freed = txt(s5, 691, 376, "✓ resources freed when the user leaves", { fill: C.green });
+    const faster = g(s5);
+    txt(faster, 80, 455, "or make it faster", { fill: C.muted });
+    ["split into parallel calls", "load part from a cache", "show partial results early"].forEach((s, i) => chip(faster, 250 + i * 290, 435, 270, s));
+    hide(axis, first, second, quit, dead, fix5, freed, faster);
+
+    /* ---------- scene 6: fault injection ---------- */
+    const s6 = g();
+    const a6 = box(s6, 80, 120, 260, 90, "helpdesk assistant", "timeout: 3 s", { stroke: C.blue, size: 16, subSize: 13 });
+    const inj = box(s6, 470, 120, 260, 90, "injected delay", "holds the call for 10 s", { stroke: C.yellow, size: 16, subSize: 13 });
+    const t6 = box(s6, 860, 120, 260, 90, "ticket system", "healthy", { size: 16, subSize: 13 });
+    const l6 = g(s6);
+    arrow(l6, 346, 165, 464, 165);
+    arrow(l6, 736, 165, 854, 165);
+    const call = chip(s6, 180, 232, 150, "ticket lookup", { stroke: C.blue });
+    const checks = ["✓ call cut at 3 s", "✓ timeout logged", "✓ user gets a clear message"].map((s, i) => txt(s6, 80, 310 + i * 34, s, { fill: C.green, weight: 600, size: 16 }));
+    const ways = g(s6);
+    txt(ways, 500, 300, "two places to add the delay", { fill: C.muted });
+    box(ways, 500, 320, 290, 90, "mock in the client", "no real network, e.g. WireMock", { subSize: 13 });
+    box(ways, 820, 320, 290, 90, "delay on the real network", "e.g. the Linux tc command", { subSize: 13 });
+    const sim = txt(s6, 500, 450, "Simulators can also model such failures before you build them.", { size: 13, fill: C.muted });
+    hide(a6, inj, t6, l6, call, checks, ways, sim);
+
+    /* ---------- scene 7: the call chain. x = 260 + seconds * 140 ---------- */
+    const s7 = g();
+    const names = [["web app", "waits 3 s", 130], ["assistant", "waits 8 s", 225], ["ticket system", "needs 5 s", 320]].map(([a, b, y], i) => {
+      const o = g(s7);
+      txt(o, 80, y + 20, a, { weight: 600, fill: i === 1 ? C.blue : C.ink });
+      txt(o, 80, y + 40, b, { size: 13, fill: C.muted });
+      return o;
+    });
+    const web = bar(s7, 260, 137, 420, C.red, C.redBg);
+    const ast = bar(s7, 260, 232, 700, C.blue, C.blueBg);
+    const tks = bar(s7, 288, 327, 672, C.green, C.greenBg);
+    const cutW = txt(s7, 696, 158, "✕ user sees “it failed”", { fill: C.red, weight: 600 });
+    const lim7 = g(s7);
+    line(lim7, 680, 105, 680, 395, { stroke: C.yellow, dash: "6 6", sw: 2 });
+    txt(lim7, 680, 96, "3 s", { ...mid, fill: C.yellow, weight: 600 });
+    const made = txt(s7, 976, 348, "✓ ticket created", { fill: C.green, weight: 600 });
+    const orphan = g(s7);
+    line(orphan, 680, 395, 960, 395, { stroke: C.red, sw: 2 });
+    line(orphan, 960, 387, 960, 403, { stroke: C.red, sw: 2 });
+    txt(orphan, 820, 420, "work nobody is waiting for", { ...mid, fill: C.red });
+    const lie = txt(s7, 600, 495, "The user was told it failed. The ticket exists.", { ...mid, size: 18, weight: 600 });
+    hide(names, cutW, lim7, made, orphan, lie);
+
+    /* ---------- scene 8: budget propagation. Budget bar: 300 px per second ---------- */
+    const s8 = g();
+    const hops = [["web app", "3.0 s for the whole job", C.ink], ["assistant", "works for 0.8 s", C.blue], ["ticket system", "stops after 1.8 s", C.ink]]
+      .map(([a, b, c], i) => box(s8, 80 + i * 400, 100, 240, 76, a, b, { stroke: c, size: 16, subSize: 13 }));
+    const sends = ["2.8 s left", "1.8 s left"].map((s, i) => {
+      const o = g(s8), x = 326 + i * 400;
+      arrow(o, x, 150, x + 148, 150, C.yellow);
+      txt(o, x + 74, 136, s, { ...mid, fill: C.yellow, weight: 600 });
+      return o;
+    });
+    const bh = txt(s8, 150, 240, "one budget of 3 s, spent as the call travels", { fill: C.muted });
+    const segs = [[150, 60, "0.2", "sending", C.muted, C.panel], [210, 240, "0.8 s", "assistant works", C.blue, C.blueBg],
+                  [450, 540, "1.8 s", "the most the ticket system may use", C.yellow, C.yellowBg], [990, 60, "0.2", "reply", C.muted, C.panel]]
+      .map(([x, w, v, s, c, bg]) => {
+        const o = g(s8);
+        rect(o, x, 256, w, 46, { stroke: c, fill: bg, rx: 3 });
+        txt(o, x + w / 2, 284, v, { ...mid, weight: 600 });
+        txt(o, x + w / 2, 324, s, { ...mid, size: 13, fill: c });
+        return o;
+      });
+    const notes8 = [["Retries spend from the same 3 s.", "Each attempt leaves less for the next."],
+                    ["Timeouts are often set per connection pool.", "You need a way to override them per call."]].map(([a, b], i) => {
+      const o = g(s8), x = 150 + i * 470;
+      rect(o, x, 385, 430, 80);
+      txt(o, x + 20, 418, a, { weight: 600 });
+      txt(o, x + 20, 444, b, { size: 13, fill: C.muted });
+      return o;
+    });
+    hide(hops, sends, bh, segs, notes8);
+
+    /* ---------- scene 9: queues and clocks ---------- */
+    const s9 = g();
+    const qh = txt(s9, 80, 100, "a message waits 5 s in a queue", { weight: 600, size: 17 });
+    const queue = g(s9);
+    rect(queue, 400, 118, 340, 62, { fill: "none" });
+    txt(queue, 570, 200, "queue", { ...mid, size: 13, fill: C.muted });
+    const msg = chip(s9, 90, 134, 250, "“1.8 s left”", { stroke: C.yellow });
+    const frozen = txt(s9, 760, 140, "✕ still says 1.8 s on pickup", { fill: C.red, weight: 600 });
+    const abs = txt(s9, 760, 172, "✓ “finish by 09:00:02” stays true", { fill: C.green });
+    const skew = g(s9);
+    line(skew, 80, 225, 1120, 225, { stroke: C.line });
+    txt(skew, 80, 268, "but whose clock? The receiver here runs 250 ms ahead", { weight: 600, size: 17 });
+    const clocks = [["sender's clock", "09:00:00.200", 80, C.ink], ["receiver's clock", "09:00:00.450", 800, C.red]].map(([a, t, x, c]) => {
+      const o = g(s9);
+      rect(o, x, 300, 320, 110, { stroke: c });
+      txt(o, x + 160, 332, a, { ...mid, fill: C.muted });
+      txt(o, x + 160, 382, t, { ...mid, size: 32, weight: 600, fill: c });
+      return o;
+    });
+    const dl = g(s9);
+    arrow(dl, 406, 355, 794, 355, C.yellow);
+    txt(dl, 600, 342, "“finish by 09:00:00.300”", { ...mid, fill: C.yellow, weight: 600 });
+    txt(dl, 600, 380, "meant as 100 ms from now", { ...mid, size: 13, fill: C.muted });
+    const exp = txt(s9, 960, 446, "✕ already expired on arrival", { ...mid, fill: C.red, weight: 600 });
+    hide(qh, queue, msg, frozen, abs, skew, clocks, dl, exp);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const s10 = g();
+    const recap = [["have a timeout", "on every call"], ["fit it to real", "response times"], ["check what users", "will put up with"], ["then consider", "budgets in chains"]].map(([a, b], i) => {
+      const o = g(s10), x = 75 + i * 270;
+      rect(o, x, 92, 240, 74, { stroke: i === 0 ? C.yellow : C.line, sw: i === 0 ? 2.5 : 1.5 });
+      txt(o, x + 120, 124, a, { ...mid, size: 16, weight: 600 });
+      txt(o, x + 120, 148, b, { ...mid, size: 16, weight: 600 });
+      if (i) arrow(o, x - 27, 129, x - 4, 129);
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to([asst, tick], { autoAlpha: 1 }, "<")
+      .to(c0, { autoAlpha: 1 })
+      .to(q0, { autoAlpha: 1 })
+      .to(w0, { autoAlpha: 1 });
+    grow(wait0, 3, "<");
+    tl.to(marks, { autoAlpha: 1, duration: 0.3, stagger: 0.8 }, "<")
+      .to(no0, { autoAlpha: 1 }, "<0.8")
+      .to(why0, { autoAlpha: 1 }, "<0.5");
+
+    step();
+    tl.to(s0, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([limit, ...lab1], { autoAlpha: 1 });
+    grow(okBar, 0.6);
+    tl.to(okTxt, { autoAlpha: 1, duration: 0.3 });
+    grow(cutBar, 1.5);
+    tl.to(cut1, { autoAlpha: 1, duration: 0.3 })
+      .to([after1, study], { autoAlpha: 1, stagger: 0.3 })
+      .to(beyond, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(s1, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([head2, ...rows.map((r) => r.row)], { autoAlpha: 1, stagger: 0.1 });
+    rows.forEach((r) => {
+      tl.to(r.fills, { autoAlpha: 1, duration: 0.15, stagger: 0.09 })
+        .to(r.sum, { autoAlpha: 1, duration: 0.25 });
+    });
+    tl.to(refused, { autoAlpha: 1, duration: 0.3 })
+      .to(circle, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(s2, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(short3, { autoAlpha: 1 });
+    grow(cl3, 0.6);
+    grow(sv3, 1.2, "<-0.05");
+    tl.to(gave, { autoAlpha: 1, duration: 0.3 }, "<0.6")
+      .to(done3, { autoAlpha: 1, duration: 0.3 }, ">0.4")
+      .to(again, { autoAlpha: 1 }, "+=0.4")
+      .to(long3, { autoAlpha: 1 }, "+=0.4");
+    held.forEach((b, i) => grow(b, 1.4, i ? "<-0.05" : undefined));
+    tl.to(waste, { autoAlpha: 1 });
+
+    step();
+    tl.to(s3, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(t4, { autoAlpha: 1 });
+    grow(con, 0.5);
+    tl.to(conT, { autoAlpha: 1, duration: 0.2 });
+    grow(req, 1);
+    tl.to(reqT, { autoAlpha: 1, duration: 0.2 })
+      .to(sum4, { autoAlpha: 1 })
+      .to([h4, con2], { autoAlpha: 1 }, "+=0.4")
+      .to(many, { autoAlpha: 1, stagger: 0.35 })
+      .to(n4, { autoAlpha: 1 });
+
+    step();
+    tl.to(s4, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([axis, first], { autoAlpha: 1 });
+    grow(r1, 1.6);
+    tl.to(quit, { autoAlpha: 1 }, "<0.8")
+      .to(second, { autoAlpha: 1, duration: 0.3 }, ">0.1");
+    grow(r2, 0.7, "<");
+    tl.to(dead, { autoAlpha: 1 }, "+=0.2")
+      .to(fix5, { autoAlpha: 1 }, "+=0.4");
+    grow(r3, 0.8);
+    tl.to(freed, { autoAlpha: 1 })
+      .to(faster, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(s5, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([a6, t6, l6], { autoAlpha: 1 })
+      .to(inj, { autoAlpha: 1 }, "+=0.3")
+      .to(call, { autoAlpha: 1, duration: 0.3 })
+      .to(call, { x: 360, duration: 1, ease: "power2.inOut" })
+      .to([call._rect, a6._rect], { stroke: C.red, duration: 0.3 }, "+=0.7")
+      .to(checks, { autoAlpha: 1, duration: 0.3, stagger: 0.35 })
+      .to(ways, { autoAlpha: 1 }, "+=0.2")
+      .to(sim, { autoAlpha: 1 });
+
+    step();
+    tl.to(s6, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(names, { autoAlpha: 1, stagger: 0.1 });
+    grow(web, 1.2);
+    grow(ast, 2, "<-0.05");
+    grow(tks, 1.92, "<");
+    tl.to([lim7, cutW], { autoAlpha: 1, duration: 0.3 }, "<1.2")
+      .to(made, { autoAlpha: 1, duration: 0.3 }, ">0.6")
+      .to(orphan, { autoAlpha: 1 }, "+=0.2")
+      .to(lie, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(s7, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(hops, { autoAlpha: 1, stagger: 0.12 })
+      .to([bh, segs[0]], { autoAlpha: 1 })
+      .to(sends[0], { autoAlpha: 1 }, "<")
+      .to(segs[1], { autoAlpha: 1 }, "+=0.4")
+      .to([sends[1], segs[2]], { autoAlpha: 1 }, "+=0.4")
+      .to(segs[3], { autoAlpha: 1 }, "+=0.4")
+      .to(notes8, { autoAlpha: 1, stagger: 0.5 }, "+=0.4");
+
+    step();
+    tl.to(s8, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([qh, queue, msg], { autoAlpha: 1 })
+      .to(msg, { x: 355, duration: 0.8, ease: "power2.inOut" })
+      .to(msg, { x: 355, duration: 0.6 })
+      .to(frozen, { autoAlpha: 1 })
+      .to(abs, { autoAlpha: 1 }, "+=0.2")
+      .to([skew, ...clocks], { autoAlpha: 1 }, "+=0.5")
+      .to(dl, { autoAlpha: 1 }, "+=0.4")
+      .to(exp, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(s9, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.3 });
+  },
+});
+</script>
+</body>
+</html>

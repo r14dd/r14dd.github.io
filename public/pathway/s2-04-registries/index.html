@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Registries and controlled skill evolution</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s2-04-registries",
+  minutes: 6,
+  credit: "After Koenigstein, Harness Engineering, ch. 4. The helpdesk access-request example is invented.",
+  steps: [
+    { title: "Fixing one ticket leaves the skill as it was",
+      text: "A helpdesk agent checks access requests. The directory lookup succeeds with an empty manager field, and the agent still says grant. You can repair that ticket. The next ones read the same skill, and repeating a successful lookup may return the same gap." },
+    { title: "Five kinds of record, kept apart",
+      text: "To change the skill you first need to know what happened. Keep five records instead of one growing state object. The model gets a small view of the current task, the harness keeps the durable account, and evidence stays tied to the setup that produced it." },
+    { title: "Diagnose before you rewrite",
+      text: "A trace is evidence, not a diagnosis. Ask which instructions governed the run, what the agent could see, and whether the gap is in those instructions at all. Here the data was thin, and the skill treated a successful call as a complete answer." },
+    { title: "A candidate must beat the current version",
+      text: "Open only the sections the evidence points to. Run old and new on the same cases, some held back while writing. A version that always stops avoids bad grants and also fails good tickets. Tuning on held-back failures spoils that test." },
+    { title: "Passing the gate is not a release",
+      text: "Eligible is a test result, not permission: someone with release authority decides. In this design the skill's owner cannot approve its own version. A review board approves and cites the recorded evaluation, and revokes a candidate that fails." },
+    { title: "A registry records, the runtime enforces",
+      text: "A registry holds validated, versioned records, checked on write and on read. Each answers one question and proves less than it seems. Being listed is not approval, approval is not a tool grant, and the runtime still has to enforce the result." },
+    { title: "A run keeps the versions it started with",
+      text: "Resolution picks an exact set for each role: skill, file digest, policy, granted tools and model. That configuration gets an ID made from its contents, and the run is pinned to it. Releasing 1.3 changes what new runs get. The open run stays on 1.2." },
+    { title: "Plan the move: what can still be reused",
+      text: "Moving an open run starts with a plan. A result is stale if the target pins a different digest for the skill that made it, or if it used something stale. Changed constraints or evidence count too. The rest is reused. Planning alone changes nothing." },
+    { title: "Approve that exact plan, then fork",
+      text: "A registered person holding the needed authority approves one plan digest and target. Wider tool grants also need the policy owner. At execution the plan is rebuilt, and a changed digest is refused. A match starts a new branch and keeps the old history." },
+    { title: "Deprecate stops spread, revoke stops runs",
+      text: "Deprecated: new runs skip the version, pinned runs may go on. Revoked: it cannot run anywhere. Rolling back only changes what can be picked next. A live run still needs an explicit move, and anything already sent outside needs its own undo." },
+    { title: "What to remember",
+      text: "A retry fixes a run. A revision changes the procedure, and it earns its release with evidence and a named approver. Running work stays put until a reviewed plan moves it." },
+  ],
+  quiz: [
+    { q: "A repair fixed ticket 101. What has changed for ticket 102?",
+      options: ["The skill now includes the fix", "Nothing: it reads the same instructions", "It is pinned to the repaired version"], answer: 1,
+      why: "A repair changes one run. A released revision changes the procedure." },
+    { q: "A candidate passes every gate check. What makes it available?",
+      options: ["The gate releases it automatically", "Its owner approves their own work", "Someone with release authority approves it"], answer: 2,
+      why: "Eligible is a test result. Release is a separate decision." },
+    { q: "Version 1.2 is deprecated. What happens to a run pinned to it?",
+      options: ["It may continue on 1.2", "It stops at once", "It switches to 1.3 at its next step"], answer: 0,
+      why: "Deprecation only blocks new picks. Revocation stops execution." },
+    { q: "At execution the rebuilt migration plan has a new digest. What now?",
+      options: ["It runs, since a person already approved", "Only the unchanged parts are moved", "It is refused as a stale plan"], answer: 2,
+      why: "An approval binds one plan digest and one target configuration." },
+  ],
+  build({ C, g, txt, para, rect, line, arrow, box, chip, el, hide, tl, step }) {
+    /* ---------- scene 0: one skill, three tickets ---------- */
+    const s0 = g();
+    const skill = box(s0, 40, 225, 270, 90, "skill: access-review 1.2", "“lookup succeeded? then go on”", { stroke: C.yellow });
+    const tickets = [101, 102, 103].map((n, i) => {
+      const o = g(s0), y = 165 + i * 90;
+      arrow(o, 316, 270, 380, y + 15);
+      txt(o, 392, y + 20, "ticket " + n, { size: 14 });
+      chip(o, 472, y, 120, "lookup: OK", { stroke: C.green });
+      chip(o, 604, y, 160, "manager: empty", { stroke: C.yellow });
+      chip(o, 776, y, 180, "agent: grant access", { stroke: C.red, fill: C.redBg });
+      return o;
+    });
+    const fixed = chip(s0, 980, 165, 180, "repaired: on hold", { stroke: C.green, fill: C.greenBg });
+    const kind1 = txt(s0, 600, 455, "execution repair: corrects one result and stays in that run's history", { anchor: "middle", fill: C.green });
+    const kind2 = txt(s0, 600, 488, "skill improvement: a new version that later runs can resolve", { anchor: "middle", fill: C.yellow });
+    hide(skill, tickets, fixed, kind1, kind2);
+
+    /* ---------- scene 1: five kinds of record ---------- */
+    const s1 = g();
+    const records = [
+      ["skill definitions", "and versions", "access-review 1.2, its digest and release status", "resolving, review, migration"],
+      ["execution", "state", "ticket 101: manager check still open", "the next decision"],
+      ["observations", "and artifacts", "the directory reply for ticket 101", "checks and synthesis"],
+      ["checkpoint", "history", "accepted states and pending actions", "resume, audit, branch"],
+      ["operational", "evidence", "three tickets with the same empty field", "diagnosis and skill revision"],
+    ].map(([a, b, item, use], i) => {
+      const x = 40 + i * 226, mid = x + 107;
+      const head = g(s1), drop = g(s1), foot = g(s1);
+      rect(head, x, 110, 214, 290);
+      txt(head, mid, 142, a, { anchor: "middle", weight: 600 });
+      txt(head, mid, 162, b, { anchor: "middle", weight: 600 });
+      rect(drop, x + 12, 188, 190, 86, { stroke: C.muted });
+      para(drop, mid, 214, 170, item, { anchor: "middle", size: 14 });
+      txt(foot, mid, 322, "used for", { anchor: "middle", size: 12, fill: C.muted });
+      para(foot, mid, 346, 190, use, { anchor: "middle", size: 14 });
+      return { head, drop, foot };
+    });
+    const faces = chip(s1, 266, 420, 214, "this one faces the model", { stroke: C.blue });
+    const spans = chip(s1, 944, 420, 214, "combines many runs", { stroke: C.yellow });
+    hide(records.map((r) => [r.head, r.drop, r.foot]), faces, spans);
+
+    /* ---------- scene 2: diagnosis ---------- */
+    const s2 = g();
+    const trace = g(s2);
+    rect(trace, 40, 190, 240, 150);
+    txt(trace, 56, 218, "trace of ticket 101", { weight: 600 });
+    [["lookup returned OK", C.ink], ["manager field empty", C.yellow], ["agent said: grant", C.red]]
+      .forEach(([s, c], i) => txt(trace, 56, 252 + i * 28, s, { size: 14, fill: c }));
+    const asks = ["1. which instructions governed?", "2. what evidence was there?", "3. is the gap in the instructions?"]
+      .map((s, i) => txt(s2, 40, 390 + i * 28, s, { size: 14, fill: C.muted }));
+    const colHeads = [[346, "cause"], [546, "what you establish"], [884, "likely response"]]
+      .map(([x, s]) => txt(s2, x, 112, s, { size: 13, fill: C.muted }));
+    const causes = [
+      ["tool failure", "no usable data came back", "recover the tool, fall back, or suspend"],
+      ["missing evidence", "data came back, but it cannot support the next conclusion", "record the gap, look further if allowed, or stop"],
+      ["execution failure", "the runtime could not finish a required step", "repair the runtime, its configuration or recovery"],
+      ["procedure defect", "the instructions do not handle what happened", "propose a revision and evaluate it"],
+    ].map(([a, b, c], i) => {
+      const o = g(s2), y = 128 + i * 96;
+      o._rect = rect(o, 330, y, 834, 80);
+      txt(o, 346, y + 45, a, { weight: 600 });
+      [para(o, 546, y + 36, 320, b, { size: 14 }), para(o, 884, y + 36, 260, c, { size: 14, fill: C.muted })]
+        .forEach((t) => { if (t.dataset.lines === "1") t.setAttribute("y", y + 45); });
+      return o;
+    });
+    const hit1 = arrow(s2, 284, 260, 324, 264, C.yellow), hit2 = arrow(s2, 284, 320, 324, 448, C.yellow);
+    hide(trace, asks, colHeads, causes, hit1, hit2);
+
+    /* ---------- scene 3: bounded revision and the gate ---------- */
+    const s3 = g();
+    const docHead = txt(s3, 40, 112, "access-review, candidate 1.3", { weight: 600 });
+    const parts = [["identify the requester", "kept"], ["check eligibility", "open"], ["write the reply", "kept"], ["rule: never grant directly", "kept"]]
+      .map(([s, state], i) => {
+        const o = g(s3), y = 130 + i * 56, open = state === "open";
+        o._rect = rect(o, 40, y, 290, 46);
+        txt(o, 54, y + 28, s, { size: 14, fill: open ? C.ink : C.muted });
+        o._state = txt(o, 316, y + 28, state, { size: 13, anchor: "end", fill: open ? C.yellow : C.muted, weight: open ? 600 : 400 });
+        return o;
+      });
+    const only = para(s3, 40, 378, 290, "Only the part the evidence points to may change.", { size: 14, fill: C.yellow });
+    const cols = [720, 890, 1060];
+    const vHead = ["current 1.2", "candidate 1.3", "always stops"].map((s, i) => txt(s3, cols[i], 112, s, { anchor: "middle", weight: 600, size: 14 }));
+    const G = C.green, R = C.red;
+    const cases = [
+      ["manager missing", [["✕ grants", R], ["✓ holds", G], ["✓ holds", G]]],
+      ["manager on record", [["✓ grants", G], ["✓ grants", G], ["✕ holds", R]]],
+      ["held back: no department", [["✕ grants", R], ["✓ holds", G], ["✓ holds", G]]],
+    ].map(([name, cells], i) => {
+      const y = 130 + i * 56;
+      const label = g(s3);
+      rect(label, 370, y, 790, 46);
+      txt(label, 386, y + 28, name, { size: 14 });
+      return { label, cells: cells.map(([s, c], k) => txt(s3, cols[k], y + 28, s, { anchor: "middle", fill: c, size: 14 })) };
+    });
+    const verdicts = [["the baseline", C.muted], ["eligible", G], ["rejected", R]]
+      .map(([s, c], i) => txt(s3, cols[i], 326, s, { anchor: "middle", fill: c, weight: 600, size: 17 }));
+    const gateHead = txt(s3, 370, 388, "the gate asks", { size: 13, fill: C.muted });
+    const checks = [[370, 180, "no case got worse"], [562, 200, "something got better"], [774, 190, "held-back no worse"], [976, 184, "token cost in limit"]]
+      .map(([x, w, s]) => chip(s3, x, 400, w, s));
+    const spoil = txt(s3, 765, 488, "tune against the held-back failures and they stop being a test", { anchor: "middle", fill: C.red, size: 14 });
+    hide(docHead, parts.map((p) => p), only, vHead, cases.map((c) => [c.label, c.cells]), verdicts, gateHead, checks, spoil);
+
+    /* ---------- scene 4: who may release ---------- */
+    const s4 = g();
+    const cand = box(s4, 60, 230, 250, 80, "candidate 1.3", "eligible: passed the gate", { stroke: C.yellow });
+    const owner = g(s4);
+    arrow(owner, 316, 250, 454, 165);
+    box(owner, 460, 120, 280, 80, "IT access team", "owns the skill");
+    const refused = txt(s4, 600, 226, "✕ refused: no approving your own version", { anchor: "middle", fill: C.red, size: 14 });
+    const board = g(s4);
+    arrow(board, 316, 290, 454, 305);
+    box(board, 460, 270, 280, 80, "skill review board", "holds release authority", { stroke: C.green });
+    const approved = g(s4);
+    arrow(approved, 746, 310, 854, 310, C.green);
+    box(approved, 860, 270, 280, 80, "1.3 approved", "cites the evaluation record", { stroke: C.green, fill: C.greenBg });
+    const failed = g(s4);
+    box(failed, 60, 420, 250, 70, "“always stops” version", "failed the gate");
+    arrow(failed, 316, 455, 854, 455, C.red);
+    txt(failed, 585, 442, "the board rejects it", { anchor: "middle", size: 13, fill: C.muted });
+    box(failed, 860, 420, 280, 70, "revoked", "failed checks are recorded", { stroke: C.red, fill: C.redBg });
+    hide(cand, owner, refused, board, approved, failed);
+
+    /* ---------- scene 5: registry records ---------- */
+    const s5 = g();
+    const regHeads = [txt(s5, 56, 112, "record", { size: 13, fill: C.muted }), txt(s5, 300, 112, "answers", { size: 13, fill: C.muted })];
+    const notHead = txt(s5, 730, 112, "does not show by itself", { size: 13, fill: C.red });
+    const regs = [
+      ["agents", "which roles exist, where they run, what they can do", "that this run may use each capability"],
+      ["skills", "which versions exist, what they need, their status", "that being listed lets it run"],
+      ["identity and policy", "who owns or runs a role, and what it may do", "that a written name proves who is calling"],
+      ["model bindings", "which approved model setup a role uses", "that the output will satisfy the skill"],
+      ["operational data", "what outcomes and interruptions were seen", "that the setup caused every failure"],
+    ].map(([a, b, c], i) => {
+      const y = 126 + i * 72, row = g(s5), not = g(s5);
+      rect(row, 40, y, 1120, 62);
+      txt(row, 56, y + 36, a, { weight: 600 });
+      txt(row, 300, y + 36, b, { size: 14 });
+      txt(not, 730, y + 36, "✕", { fill: C.red, weight: 700 });
+      txt(not, 752, y + 36, c, { size: 14, fill: C.muted });
+      return { row, not };
+    });
+    const own = txt(s5, 600, 516, "a role resolves to its own agent and policy, never to another role's", { anchor: "middle", size: 14, fill: C.yellow });
+    hide(regHeads, notHead, regs.map((r) => [r.row, r.not]), own);
+
+    /* ---------- scene 6: resolve and pin ---------- */
+    const s6 = g();
+    const shelf = g(s6);
+    txt(shelf, 40, 160, "skill registry", { weight: 600 });
+    chip(shelf, 40, 178, 260, "access-review 1.2: approved", { stroke: C.green });
+    const v13 = chip(s6, 40, 390, 260, "access-review 1.3: approved", { stroke: C.yellow });
+    function config(y, hh, id, rows) {
+      const o = g(s6);
+      rect(o, 430, y, 340, hh, { stroke: C.muted });
+      txt(o, 448, y + 28, "configuration " + id, { weight: 600 });
+      rows.forEach((s, i) => txt(o, 448, y + 56 + i * 24, s, { size: 14, fill: i ? C.muted : C.yellow }));
+      return o;
+    }
+    const cfgA = config(105, 170, "7f3a", ["access-review 1.2 + file digest", "policy and granted tools", "model binding", "always-loaded file versions"]);
+    const cfgB = config(335, 155, "b21c", ["access-review 1.3 + file digest", "policy and granted tools", "model binding", "always-loaded file versions"]);
+    const resA = g(s6), resB = g(s6);
+    arrow(resA, 306, 193, 424, 193);
+    txt(resA, 365, 182, "resolve", { anchor: "middle", size: 13, fill: C.muted });
+    arrow(resB, 306, 405, 424, 405);
+    txt(resB, 365, 394, "resolve", { anchor: "middle", size: 13, fill: C.muted });
+    function run(y, title, sub) {
+      const o = g(s6);
+      arrow(o, 776, y + 40, 874, y + 40);
+      txt(o, 825, y + 30, "pin", { anchor: "middle", size: 13, fill: C.muted });
+      o._box = box(o, 880, y, 270, 80, title, sub, { stroke: C.blue });
+      return o;
+    }
+    const runA = run(150, "open run: ticket 207", "pinned to 7f3a");
+    const runB = run(365, "new run: ticket 208", "pinned to b21c");
+    const stays = txt(s6, 1015, 262, "stays on 1.2", { anchor: "middle", fill: C.green, weight: 600 });
+    const same = txt(s6, 600, 522, "same contents give the same ID, whenever you resolve", { anchor: "middle", size: 14, fill: C.muted });
+    hide(shelf, v13, cfgA, cfgB, resA, resB, runA, runB, stays, same);
+
+    /* ---------- scene 7: what is stale ---------- */
+    const s7 = g();
+    const s7head = txt(s7, 80, 112, "results already produced for ticket 207", { fill: C.muted });
+    const inv = box(s7, 80, 150, 300, 80, "laptop inventory", "made by asset-lookup 2.0");
+    const chk = box(s7, 80, 340, 300, 80, "eligibility check", "made by access-review 1.2");
+    const rep = box(s7, 500, 245, 300, 80, "draft reply", "made by reply-writer 1.0");
+    const d1 = arrow(s7, 386, 190, 494, 268), d2 = arrow(s7, 386, 380, 494, 302);
+    const target = g(s7);
+    rect(target, 870, 150, 290, 150, { stroke: C.yellow });
+    txt(target, 888, 180, "target configuration b21c", { weight: 600 });
+    [["asset-lookup: same digest", C.muted], ["access-review: 1.3", C.yellow], ["reply-writer: same digest", C.muted]]
+      .forEach(([s, c], i) => txt(target, 888, 214 + i * 28, s, { size: 14, fill: c }));
+    const reuse = txt(s7, 230, 256, "reused", { anchor: "middle", fill: C.green, weight: 600 });
+    const why1 = txt(s7, 230, 448, "stale: the target pins another digest", { anchor: "middle", fill: C.red, size: 14 });
+    const why2 = para(s7, 650, 352, 300, "stale: it used a stale input, even though its own skill is unchanged", { anchor: "middle", fill: C.red, size: 14 });
+    const also = txt(s7, 600, 508, "changed constraints and changed evidence also make results stale", { anchor: "middle", size: 14, fill: C.muted });
+    hide(s7head, inv, chk, rep, d1, d2, target, reuse, why1, why2, also);
+
+    /* ---------- scene 8: approve, rebuild, fork ---------- */
+    const s8 = g();
+    const plan = box(s8, 40, 105, 240, 80, "migration plan", "digest 9c41, target b21c", { stroke: C.yellow });
+    const appr = g(s8);
+    arrow(appr, 286, 145, 354, 145);
+    box(appr, 360, 105, 260, 80, "approver", "a registered person with authority");
+    const pol = g(s8);
+    const polBox = box(pol, 360, 205, 260, 60, "policy owner", "only if tool grants widen");
+    polBox._rect.setAttribute("stroke-dasharray", "6 5");
+    arrow(pol, 286, 170, 354, 230);
+    const re = g(s8);
+    arrow(re, 626, 145, 694, 145);
+    box(re, 700, 105, 210, 80, "execute", "rebuild the plan first");
+    const match = g(s8);
+    arrow(match, 916, 135, 964, 135, C.green);
+    chip(match, 970, 120, 190, "same digest: go", { stroke: C.green, fill: C.greenBg });
+    const differ = g(s8);
+    arrow(differ, 916, 165, 964, 210, C.red);
+    chip(differ, 970, 200, 190, "changed: refused", { stroke: C.red, fill: C.redBg });
+    const old = g(s8);
+    line(old, 80, 350, 520, 350, { stroke: C.muted, sw: 3 });
+    [110, 250, 390, 520].forEach((x) => el("circle", { cx: x, cy: 350, r: 9, fill: C.panel, stroke: C.muted, "stroke-width": 2 }, old));
+    txt(old, 80, 326, "original run on 1.2: its history stays as it was", { size: 14, fill: C.muted });
+    const fork = g(s8);
+    line(fork, 527, 356, 650, 450, { stroke: C.green, sw: 3 });
+    line(fork, 650, 450, 1100, 450, { stroke: C.green, sw: 3 });
+    [720, 860, 1000].forEach((x) => el("circle", { cx: x, cy: 450, r: 9, fill: C.greenBg, stroke: C.green, "stroke-width": 2 }, fork));
+    txt(fork, 650, 486, "new branch on 1.3: stale results reset and redone", { size: 14, fill: C.green });
+    hide(plan, appr, pol, re, match, differ, old, fork);
+
+    /* ---------- scene 9: status table and rollback ---------- */
+    const s9 = g();
+    const stHeads = [[56, "status of the version"], [320, "picked by a new resolution?"], [740, "run already pinned to it?"]]
+      .map(([x, s]) => txt(s9, x, 112, s, { size: 13, fill: C.muted }));
+    const statuses = [
+      ["draft or in review", ["✕ not an approved choice", R], ["✕ a mention does not make it run", R]],
+      ["approved", ["✓ if compatible and authorized", G], ["✓ while its setup stays permitted", G]],
+      ["deprecated", ["✕ skipped", R], ["✓ may continue", G]],
+      ["revoked", ["✕ cannot be selected", R], ["✕ cannot continue", R]],
+    ].map(([name, a, b], i) => {
+      const o = g(s9), y = 126 + i * 66;
+      o._rect = rect(o, 40, y, 1120, 56);
+      txt(o, 56, y + 34, name, { weight: 600 });
+      txt(o, 320, y + 34, a[0], { fill: a[1], size: 14 });
+      txt(o, 740, y + 34, b[0], { fill: b[1], size: 14 });
+      return o;
+    });
+    const backHead = txt(s9, 40, 436, "rolling back a bad release", { weight: 600 });
+    const back = [["next pick: an approved version", 40], ["live run: an explicit move", 435], ["email already sent: separate action", 830]]
+      .map(([s, x]) => chip(s9, x, 456, 330, s, { stroke: C.yellow, h: 36 }));
+    hide(stHeads, statuses, backHead, back);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const s10 = g();
+    const recap = ["a retry fixes a run", "evidence justifies a revision", "an authority releases it", "a plan moves running work"].map((s, i) => {
+      const o = g(s10), x = 40 + i * 286;
+      rect(o, x, 96, 260, 62, { stroke: i === 3 ? C.yellow : C.line, sw: i === 3 ? 2.5 : 1.5 });
+      txt(o, x + 130, 132, s, { anchor: "middle", weight: 600 });
+      if (i) arrow(o, x - 24, 127, x - 4, 127);
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to([skill, tickets[0]], { autoAlpha: 1, stagger: 0.3 }, "<")
+      .to(fixed, { autoAlpha: 1 }, "+=0.6")
+      .to(kind1, { autoAlpha: 1 })
+      .to(tickets.slice(1), { autoAlpha: 1, stagger: 0.5 }, "+=0.5")
+      .to(kind2, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(s0, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(records.map((r) => r.head), { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .set(records.map((r) => r.drop), { y: -40 })
+      .to(records.map((r) => r.drop), { autoAlpha: 1, y: 0, duration: 0.45, stagger: 0.25 })
+      .to(records.map((r) => r.foot), { autoAlpha: 1, duration: 0.3, stagger: 0.12 })
+      .to([faces, spans], { autoAlpha: 1, stagger: 0.4 }, "+=0.2");
+
+    step();
+    tl.to(s1, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(trace, { autoAlpha: 1 })
+      .to(asks, { autoAlpha: 1, duration: 0.3, stagger: 0.25 })
+      .to([...colHeads, ...causes], { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to(hit1, { autoAlpha: 1 }, "+=0.4")
+      .to(causes[1]._rect, { stroke: C.yellow, duration: 0.3 }, "<")
+      .to(hit2, { autoAlpha: 1 }, "+=0.5")
+      .to(causes[3]._rect, { stroke: C.yellow, fill: C.yellowBg, duration: 0.3 }, "<");
+
+    step();
+    tl.to(s2, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([docHead, ...parts], { autoAlpha: 1, duration: 0.3, stagger: 0.08 })
+      .to(parts[1]._rect, { stroke: C.yellow, fill: C.yellowBg, duration: 0.3 })
+      .to(only, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to([vHead[0], ...cases.map((c) => c.label), ...cases.map((c) => c.cells[0]), verdicts[0]], { autoAlpha: 1, duration: 0.25, stagger: 0.05 })
+      .to([vHead[1], ...cases.map((c) => c.cells[1])], { autoAlpha: 1, duration: 0.3, stagger: 0.15 }, "+=0.3")
+      .to([gateHead, ...checks], { autoAlpha: 1, duration: 0.25, stagger: 0.12 })
+      .to(verdicts[1], { autoAlpha: 1, duration: 0.3 })
+      .to([vHead[2], ...cases.map((c) => c.cells[2]), verdicts[2]], { autoAlpha: 1, duration: 0.25, stagger: 0.12 }, "+=0.3")
+      .to(spoil, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(s3, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(cand, { autoAlpha: 1 })
+      .to(owner, { autoAlpha: 1 }, "+=0.2")
+      .to(refused, { autoAlpha: 1 }, "+=0.3")
+      .to(board, { autoAlpha: 1 }, "+=0.6")
+      .to(approved, { autoAlpha: 1 }, "+=0.3")
+      .to(failed, { autoAlpha: 1 }, "+=0.8");
+
+    step();
+    tl.to(s4, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(regHeads, { autoAlpha: 1, duration: 0.3 })
+      .to(regs.map((r) => r.row), { autoAlpha: 1, duration: 0.3, stagger: 0.25 })
+      .to(notHead, { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(regs.map((r) => r.not), { autoAlpha: 1, duration: 0.3, stagger: 0.25 })
+      .to(own, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(s5, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(shelf, { autoAlpha: 1 })
+      .to([resA, cfgA], { autoAlpha: 1, stagger: 0.25 })
+      .to(runA, { autoAlpha: 1 })
+      .to(same, { autoAlpha: 1 })
+      .to(v13, { autoAlpha: 1 }, "+=0.6")
+      .to([resB, cfgB, runB], { autoAlpha: 1, stagger: 0.35 })
+      .to(stays, { autoAlpha: 1 })
+      .to(runA._box._rect, { stroke: C.green, duration: 0.3 }, "<");
+
+    step();
+    tl.to(s6, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([s7head, inv, chk, d1, d2, rep], { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to(target, { autoAlpha: 1 }, "+=0.2")
+      .to(chk._rect, { stroke: C.red, fill: C.redBg, duration: 0.4 }, "+=0.5")
+      .to(why1, { autoAlpha: 1 }, "<")
+      .to(d2.children[0], { attr: { stroke: C.red }, duration: 0.3 }, "+=0.4")
+      .to(d2.children[1], { attr: { fill: C.red }, duration: 0.3 }, "<")
+      .to(rep._rect, { stroke: C.red, fill: C.redBg, duration: 0.4 })
+      .to(why2, { autoAlpha: 1 }, "<")
+      .to(inv._rect, { stroke: C.green, fill: C.greenBg, duration: 0.4 }, "+=0.4")
+      .to(reuse, { autoAlpha: 1 }, "<")
+      .to(also, { autoAlpha: 1 });
+
+    step();
+    tl.to(s7, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([old, plan], { autoAlpha: 1, stagger: 0.2 })
+      .to(appr, { autoAlpha: 1 }, "+=0.2")
+      .to(pol, { autoAlpha: 1 }, "+=0.3")
+      .to(re, { autoAlpha: 1 }, "+=0.4")
+      .to(differ, { autoAlpha: 1 }, "+=0.3")
+      .to(match, { autoAlpha: 1 }, "+=0.4")
+      .to(fork, { autoAlpha: 1, duration: 0.7 }, "+=0.3");
+
+    step();
+    tl.to(s8, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([...stHeads, ...statuses], { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(statuses[2]._rect, { stroke: C.yellow, duration: 0.3 }, "+=0.4")
+      .to(statuses[3]._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "+=0.5")
+      .to(backHead, { autoAlpha: 1 }, "+=0.5")
+      .to(back, { autoAlpha: 1, duration: 0.3, stagger: 0.4 });
+
+    step();
+    tl.to(s9, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.3 });
+  },
+});
+</script>
+</body>
+</html>

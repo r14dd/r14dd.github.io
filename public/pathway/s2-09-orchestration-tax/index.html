@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The orchestration tax</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s2-09-orchestration-tax",
+  minutes: 7,
+  credit: "After Osmani, Agentic Engineering, ch. 15. The staff helpdesk assistant example is invented.",
+  steps: [
+    { title: "You are the serial part",
+      text: "Your helpdesk assistant has a backlog, so you start four agents. They work at once, but each result waits for your judgment: is it right, does it fit, is it safe to ship? Four more agents only lengthen that queue. This cost is the <em>orchestration tax</em>." },
+    { title: "Size the task before you spawn it",
+      text: "A good task runs one agent for 15 to 60 minutes, changes about 50 to 400 lines in one to three files, has a check the agent can run, and fits a one-screen brief. The agent can hold all of it, and you can verify it in one sitting." },
+    { title: "Too big is the dangerous one",
+      text: "Too big means well past an hour, or a design choice midway, which the agent often gets wrong and then builds on. Signs: you cannot list the files, goals are chained with <em>and</em>, \"done\" is vague. A longer brief will not help. Decide first, then split." },
+    { title: "Too small, or it will not split",
+      text: "Under about 20 meaningful lines, briefing and checking cost more than the change: do it by hand or batch a few. Work that must land together will not split by files. Split the <em>roles</em> instead, so each agent's slice stays small." },
+    { title: "The WIP limit: cap what you steer",
+      text: "A work-in-progress (WIP) limit caps the threads you actively supervise. About three to five is the usual range, with one slot held free for surprises. Agents running against checks you trust take no slot, so far more can run than you steer." },
+    { title: "Verification is the ceiling that binds",
+      text: "In stage 1, your checks capped autonomy. They cap throughput too: below the limits set by tokens and by sweeping sits what you can verify. Output past it piles up unproven. Work that brings evidence needs far less of you, so make agents prove the routine parts." },
+    { title: "Find your own number from below",
+      text: "Start one below what feels right. Run two threads and close both as carefully as your last serious change. If you did, try three. When quality slips, you have found the ceiling. Before you cut the thread count, try giving each agent a smaller task." },
+    { title: "Check in on a cadence, do not hover",
+      text: "Sweep live threads every 5 to 10 minutes, under a minute each, reading reports in one fixed shape. Over two minutes on one thread while others run is hovering. Stop rules written in advance, the next step, make looking away safe." },
+    { title: "Write the stop rule before you start",
+      text: "In the loop engineering lesson the runner held the kill switch; here it is you. Write the rule before the thread starts. Once you have invested, sunk cost (the urge to go on because you already paid) says it is nearly done, when a clean restart is cheaper." },
+    { title: "One file, one owner",
+      text: "While one agent edits a file, no other writes to it. Each gets a worktree and lists of files it may and may not change. Overlapping plans run in turn. A shared interface lands first, in a pull request you lead. A nontrivial merge conflict is yours, with agents stopped." },
+    { title: "What to remember",
+      text: "Agents run in parallel and your judgment does not. Size the task, cap what you steer, raise the ceiling with evidence, sweep briefly, write stop rules first and give every file one writer. A brief that stands on its own lets you leave the thread." },
+  ],
+  quiz: [
+    { q: "A brief says: add SSO and migrate users and update docs. Next move?",
+      options: ["Write a longer, more detailed brief", "Make the design call, then split it", "Start it and watch it closely"], answer: 1,
+      why: "It is several tasks, and the design choice should be yours." },
+    { q: "Which agent takes no slot in your WIP limit?",
+      options: ["One on a new design problem", "One whose brief is vague", "One running against checks you trust"], answer: 2,
+      why: "The cap covers the agents you steer and read." },
+    { q: "A thread fails the same test a third time. You wrote a rule for this. Now?",
+      options: ["Stop it and restart with a tighter brief", "Allow one more try, since it is close", "Watch it closely until it gets through"], answer: 0,
+      why: "The rule was set before you had anything invested." },
+    { q: "A new task plans to edit a file a running agent owns. What now?",
+      options: ["Run both and merge afterwards", "Start it after the first one finishes", "Let a third agent fix any conflict"], answer: 1,
+      why: "One writer per file. Overlapping plans run in turn." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, tl, step }) {
+    const dashed = (parent, x, y, w, h, color) => {
+      const r = rect(parent, x, y, w, h, { fill: "none", stroke: color, rx: 12 });
+      r.setAttribute("stroke-dasharray", "8 6");
+      return r;
+    };
+
+    /* ---------- scene 0: parallel agents, one serial reviewer ---------- */
+    const sSerial = g();
+    const widths = [230, 270, 200, 250, 260, 215, 280, 235];
+    const lanes = widths.map((w, i) => {
+      const y = 88 + i * 34, gg = g(sSerial);
+      const name = txt(gg, 50, y + 17, `agent ${i + 1}`, { size: 13, fill: C.muted });
+      const bar = rect(gg, 140, y, w, 24, { fill: C.blueBg, stroke: C.blue, rx: 5 });
+      gsap.set(bar, { scaleX: 0, transformOrigin: "0% 50%" });
+      return { gg, name, bar };
+    });
+    const atOnce = txt(sSerial, 470, 150, "agents: all at the same time", { fill: C.blue, size: 17 });
+    const more = txt(sSerial, 470, 292, "four more agents: a longer queue, not a faster you", { fill: C.red, size: 17 });
+    const youLabel = txt(sSerial, 50, 446, "you", { fill: C.yellow, weight: 700, size: 17 });
+    const turns = widths.map((_, i) => {
+      const x = 350 + i * 97, gg = g(sSerial);
+      rect(gg, x, 420, 92, 40, { fill: C.yellowBg, stroke: C.yellow, rx: 5 });
+      txt(gg, x + 46, 445, `judge ${i + 1}`, { anchor: "middle", size: 13 });
+      return gg;
+    });
+    const done = g(sSerial);
+    line(done, 733, 396, 733, 476, { stroke: C.ink, sw: 2, dash: "4 4" });
+    txt(done, 733, 390, "last one closed", { anchor: "end", size: 13 });
+    const oneAt = txt(sSerial, 350, 500, "judging, merging and answering for it happen one at a time", { fill: C.muted });
+    hide(lanes.map((l) => l.gg), atOnce, more, youLabel, turns, done, oneAt);
+
+    /* ---------- scene 1: the right size ---------- */
+    const sSize = g();
+    const task = chip(sSize, 360, 84, 780, "task: rate-limit the helpdesk password-reset endpoint", { stroke: C.blue, h: 34, size: 15 });
+    const heads = [["too small", 477, C.muted], ["right size", 750, C.green], ["too big", 1022, C.muted]]
+      .map(([s, x, c]) => txt(sSize, x, 150, s, { anchor: "middle", fill: c, weight: 600 }));
+    const rows = [["one agent's run time", "15 min", "60 min", "about 30 min", 690],
+                  ["size of the diff", "50 lines", "400 lines", "about 120 lines", 670],
+                  ["files touched", "1 file", "3 files", "2 files", 750]].map(([name, lo, hi, mine, cx], i) => {
+      const y = 165 + i * 76, gg = g(sSize);
+      txt(gg, 60, y + 20, name);
+      rect(gg, 360, y, 235, 30, { rx: 5 });
+      rect(gg, 605, y, 290, 30, { rx: 5, fill: C.greenBg, stroke: C.green });
+      rect(gg, 905, y, 235, 30, { rx: 5 });
+      txt(gg, 605, y + 48, lo, { anchor: "middle", size: 13, fill: C.muted });
+      txt(gg, 895, y + 48, hi, { anchor: "middle", size: 13, fill: C.muted });
+      const dot = g(gg);
+      el("circle", { cx, cy: y + 15, r: 8, fill: C.yellow }, dot);
+      txt(dot, cx + 16, y + 20, mine, { size: 13, fill: C.yellow });
+      return { gg, dot };
+    });
+    const checks = [["a check it can run", "the 6th reset request in a minute gets a 429"], ["a short brief", "fits on one screen, just enough background to start"]]
+      .map(([name, s], i) => {
+        const y = 410 + i * 52, gg = g(sSize);
+        txt(gg, 60, y + 22, name);
+        chip(gg, 360, y, 780, "✓  " + s, { stroke: C.green, h: 34, size: 14 });
+        return gg;
+      });
+    hide(task, heads, rows.map((r) => r.gg), rows.map((r) => r.dot), checks);
+
+    /* ---------- scene 2: too big ---------- */
+    const sBig = g();
+    const big = g(sBig);
+    rect(big, 170, 84, 860, 56, { stroke: C.red });
+    const bigText = txt(big, 600, 119, "", { anchor: "middle", size: 18 });
+    const ands = [];
+    [["“Add SSO sign-in ", 0], ["and", 1], [" migrate the user table ", 0], ["and", 1], [" update the docs”", 0]].forEach(([s, hot]) => {
+      const t = el("tspan", {}, bigText, s);
+      if (hot) ands.push(t);
+    });
+    const signs = ["you cannot list its files", "goals chained with “and”", "“done” means “sign-in is better”"]
+      .map((s, i) => txt(sBig, 240 + i * 360, 180, "✕  " + s, { anchor: "middle", fill: C.red }));
+    const decide = box(sBig, 340, 216, 520, 74, "1. you make the design call, as its own small task",
+      "how do existing accounts match SSO identities?", { stroke: C.yellow, size: 15, subSize: 14 });
+    const fan = [250, 600, 950].map((x) => arrow(sBig, 600, 296, x, 386));
+    const parts = [["user table migration", "check: row counts match"], ["SSO sign-in", "check: login test passes"], ["docs update", "check: links resolve"]]
+      .map(([a, b], i) => box(sBig, 120 + i * 350, 392, 260, 66, a, b, { stroke: C.green, size: 15, subSize: 13 }));
+    const thenNote = txt(sBig, 600, 505, "2. then small tasks, each one you can verify in one sitting", { anchor: "middle", fill: C.muted });
+    hide(big, signs, decide, fan, parts, thenNote);
+
+    /* ---------- scene 3: too small, and will not split ---------- */
+    const sEdge = g();
+    const divider = line(sEdge, 600, 90, 600, 515, { stroke: C.line });
+    const smallHead = txt(sEdge, 300, 100, "too small", { anchor: "middle", size: 18, weight: 600 });
+    const tiny = chip(sEdge, 140, 122, 320, "rename one config key in 3 files", { stroke: C.blue });
+    const costs = [["by hand", 70, C.green], ["brief it + read the result", 290, C.red]].map(([s, w, c], i) => {
+      const y = 182 + i * 42, gg = g(sEdge);
+      txt(gg, 220, y + 16, s, { anchor: "end", size: 13, fill: C.muted });
+      const bar = rect(gg, 234, y, w, 22, { fill: c, stroke: c, rx: 4 });
+      gsap.set(bar, { scaleX: 0, transformOrigin: "0% 50%" });
+      return { gg, bar };
+    });
+    const batchNote = txt(sEdge, 300, 300, "or batch several into one themed brief", { anchor: "middle", fill: C.muted });
+    const littles = ["rename key", "fix log typo", "raise timeout"].map((s, i) => chip(sEdge, 60 + i * 168, 326, 144, s));
+    const funnel = [132, 300, 468].map((x) => arrow(sEdge, x, 362, 300, 418));
+    const batch = box(sEdge, 140, 424, 320, 64, "one brief: helpdesk config cleanup", "worth an agent", { stroke: C.green });
+    const splitHead = txt(sEdge, 900, 100, "will not split", { anchor: "middle", size: 18, weight: 600 });
+    const whole = box(sEdge, 700, 122, 400, 64, "change the ticket ID type", "migration first, then the code that depends on it", { stroke: C.blue });
+    const roles = ["agent 1: plan", "agent 2: implement", "agent 3: review", "agent 4: test"]
+      .map((s, i) => chip(sEdge, 780, 220 + i * 70, 240, s, { stroke: C.green, h: 34, size: 14 }));
+    const down = [0, 1, 2].map((i) => arrow(sEdge, 900, 258 + i * 70, 900, 286 + i * 70));
+    const pipe = txt(sEdge, 900, 505, "one change, delivered by a chain of small slices", { anchor: "middle", fill: C.muted });
+    hide(divider, smallHead, tiny, costs.map((c) => c.gg), batchNote, littles, funnel, batch, splitHead, whole, roles, down, pipe);
+
+    /* ---------- scene 4: the WIP limit ---------- */
+    const sWip = g();
+    const steerFrame = dashed(sWip, 40, 110, 820, 200, C.yellow);
+    const steerLabel = txt(sWip, 40, 96, "threads you steer: about 3 to 5 (here the cap is 4)", { fill: C.yellow, weight: 600 });
+    const slots = [["reset rate limit", "in progress"], ["SSO sign-in", "needs a decision"], ["ticket export", "in review"]]
+      .map(([a, b], i) => box(sWip, 62 + i * 198, 140, 182, 140, a, b, { stroke: C.blue, size: 15, subSize: 13 }));
+    const spare = g(sWip);
+    dashed(spare, 656, 140, 182, 140, C.yellow);
+    txt(spare, 747, 176, "held free", { anchor: "middle", weight: 600, size: 15 });
+    txt(spare, 747, 196, "for surprises", { anchor: "middle", size: 13, fill: C.muted });
+    const surprise = chip(sWip, 920, 222, 172, "sign-in errors!", { stroke: C.red, fill: C.redBg, h: 34, size: 14 });
+    const outLabel = txt(sWip, 40, 362, "running against checks you trust: no slot used", { fill: C.green, weight: 600 });
+    const free = ["dependency bumps", "flaky test repair", "lint cleanups", "docs link check", "log triage report",
+                  "test backfill", "dead code report", "config validation"]
+      .map((s, i) => chip(sWip, 40 + (i % 4) * 220, 380 + Math.floor(i / 4) * 46, 200, s, { stroke: C.green }));
+    const readNote = txt(sWip, 40, 500, "the cap is for work you mean to read before it ships", { fill: C.muted });
+    hide(steerFrame, steerLabel, slots, spare, surprise, outLabel, free, readNote);
+
+    /* ---------- scene 5: three ceilings ---------- */
+    const sCeil = g();
+    const base = line(sCeil, 50, 430, 440, 430, { stroke: C.muted });
+    const ceils = [[["token", "budget"], 260, C.line, C.panel], [["how often", "you sweep"], 260, C.line, C.panel], [["what you", "can verify"], 100, C.yellow, C.yellowBg]]
+      .map(([names, h, stroke, fill], i) => {
+        const x = 70 + i * 130, gg = g(sCeil);
+        const bar = rect(gg, x, 430 - h, 90, h, { stroke, fill, rx: 4 });
+        gsap.set(bar, { scaleY: 0, transformOrigin: "50% 100%" });
+        names.forEach((s, k) => txt(gg, x + 45, 452 + k * 18, s, { anchor: "middle", size: 13, fill: i === 2 ? C.yellow : C.muted }));
+        return { gg, bar };
+      });
+    const cap = g(sCeil);
+    line(cap, 50, 330, 440, 330, { stroke: C.yellow, sw: 2, dash: "6 5" });
+    txt(cap, 250, 515, "the lowest ceiling wins", { anchor: "middle", fill: C.yellow, weight: 600 });
+    const bare = g(sCeil);
+    txt(bare, 520, 100, "a bare 300-line diff");
+    rect(bare, 520, 112, 600, 34, { fill: C.redBg, stroke: C.red, rx: 5 });
+    txt(bare, 820, 134, "about 20 minutes of your full attention", { anchor: "middle", size: 14 });
+    const proved = g(sCeil);
+    txt(proved, 520, 184, "the same change, arriving with evidence");
+    const proof = ["end-to-end test", "independent review", "screenshot"].map((s, i) => chip(sCeil, 520 + i * 204, 196, 192, "✓  " + s, { stroke: C.green }));
+    const short = g(sCeil);
+    rect(short, 520, 238, 220, 34, { fill: C.greenBg, stroke: C.green, rx: 5 });
+    txt(short, 630, 260, "much less of you", { anchor: "middle", size: 14 });
+    const stockLabel = txt(sCeil, 520, 336, "finished past your verify rate: unverified stock", { fill: C.red, weight: 600 });
+    const stock = Array.from({ length: 10 }, (_, i) => {
+      const x = 520 + (i % 5) * 122, y = 406 - Math.floor(i / 5) * 40, gg = g(sCeil);
+      rect(gg, x, y, 112, 32, { stroke: C.red, rx: 4 });
+      txt(gg, x + 56, y + 21, "unverified", { anchor: "middle", size: 12, fill: C.muted });
+      return gg;
+    });
+    hide(base, ceils.map((c) => c.gg), cap, bare, proved, proof, short, stockLabel, stock);
+
+    /* ---------- scene 6: find your number ---------- */
+    const sFind = g();
+    const cols = [[2, "start with 2", "✓ closed with care", C.green], [3, "then try 3", "✓ still careful", C.green], [4, "then try 4", "✕ quality slips", C.red]]
+      .map(([n, a, b, c], i) => {
+        const x = 70 + i * 200, gg = g(sFind);
+        const squares = Array.from({ length: n }, (_, k) => {
+          const s = g(gg);
+          rect(s, x, 362 - k * 50, 140, 40, { fill: C.blueBg, stroke: C.blue, rx: 5 });
+          txt(s, x + 70, 387 - k * 50, "thread", { anchor: "middle", size: 13 });
+          return s;
+        });
+        const label = txt(gg, x + 70, 436, a, { anchor: "middle", weight: 600 });
+        const verdict = txt(gg, x + 70, 462, b, { anchor: "middle", fill: c, size: 14 });
+        return { squares, label, verdict, rects: squares.map((s) => s.firstChild) };
+      });
+    const back = g(sFind);
+    arrow(back, 540, 492, 380, 492, C.yellow);
+    txt(back, 368, 497, "your number today: 3", { anchor: "end", fill: C.yellow, weight: 600 });
+    const signHead = txt(sFind, 700, 130, "signs you are past it", { fill: C.red, weight: 600, size: 17 });
+    const past = ["You merged a change that deserved a second pass.",
+                  "In two or more threads you are unsure what is going on.",
+                  "You cannot write a thread's branch, task, last proof and next check-in. Close it or park it."]
+      .map((s, i) => {
+        const gg = g(sFind), y = 176 + i * 78;
+        txt(gg, 700, y, "✕", { fill: C.red, weight: 700 });
+        para(gg, 728, y, 420, s);
+        return gg;
+      });
+    const shrink = g(sFind);
+    rect(shrink, 700, 424, 440, 56, { stroke: C.green });
+    txt(shrink, 920, 458, "first shrink the tasks, then cut the count", { anchor: "middle", weight: 600 });
+    hide(cols.map((c) => [c.squares, c.label, c.verdict]), back, signHead, past, shrink);
+
+    /* ---------- scene 7: the sweep ---------- */
+    const sSweep = g();
+    const sweepTitle = txt(sSweep, 60, 96, "ten minutes, four threads, two sweeps", { weight: 600 });
+    const ruler = g(sSweep);
+    rect(ruler, 60, 112, 1080, 36, { rx: 5 });
+    const ends = [txt(sSweep, 60, 170, "0 min", { size: 12, fill: C.muted }), txt(sSweep, 1140, 170, "10 min", { size: 12, fill: C.muted, anchor: "end" })];
+    const visits = [0, 5].flatMap((start) => [0, 1, 2, 3].map((k) => {
+      const x = 60 + (start + k * 0.5) * 108, gg = g(sSweep);
+      rect(gg, x + 1, 112, 52, 36, { fill: C.yellowBg, stroke: C.yellow, rx: 4 });
+      txt(gg, x + 27, 135, `t${k + 1}`, { anchor: "middle", size: 12 });
+      return gg;
+    }));
+    const gaps = [0, 1].map((i) => txt(sSweep, 438 + i * 540, 135, "yours for decisions", { anchor: "middle", size: 13, fill: C.muted }));
+    const report = g(sSweep);
+    rect(report, 60, 200, 500, 214, { stroke: C.blue });
+    txt(report, 82, 232, "status from “reset rate limit”", { fill: C.blue, weight: 600 });
+    const fields = [["changed", "limiter added to the reset route"], ["next", "load test"], ["blockers", "none"], ["risks", "counts are lost if the cache restarts"]]
+      .map(([k, v], i) => {
+        const gg = g(sSweep), y = 272 + i * 38;
+        txt(gg, 82, y, k, { fill: C.muted });
+        txt(gg, 186, y, v);
+        return gg;
+      });
+    const sameShape = txt(sSweep, 60, 444, "same four lines from every agent, so odd ones stand out", { fill: C.muted, size: 14 });
+    const pingHead = txt(sSweep, 640, 232, "ping me only on", { weight: 600 });
+    const pings = ["done", "error", "paused"].map((s, i) => chip(sSweep, 640 + i * 130, 246, 118, s, { stroke: C.yellow }));
+    const quiet = txt(sSweep, 640, 308, "quiet otherwise: successful steps stay silent", { fill: C.muted, size: 14 });
+    const hover = g(sSweep);
+    rect(hover, 640, 336, 500, 46, { stroke: C.red });
+    txt(hover, 890, 365, "no hovering: 2 minutes on one thread is the limit", { anchor: "middle", size: 14 });
+    const batches = g(sSweep);
+    rect(batches, 640, 394, 500, 46, { stroke: C.green });
+    txt(batches, 890, 423, "sweeps unblock; review finished work in batches", { anchor: "middle", size: 14 });
+    hide(sweepTitle, ruler, ends, visits, gaps, report, fields, sameShape, pingHead, pings, quiet, hover, batches);
+
+    /* ---------- scene 8: stop rules for live threads ---------- */
+    const sKill = g();
+    const killHeads = [["the live thread", 160, C.blue], ["written before it starts", 545, C.yellow], ["then you", 990, C.muted]]
+      .map(([s, x, c]) => txt(sKill, x, 98, s, { anchor: "middle", fill: c, weight: 600 }));
+    const rules = [["same error three times", "one test, lint or type check", "stop, restart with a tighter brief"],
+                   ["85% of the token budget gone", "mostly scrollback, little progress", "restart fresh, keeping the lessons"],
+                   ["drift off the spec", "unasked refactor, new dependency, out of scope", "stop it early"],
+                   ["20 minutes of silence", "no progress markers: stuck or hung?", "restart from the last useful output"],
+                   ["you lost confidence", "a bug in plain sight could slip past you", "stop the threads, take a walk"]]
+      .map(([a, b, act], i) => {
+        const y = 116 + i * 76, gg = g(sKill);
+        const when = box(gg, 330, y, 430, 62, a, b, { size: 15, subSize: 13 });
+        arrow(gg, 768, y + 31, 822, y + 31);
+        box(gg, 830, y, 320, 62, act, "", { weight: 400 });
+        return { gg, when };
+      });
+    const live = box(sKill, 40, 116, 240, 62, "SSO sign-in", "running", { stroke: C.blue, size: 15, subSize: 13 });
+    const tries = [1, 2, 3].map((n, i) => chip(sKill, 40, 196 + i * 40, 240, `✕  login test, attempt ${n}`, { stroke: C.red }));
+    const fired = arrow(sKill, 284, 286, 326, 160, C.red);
+    const nearly = g(sKill);
+    txt(nearly, 160, 366, "“it must be nearly there”", { anchor: "middle", fill: C.muted });
+    const strike = line(nearly, 68, 361, 252, 361, { stroke: C.red, sw: 2 });
+    gsap.set(strike, { scaleX: 0, transformOrigin: "0% 50%" });
+    const decides = txt(sKill, 160, 400, "the rule decides", { anchor: "middle", fill: C.yellow, weight: 600 });
+    hide(killHeads, rules.map((r) => r.gg), live, tries, fired, nearly, decides);
+
+    /* ---------- scene 9: one file, one owner, and the seams ---------- */
+    const sOwn = g();
+    function tree(x, name, may, mayNot) {
+      const gg = g(sOwn);
+      dashed(gg, x, 104, 350, 230, C.blue);
+      txt(gg, x + 175, 92, name, { anchor: "middle", fill: C.blue, weight: 600 });
+      txt(gg, x + 20, 134, "may change", { fill: C.green, size: 13 });
+      const files = may.map((f, i) => chip(gg, x + 20, 146 + i * 40, 310, f, { stroke: C.green }));
+      txt(gg, x + 20, 258, "may not change", { fill: C.red, size: 13 });
+      chip(gg, x + 20, 270, 310, mayNot, { stroke: C.red });
+      return { gg, files };
+    }
+    const A = tree(50, "agent A, own worktree", ["reset/limiter.py", "reset/routes.py"], "auth/session.py");
+    const B = tree(800, "agent B, own worktree", ["auth/sso.py", "auth/session.py"], "reset/routes.py");
+    const compare = g(sOwn);
+    txt(compare, 600, 186, "before spawning C,", { anchor: "middle", size: 17 });
+    txt(compare, 600, 210, "compare the file lists", { anchor: "middle", size: 17 });
+    const C3 = g(sOwn);
+    rect(C3, 420, 366, 360, 124, { stroke: C.yellow });
+    txt(C3, 600, 392, "new task C plans to change", { anchor: "middle", weight: 600 });
+    const want = chip(C3, 450, 404, 300, "auth/session.py");
+    chip(C3, 450, 442, 300, "audit/log.py");
+    const clash = arrow(sOwn, 752, 362, 815, 208, C.red);
+    const wait = txt(sOwn, 800, 420, "overlaps B: C waits its turn", { fill: C.red, weight: 600 });
+    hide(A.gg, B.gg, compare, C3, clash, wait);
+
+    const seam = g(sOwn);
+    box(seam, 450, 84, 300, 62, "you land the interface first", "TicketStore, in your own PR", { stroke: C.yellow, size: 15, subSize: 13 });
+    arrow(seam, 448, 115, 404, 142);
+    arrow(seam, 752, 115, 796, 142);
+    const merge = g(sOwn);
+    rect(merge, 50, 366, 350, 124, { stroke: C.yellow });
+    txt(merge, 225, 396, "a real merge conflict is yours", { anchor: "middle", weight: 600 });
+    para(merge, 225, 428, 310, "Both agents stopped, you choose between the two intentions.", { anchor: "middle", fill: C.muted, size: 14 });
+    hide(seam, merge);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const serial = txt(sRecap, 600, 90, "you are the serial part", { anchor: "middle", size: 18, weight: 600, fill: C.yellow });
+    const recap = [["size it", "15 to 60 min, 1 to 3 files"], ["cap it", "3 to 5 steered, 1 slot free"],
+                   ["sweep it", "every 5 to 10 min"], ["stop it", "rules written first"], ["own it", "one writer per file"]]
+      .map(([a, b], i) => box(sRecap, 40 + i * 227, 110, 212, 72, a, b, { size: 17, subSize: 13 }));
+    hide(serial, recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    const four = lanes.slice(0, 4), rest = lanes.slice(4);
+    step();
+    tl.to([...four.map((l) => l.gg), atOnce], { autoAlpha: 1 }, "<")
+      .to(four.map((l) => l.bar), { scaleX: 1, duration: 1 })
+      .to(youLabel, { autoAlpha: 1 })
+      .to(turns.slice(0, 4), { autoAlpha: 1, duration: 0.3, stagger: 0.35 })
+      .to([done, oneAt], { autoAlpha: 1 })
+      .to(rest.map((l) => l.gg), { autoAlpha: 1, duration: 0.3 }, "+=0.5")
+      .to(rest.map((l) => l.bar), { scaleX: 1, duration: 0.7 })
+      .to(turns.slice(4), { autoAlpha: 1, duration: 0.25, stagger: 0.2 })
+      .to(done, { x: 388, duration: 0.8, ease: "power1.inOut" }, "<")
+      .to(more, { autoAlpha: 1 });
+
+    step();
+    tl.to(sSerial, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(task, { autoAlpha: 1 })
+      .to(heads, { autoAlpha: 1, duration: 0.3 });
+    rows.forEach((r) => tl.to(r.gg, { autoAlpha: 1, duration: 0.4 }).to(r.dot, { autoAlpha: 1, duration: 0.4 }));
+    tl.to(checks, { autoAlpha: 1, stagger: 0.4 }, "+=0.2");
+
+    step();
+    tl.to(sSize, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(big, { autoAlpha: 1 })
+      .to(ands, { fill: C.yellow, duration: 0.3 }, "+=0.3")
+      .to(signs, { autoAlpha: 1, stagger: 0.4 })
+      .to(decide, { autoAlpha: 1 }, "+=0.5")
+      .to(fan, { autoAlpha: 1, stagger: 0.15 }, "+=0.4")
+      .to(parts, { autoAlpha: 1, stagger: 0.2 }, "<0.2")
+      .to(thenNote, { autoAlpha: 1 });
+
+    step();
+    tl.to(sBig, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([smallHead, tiny, divider], { autoAlpha: 1 })
+      .to(costs.map((c) => c.gg), { autoAlpha: 1, duration: 0.2 })
+      .to(costs.map((c) => c.bar), { scaleX: 1, duration: 0.5, stagger: 0.3 }, "<")
+      .to([batchNote, ...littles], { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to([...funnel, batch], { autoAlpha: 1, duration: 0.4 })
+      .to([splitHead, whole], { autoAlpha: 1 }, "+=0.5");
+    roles.forEach((r, i) => tl.to(i ? [down[i - 1], r] : r, { autoAlpha: 1, duration: 0.3 }));
+    tl.to(pipe, { autoAlpha: 1 });
+
+    step();
+    tl.to(sEdge, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([steerFrame, steerLabel], { autoAlpha: 1 })
+      .to(slots, { autoAlpha: 1, duration: 0.35, stagger: 0.25 })
+      .to(spare, { autoAlpha: 1 }, "+=0.2")
+      .to(surprise, { autoAlpha: 1 }, "+=0.5")
+      .to(surprise, { x: -263, y: 2, duration: 0.9, ease: "power2.inOut" }, "+=0.3")
+      .to(outLabel, { autoAlpha: 1 }, "+=0.4")
+      .to(free, { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to(readNote, { autoAlpha: 1 });
+
+    step();
+    tl.to(sWip, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([base, ...ceils.map((c) => c.gg)], { autoAlpha: 1, duration: 0.3 })
+      .to(ceils.map((c) => c.bar), { scaleY: 1, duration: 0.6, stagger: 0.25 })
+      .to(cap, { autoAlpha: 1 })
+      .to(bare, { autoAlpha: 1 }, "+=0.2")
+      .to(stockLabel, { autoAlpha: 1 })
+      .to(stock, { autoAlpha: 1, duration: 0.2, stagger: 0.1 })
+      .to(proved, { autoAlpha: 1 }, "+=0.3")
+      .to(proof, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(short, { autoAlpha: 1 });
+
+    step();
+    tl.to(sCeil, { autoAlpha: 0, duration: 0.3 }, "<");
+    cols.forEach((c) => tl.to([c.label, ...c.squares], { autoAlpha: 1, duration: 0.25, stagger: 0.1 }).to(c.verdict, { autoAlpha: 1, duration: 0.3 }, "+=0.2"));
+    tl.to(cols[2].rects, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "<")
+      .to(signHead, { autoAlpha: 1 })
+      .to(past, { autoAlpha: 1, stagger: 0.35 })
+      .to(back, { autoAlpha: 1 })
+      .to(shrink, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sFind, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([sweepTitle, ruler, ...ends], { autoAlpha: 1 })
+      .to(visits, { autoAlpha: 1, duration: 0.2, stagger: 0.15 })
+      .to(gaps, { autoAlpha: 1 })
+      .to(report, { autoAlpha: 1 }, "+=0.2")
+      .to(fields, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(sameShape, { autoAlpha: 1, duration: 0.3 })
+      .to([pingHead, ...pings, quiet], { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to(hover, { autoAlpha: 1 }, "+=0.2")
+      .to(batches, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sSweep, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(killHeads[1], { autoAlpha: 1, duration: 0.3 })
+      .to([killHeads[2], ...rules.map((r) => r.gg)], { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to([killHeads[0], live], { autoAlpha: 1, duration: 0.4 }, "+=0.4")
+      .to(tries, { autoAlpha: 1, duration: 0.25, stagger: 0.45 })
+      .to(rules[0].when._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 })
+      .to(fired, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(nearly, { autoAlpha: 1, duration: 0.4 }, "+=0.2")
+      .to(strike, { scaleX: 1, duration: 0.4 }, "+=0.3")
+      .to(decides, { autoAlpha: 1, duration: 0.3 });
+
+    step();
+    tl.to(sKill, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(A.gg, { autoAlpha: 1 })
+      .to(B.gg, { autoAlpha: 1 }, "<0.3")
+      .to(compare, { autoAlpha: 1 }, "+=0.6")
+      .to(C3, { autoAlpha: 1 }, "+=0.3")
+      .to([want._rect, B.files[1]._rect], { stroke: C.red, fill: C.redBg, duration: 0.4 }, "+=0.6")
+      .to(clash, { autoAlpha: 1 })
+      .to(wait, { autoAlpha: 1 })
+      .to(seam, { autoAlpha: 1 }, "+=0.5")
+      .to(merge, { autoAlpha: 1 }, "+=0.5");
+
+    step();
+    tl.to(sOwn, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(serial, { autoAlpha: 1 })
+      .to(recap, { autoAlpha: 1, stagger: 0.25 });
+  },
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Analyzing architecture risk</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s4-10-risk",
+  minutes: 6,
+  credit: "After Richards & Ford, Fundamentals of Software Architecture, 2nd ed., ch. 22. The helpdesk assistant, its ratings and its prices are invented.",
+  steps: [
+    { title: "Three engineers, three answers",
+      text: "A bank is about to ship an IT helpdesk assistant. Asked how risky its ticket database is, three engineers say low, medium and high. All three are opinions. To compare risks and decide what to fix first, they need one way of rating them." },
+    { title: "The risk matrix",
+      text: "Rate two things from 1 (low) to 3 (high): the <em>impact</em> if it goes wrong, and the <em>likelihood</em> that it does. Multiply them. 1 or 2 is low risk, 3 or 4 medium, 6 or 9 high. The ratings are still judgment, but less of a gut call." },
+    { title: "Impact first, then likelihood",
+      text: "Ask what happens if the account service stops: resets wait for a person, so impact 2. Only then ask how likely that is: it runs as several instances, so 1. The result is 2, low. If you are unsure of a likelihood, rate it 3 until you can confirm it." },
+    { title: "One table for the whole system",
+      text: "A <em>risk assessment</em> puts the architectural characteristics that matter most down the side and parts of the system across the top. Domains work better than single services, which miss risk in how services talk. Totals show where to spend effort." },
+    { title: "Show the red, then the direction",
+      text: "For a stakeholder meeting, filter down to the high cells. The full table is only a snapshot, so also mark where each rating is heading, based on what your <em>fitness functions</em> keep measuring. Always include a key for the symbols." },
+    { title: "Risk storming, phase 1: alone",
+      text: "No one person sees every risk, so architects, senior developers and tech leads rate together. A facilitator sends the diagram, one criterion (here availability), a time and a place. Then each rates alone on coloured sticky notes, so nobody sways anyone." },
+    { title: "Phase 2: agree on the ratings",
+      text: "Notes go on the diagram. Matching ones need no debate. A gap gets argued: the developer knows the database runs on one server. A risk only one person saw still counts. A technology someone does not know is automatically a 9. End when all agree." },
+    { title: "Phase 3: mitigate, and price it",
+      text: "Fixes cost money, so people who can approve spending join in. The owner rejects a $60,000 cluster; a $9,000 standby still brings the database down to 3. For a provider you cannot change, find its service-level <em>agreement</em> (usually legally binding) or <em>objective</em> (usually not)." },
+    { title: "Elasticity: the Monday lockout rush",
+      text: "A second session asks about <em>elasticity</em>, coping with sudden spikes. All rate the model endpoint 9. A queue holds the overflow, a separate staff queue is served first (the <em>Ambulance pattern</em>), and cached outage answers never reach the model." },
+    { title: "Security: one door for everyone",
+      text: "The architect says 3: the gateway checks every call. The team makes it 6: chat and staff tools share that gateway, so one bad rule exposes password resets. Split it, give the employee side no route or credential to the account service, and that path is gone." },
+    { title: "What to remember",
+      text: "Rate impact, then likelihood. Tabulate by characteristic and domain, with direction. Storm it: identify alone, agree together, mitigate with whoever pays. Repeat after a major feature or each iteration. The matrix can also rate user stories at risk of slipping." },
+  ],
+  quiz: [
+    { q: "A developer has never used the message broker in your design. Its rating?",
+      options: ["None until the team has learned it", "Low, until it first fails", "9, the highest"], answer: 2,
+      why: "Unknown or unproven technology always gets the highest rating." },
+    { q: "Impact is high, but nobody knows the likelihood. What do you record?",
+      options: ["9, until the likelihood is confirmed", "3, assuming it is unlikely", "6, taking the middle"], answer: 0,
+      why: "An unsure likelihood counts as 3, and 3 × 3 is 9." },
+    { q: "Why does each participant rate alone in phase 1?",
+      options: ["To keep the group meeting short", "So nobody steers what others see or say", "So the architect's rating wins ties"], answer: 1,
+      why: "Influence can pull attention away from parts of the system." },
+    { q: "The fix for an agreed risk is expensive. Who decides if it is worth it?",
+      options: ["The facilitating architect", "Whoever raised the risk", "Business stakeholders with budget authority"], answer: 2,
+      why: "They weigh the cost of the fix against the risk." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, hide, tl, step }) {
+    const dark = "#14181e";
+    const band = (v) => v >= 6 ? [C.red, C.redBg, "high"] : v >= 3 ? [C.yellow, C.yellowBg, "medium"] : [C.green, C.greenBg, "low"];
+
+    /* A participant's sticky note. Placed with a transform, so it can travel between scenes. */
+    function sticky(parent, x, y, who, val, fill) {
+      const n = g(parent);
+      n._rect = rect(n, 0, 0, 50, 36, { fill: fill || band(val)[0], stroke: "none", rx: 3 });
+      n._val = txt(n, 25, 17, String(val), { anchor: "middle", size: typeof val === "number" ? 16 : 13, weight: 700, fill: dark });
+      txt(n, 25, 31, who, { anchor: "middle", size: 12, fill: dark });
+      gsap.set(n, { x, y });
+      return n;
+    }
+
+    /* ---------- scene 0: the system. Used again in phase 2. ---------- */
+    const sSys = g();
+    const chatB = box(sSys, 50, 150, 170, 64, "employee chat");
+    const consoleB = box(sSys, 50, 340, 170, 64, "staff console", "helpdesk team");
+    const gatewayB = box(sSys, 290, 245, 160, 64, "gateway", "sign-in, roles");
+    const assistantB = box(sSys, 530, 245, 160, 64, "assistant", "our service", { stroke: C.blue });
+    const stores = [["vector index", "search over help articles"], ["model endpoint", "run by a provider"],
+                    ["account service", "resets passwords"], ["ticket database", "open requests"]]
+      .map(([a, b], i) => box(sSys, 790, 100 + i * 100, 210, 64, a, b));
+    const wires = [arrow(sSys, 224, 182, 286, 265), arrow(sSys, 224, 372, 286, 290), arrow(sSys, 454, 277, 526, 277),
+      ...[132, 232, 332, 432].map((y) => arrow(sSys, 694, 277, 786, y))];
+    const sysParts = [chatB, consoleB, gatewayB, assistantB, ...stores, ...wires];
+    const opinions = [["arch", "low"], ["lead", "med"], ["dev", "high"]].map(([w, v], i) => sticky(svg, 1012 + i * 52, 414, w, v, C.ink));
+    const ask = txt(svg, 600, 522, "“How risky is the ticket database?”", { anchor: "middle", size: 20, weight: 600, fill: C.yellow });
+    hide(sysParts, opinions, ask);
+
+    /* ---------- scene 1 (steps 2 and 3): the matrix ---------- */
+    const sMat = g();
+    const cx = (i) => 230 + i * 140, cy = (j) => 170 + j * 90;
+    const axes = [
+      txt(sMat, 440, 112, "likelihood that it happens", { anchor: "middle", weight: 600 }),
+      txt(sMat, 60, 140, "impact if it does", { weight: 600 }),
+      ...["low 1", "medium 2", "high 3"].map((s, i) => txt(sMat, cx(i) + 68, 156, s, { anchor: "middle", fill: C.muted })),
+      ...["low 1", "medium 2", "high 3"].map((s, j) => txt(sMat, 212, cy(j) + 48, s, { anchor: "end", fill: C.muted })),
+    ];
+    const cells = [];
+    for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) {
+      const v = (i + 1) * (j + 1), [c, bg, word] = band(v), gg = g(sMat);
+      rect(gg, cx(i), cy(j), 136, 86, { fill: bg, stroke: c, rx: 6 });
+      txt(gg, cx(i) + 68, cy(j) + 44, String(v), { anchor: "middle", size: 28, weight: 700, fill: c });
+      txt(gg, cx(i) + 68, cy(j) + 68, word, { anchor: "middle", size: 13 });
+      gg._v = v;
+      cells.push(gg);
+    }
+    const bands = [cells.filter((c) => c._v < 3), cells.filter((c) => c._v >= 3 && c._v < 6), cells.filter((c) => c._v >= 6)];
+    const legend = [["1 or 2", "low risk", C.green], ["3 or 4", "medium risk", C.yellow], ["6 or 9", "high risk", C.red]].map(([a, b, c], i) => {
+      const gg = g(sMat), y = 215 + i * 70;
+      txt(gg, 740, y, a, { size: 24, weight: 700, fill: c });
+      txt(gg, 850, y, b, { size: 18 });
+      return gg;
+    });
+    hide(axes, cells, legend);
+
+    const rowMark = rect(sMat, cx(0) - 5, cy(1) - 4, 426, 94, { fill: "none", stroke: C.ink, sw: 2.5 });
+    const colMark = rect(sMat, cx(0) - 3, cy(0) - 6, 142, 278, { fill: "none", stroke: C.ink, sw: 2.5 });
+    const ring = rect(sMat, cx(0) - 2, cy(1) - 2, 140, 90, { fill: "none", stroke: C.ink, sw: 5 });
+    const q1 = g(sMat);
+    txt(q1, 710, 185, "1. What if account resets stop?", { size: 18, weight: 600 });
+    txt(q1, 710, 214, "People wait for a human: impact is medium, 2", { fill: C.muted });
+    const q2 = g(sMat);
+    txt(q2, 710, 270, "2. How likely is that?", { size: 18, weight: 600 });
+    txt(q2, 710, 299, "Several instances: likelihood is low, 1", { fill: C.muted });
+    const res = txt(sMat, 710, 352, "2 × 1 = 2, low risk", { size: 20, weight: 700, fill: C.green });
+    const unsure = g(sMat);
+    line(unsure, 710, 385, 1140, 385, { stroke: C.line });
+    txt(unsure, 710, 418, "Likelihood not confirmed yet?", { size: 18, weight: 600 });
+    txt(unsure, 710, 447, "Write 3 until you know: 6, high risk", { fill: C.red });
+    hide(rowMark, colMark, ring, q1, q2, res, unsure);
+
+    /* ---------- scene 2 (steps 4 and 5): the assessment ---------- */
+    const sTab = g();
+    const colX = [370, 560, 750], rowY = [160, 240, 320];
+    const heads = [
+      txt(sTab, 650, 96, "parts of the system (domains)", { anchor: "middle", fill: C.muted }),
+      ...["answering questions", "account actions", "ticketing"].map((s, i) => txt(sTab, colX[i] + 90, 138, s, { anchor: "middle", weight: 600 })),
+      ...["availability", "elasticity", "security"].map((s, j) => txt(sTab, 350, rowY[j] + 41, s, { anchor: "end", weight: 600 })),
+    ];
+    const vals = [[9, 2, 6], [9, 4, 2], [3, 6, 2]];
+    const dirs = [["same", "down", "up"], ["up", "same", "same"], ["same", "down", "down"]];
+    const tCells = [], quiet = [], marks = [];
+    function symbol(parent, x, y, kind, color) {
+      if (kind === "same") return el("circle", { cx: x, cy: y, r: 8, fill: color }, parent);
+      const s = kind === "up" ? -1 : 1;
+      return el("polygon", { points: `${x},${y + s * 9} ${x - 10},${y - s * 8} ${x + 10},${y - s * 8}`, fill: color }, parent);
+    }
+    vals.forEach((row, j) => row.forEach((v, i) => {
+      const gg = g(sTab), [c, bg, word] = band(v);
+      rect(gg, colX[i], rowY[j], 180, 72, { fill: bg, stroke: c, rx: 6 });
+      txt(gg, colX[i] + 80, rowY[j] + 40, String(v), { anchor: "middle", size: 26, weight: 700, fill: c });
+      txt(gg, colX[i] + 80, rowY[j] + 61, word, { anchor: "middle", size: 12 });
+      marks.push(symbol(gg, colX[i] + 144, rowY[j] + 36, dirs[j][i], C.ink));
+      tCells.push(gg);
+      if (v < 6) quiet.push(gg);
+    }));
+    const totals = [txt(sTab, 1010, 138, "total", { anchor: "middle", fill: C.muted }), txt(sTab, 350, 438, "total", { anchor: "end", fill: C.muted })];
+    const rowTot = [17, 15, 11].map((v, j) => txt(sTab, 1010, rowY[j] + 44, String(v), { anchor: "middle", size: 22, weight: 700 }));
+    const colTot = [21, 12, 10].map((v, i) => txt(sTab, colX[i] + 90, 442, String(v), { anchor: "middle", size: 22, weight: 700 }));
+    const first = txt(sTab, 600, 508, "look first: availability (17) and answering questions (21)", { anchor: "middle", size: 17, fill: C.yellow, weight: 600 });
+    const onlyRed = txt(sTab, 600, 508, "for the meeting: high risks only", { anchor: "middle", size: 17, fill: C.red, weight: 600 });
+    const key = g(sTab);
+    [["up", "getting worse", 310], ["down", "getting better", 530], ["same", "not moving", 760]].forEach(([k, s, x]) => {
+      symbol(key, x, 503, k, C.ink);
+      txt(key, x + 20, 508, s);
+    });
+    hide(heads, tCells, marks, totals, rowTot, colTot, first, onlyRed, key);
+
+    /* ---------- scene 3: phase 1, three desks. The notes live outside it: they move to the diagram next. ---------- */
+    const sDesk = g();
+    const invite = chip(sDesk, 230, 88, 740, "invitation: the diagram  ·  criterion: availability  ·  when and where", { h: 36, size: 15, stroke: C.yellow });
+    const desks = ["architect", "tech lead", "senior developer"].map((s, i) => {
+      const gg = g(sDesk), x = 70 + i * 370;
+      rect(gg, x, 160, 320, 290);
+      txt(gg, x + 160, 192, s, { anchor: "middle", weight: 600, size: 17 });
+      ["vector index", "model endpoint", "account service", "ticket database"].forEach((p, k) => {
+        txt(gg, x + 24, 242 + k * 56, p, { fill: C.muted });
+        line(gg, x + 20, 262 + k * 56, x + 300, 262 + k * 56, { stroke: C.line });
+      });
+      return gg;
+    });
+    const alone = txt(sDesk, 600, 494, "no looking at each other's notes", { anchor: "middle", fill: C.muted });
+    hide(invite, desks, alone);
+
+    /* component row (0..3) and participant (0..2) */
+    const who = ["arch", "lead", "dev"];
+    const spec = [[2, 0, 9], [1, 1, 6], [0, 2, 2], [1, 2, 2], [2, 2, 2], [0, 3, 3], [1, 3, 3], [2, 3, 6]];
+    const notes = spec.map(([p, row, v]) => {
+      const n = sticky(svg, 312 + p * 370, 217 + row * 56, who[p], v);
+      n._p = p; n._row = row;
+      return n;
+    });
+    hide(notes);
+    const [nIdx, nModel, nAcc1, nAcc2, nAcc3, nDb1, nDb2, nDb3] = notes;
+    const why = [["new to the developer: 9", C.red], ["only the lead saw it: 6", C.red], ["all say 2: no debate", C.green], ["one server, the developer knows: 6", C.red]]
+      .map(([s, c], i) => txt(sSys, 895, 182 + i * 100, s, { anchor: "middle", size: 13, fill: c }));
+    const agreed = [9, 6, 2, 6].map((v, i) => sticky(sSys, 1012, 114 + i * 100, "team", v));
+    hide(why, agreed);
+
+    /* ---------- scene 4: phase 3, the price of a fix ---------- */
+    const sFix = g();
+    const db = box(sFix, 60, 140, 220, 74, "ticket database", "availability");
+    const before = sticky(sFix, 145, 228, "team", 6), after = sticky(sFix, 145, 228, "team", 3);
+    const optA = box(sFix, 420, 95, 380, 70, "cluster across two sites", "$60,000");
+    const optB = box(sFix, 420, 200, 380, 70, "one warm standby", "$9,000");
+    const owner = box(sFix, 920, 145, 220, 74, "business owner", "can approve the spend");
+    const oa = arrow(sFix, 916, 170, 806, 132), ob = arrow(sFix, 916, 195, 806, 232);
+    const strike = line(sFix, 505, 122, 715, 122, { stroke: C.red, sw: 3 });
+    gsap.set(strike, { scaleX: 0, transformOrigin: "0% 50%" });
+    const rest = [["model endpoint: run by a provider", "find its published service-level agreement or objective, so you stop guessing"],
+                  ["vector index: new to the team", "change the technology, or pay to train the team"]].map(([a, b], i) => {
+      const gg = g(sFix), y = 340 + i * 90;
+      rect(gg, 60, y, 1080, 70);
+      txt(gg, 86, y + 41, a, { weight: 600 });
+      arrow(gg, 400, y + 36, 450, y + 36);
+      txt(gg, 476, y + 41, b, { fill: C.muted });
+      return gg;
+    });
+    hide(db, before, after, optA, optB, owner, oa, ob, strike, rest);
+
+    /* ---------- scene 5: elasticity ---------- */
+    const sRush = g();
+    const rushHead = txt(sRush, 600, 98, "Monday 9:00: a password rule changed and everyone is locked out", { anchor: "middle", size: 17, weight: 600 });
+    const staff = box(sRush, 50, 150, 170, 60, "helpdesk staff");
+    const emps = box(sRush, 50, 340, 170, 60, "employees");
+    const model = box(sRush, 930, 240, 220, 80, "model endpoint", "takes only so many at once");
+    const direct = [arrow(sRush, 224, 180, 926, 262), arrow(sRush, 224, 370, 926, 298)];
+    const nine = txt(sRush, 1040, 350, "first design: rated 9", { anchor: "middle", fill: C.red, weight: 700, size: 17 });
+    const queues = [["staff queue: served first", 150, C.teal], ["self-service queue: waits its turn", 340, C.muted]].map(([s, y, c]) => {
+      const gg = g(sRush);
+      rect(gg, 480, y, 300, 60, { stroke: c });
+      txt(gg, 630, y - 10, s, { anchor: "middle", size: 13, fill: c });
+      return gg;
+    });
+    const qWires = [arrow(sRush, 224, 180, 476, 180), arrow(sRush, 224, 370, 476, 370), arrow(sRush, 784, 180, 926, 262, C.teal), arrow(sRush, 784, 370, 926, 298)];
+    const cache = g(sRush);
+    rect(cache, 300, 430, 280, 90, { stroke: C.green });
+    txt(cache, 440, 458, "cached outage answers", { anchor: "middle", weight: 600 });
+    arrow(cache, 135, 404, 296, 462, C.green);
+    const spared = txt(sRush, 600, 482, "these never reach the model", { fill: C.green, size: 13 });
+    const dot = (fill, x, y) => el("circle", { cx: x, cy: y, r: 7, fill }, sRush);
+    const staffDots = Array.from({ length: 5 }, () => dot(C.teal, 238, 180));
+    const empDots = Array.from({ length: 15 }, () => dot(C.ink, 238, 370));
+    const allDots = [...staffDots, ...empDots];
+    hide(rushHead, staff, emps, model, direct, nine, queues, qWires, cache, spared, allDots);
+
+    /* ---------- scene 6: security ---------- */
+    const sSec = g();
+    const sChat = box(sSec, 60, 140, 190, 64, "employee chat", "any employee");
+    const sCons = box(sSec, 60, 370, 190, 64, "staff console", "helpdesk team");
+    const oneGw = box(sSec, 380, 255, 190, 64, "one gateway", "checks each call");
+    const empGw = box(sSec, 380, 140, 190, 64, "employee gateway", "", { stroke: C.green });
+    const staffGw = box(sSec, 380, 370, 190, 64, "staff gateway", "", { stroke: C.green });
+    const sAsst = box(sSec, 660, 255, 170, 64, "assistant", "our service", { stroke: C.blue });
+    const sAcc = box(sSec, 930, 255, 210, 64, "account service", "resets passwords", { stroke: C.yellow });
+    const shared = [arrow(sSec, 254, 172, 376, 270), arrow(sSec, 254, 402, 376, 300), arrow(sSec, 574, 287, 656, 287), arrow(sSec, 834, 287, 926, 287)];
+    const split = [arrow(sSec, 254, 172, 376, 172), arrow(sSec, 574, 172, 656, 172), arrow(sSec, 254, 402, 376, 402), arrow(sSec, 574, 402, 926, 402)];
+    const three = sticky(sSec, 450, 205, "arch", 3), six = sticky(sSec, 450, 205, "team", 6);
+    const badRule = txt(sSec, 600, 500, "impact 3, likelihood 2: one wrong rule and a chat request resets a password", { anchor: "middle", fill: C.red, size: 15 });
+    const noRoute = g(sSec);
+    line(noRoute, 760, 210, 945, 366, { stroke: C.red, sw: 2, dash: "6 6" });
+    txt(noRoute, 852, 296, "✕", { anchor: "middle", fill: C.red, size: 24, weight: 700 });
+    txt(noRoute, 878, 290, "no route, no credential", { fill: C.red, weight: 600 });
+    const bad = el("circle", { cx: 262, cy: 174, r: 9, fill: C.red }, sSec);
+    hide(sChat, sCons, oneGw, empGw, staffGw, sAsst, sAcc, shared, split, three, six, badRule, noRoute, bad);
+
+    /* ---------- scene 7: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["rate", "impact, then likelihood"], ["tabulate", "characteristics by domain"], ["storm", "alone, agree, mitigate"]].map(([a, b], i) => {
+      const o = g(sRecap), x = 100 + i * 345;
+      box(o, x, 94, 310, 78, a, b, { size: 20, subSize: 14 });
+      if (i) arrow(o, x - 31, 133, x - 5, 133);
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to(sysParts, { autoAlpha: 1, duration: 0.3, stagger: 0.07 }, "<")
+      .to(stores[3]._rect, { stroke: C.yellow, strokeWidth: 3 }, "+=0.2")
+      .to(ask, { autoAlpha: 1 })
+      .to(opinions, { autoAlpha: 1, duration: 0.3, stagger: 0.7 }, "+=0.2");
+
+    step();
+    tl.to([sSys, ask, ...opinions], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(axes, { autoAlpha: 1, duration: 0.3, stagger: 0.05 })
+      .to(bands[0], { autoAlpha: 1, stagger: 0.1 })
+      .to(legend[0], { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(bands[1], { autoAlpha: 1, stagger: 0.1 }, "+=0.3")
+      .to(legend[1], { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(bands[2], { autoAlpha: 1, stagger: 0.1 }, "+=0.3")
+      .to(legend[2], { autoAlpha: 1, duration: 0.3 }, "<");
+
+    step();
+    tl.to(legend, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([q1, rowMark], { autoAlpha: 1 })
+      .to([q2, colMark], { autoAlpha: 1 }, "+=0.8")
+      .to([ring, res], { autoAlpha: 1 }, "+=0.5")
+      .to([rowMark, colMark], { autoAlpha: 0, duration: 0.3 }, "+=0.3")
+      .to(unsure, { autoAlpha: 1 }, "+=0.5")
+      .to(ring, { x: 280, duration: 1, ease: "power2.inOut" });
+
+    step();
+    tl.to(sMat, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(heads, { autoAlpha: 1, duration: 0.3, stagger: 0.07 })
+      .to(tCells, { autoAlpha: 1, duration: 0.3, stagger: 0.14 })
+      .to([totals, rowTot, colTot], { autoAlpha: 1, duration: 0.4 }, "+=0.4")
+      .to([rowTot[0], colTot[0]], { fill: C.yellow }, "+=0.3")
+      .to(first, { autoAlpha: 1 }, "<");
+
+    step();
+    tl.to(first, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(quiet, { autoAlpha: 0.1, duration: 0.6 })
+      .to([totals, rowTot, colTot], { autoAlpha: 0, duration: 0.6 }, "<")
+      .to(onlyRed, { autoAlpha: 1 }, "<")
+      .to(quiet, { autoAlpha: 1, duration: 0.5 }, "+=1.8")
+      .to(onlyRed, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(marks, { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to(key, { autoAlpha: 1 }, "<");
+
+    step();
+    tl.to(sTab, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(invite, { autoAlpha: 1 })
+      .to(desks, { autoAlpha: 1, duration: 0.3, stagger: 0.15 }, "+=0.4")
+      .to(alone, { autoAlpha: 1 })
+      .to([nDb1, nIdx, nAcc2, nAcc1, nDb3, nModel, nDb2, nAcc3], { autoAlpha: 1, duration: 0.3, stagger: 0.22 }, "+=0.3");
+
+    step();
+    tl.to(sDesk, { autoAlpha: 0, duration: 0.3 }, "<")
+      .set(stores[3]._rect, { stroke: C.line, strokeWidth: 1.5 }, "<")
+      .to([sSys, ...sysParts], { autoAlpha: 1, duration: 0.4 })
+      .to(notes, { x: (i) => 1012 + notes[i]._p * 52, y: (i) => 114 + notes[i]._row * 100, duration: 1.1, ease: "power2.inOut", stagger: 0.04 }, "<")
+      /* matching notes first, then the gap, the lone one and the unknown */
+      .to([nAcc2, nAcc3], { x: 1012, autoAlpha: 0, duration: 0.5 }, "+=0.4")
+      .to(why[2], { autoAlpha: 1, duration: 0.3 }, "<")
+      .to([nDb1, nDb2], { autoAlpha: 0, duration: 0.3 }, "+=0.5")
+      .to(nDb3, { x: 1012, duration: 0.5 })
+      .to([why[3], stores[3]._rect], { autoAlpha: 1, stroke: C.red, duration: 0.3 }, "<")
+      .to(nModel, { x: 1012, duration: 0.5 }, "+=0.4")
+      .to([why[1], stores[1]._rect], { autoAlpha: 1, stroke: C.red, duration: 0.3 }, "<")
+      .to(nIdx, { x: 1012, duration: 0.5 }, "+=0.4")
+      .to([why[0], stores[0]._rect], { autoAlpha: 1, stroke: C.red, duration: 0.3 }, "<")
+      .to([nIdx, nModel, nAcc1, nDb3], { autoAlpha: 0, duration: 0.3 }, "+=0.4")
+      .to(agreed, { autoAlpha: 1, duration: 0.3 }, "<");
+
+    step();
+    tl.to([sSys, ...notes], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([db, before], { autoAlpha: 1 })
+      .to(owner, { autoAlpha: 1 })
+      .to([oa, optA], { autoAlpha: 1 })
+      .to(strike, { autoAlpha: 1, scaleX: 1, duration: 0.4 }, "+=0.5")
+      .to(optA._rect, { stroke: C.red, duration: 0.3 }, "<")
+      .to([ob, optB], { autoAlpha: 1 }, "+=0.3")
+      .to(optB._rect, { stroke: C.green, fill: C.greenBg, duration: 0.3 }, "+=0.3")
+      .to(before, { autoAlpha: 0, duration: 0.3 })
+      .to(after, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(rest, { autoAlpha: 1, stagger: 0.5 }, "+=0.3");
+
+    step();
+    tl.to(sFix, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([rushHead, staff, emps, model, ...direct], { autoAlpha: 1, duration: 0.3 })
+      .to(allDots, { autoAlpha: 1, duration: 0.1, stagger: 0.02 })
+      .to(allDots, { attr: { cx: (i) => 896 - Math.floor(i / 5) * 20, cy: (i) => 236 + (i % 5) * 22 }, duration: 0.7, stagger: 0.02 })
+      .to(model._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 })
+      .to(nine, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(direct, { autoAlpha: 0, duration: 0.3 }, "+=0.5")
+      .to([...queues, ...qWires], { autoAlpha: 1, duration: 0.3 })
+      .to(staffDots, { attr: { cx: (i) => 756 - i * 24, cy: 180 }, duration: 0.6 })
+      .to(empDots, { attr: { cx: (i) => 756 - i * 19, cy: 370 }, duration: 0.6 }, "<")
+      .to(cache, { autoAlpha: 1, duration: 0.3 }, "+=0.4")
+      .to(empDots.slice(8), { attr: { cx: 135, cy: 404 }, duration: 0.4, stagger: 0.03 })
+      .to(empDots.slice(8), { attr: { cx: (i) => 368 + i * 24, cy: 492 }, duration: 0.5, stagger: 0.03 })
+      .to(spared, { autoAlpha: 1, duration: 0.3 });
+
+    step();
+    tl.to(sRush, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([sChat, sCons, oneGw, sAsst, sAcc, ...shared], { autoAlpha: 1, duration: 0.3 })
+      .to(three, { autoAlpha: 1, duration: 0.3 })
+      .to(bad, { autoAlpha: 1, duration: 0.2 }, "+=0.5")
+      .to(bad, { attr: { cx: 376, cy: 272 }, duration: 0.4, ease: "none" })
+      .to(bad, { attr: { cx: 926, cy: 287 }, duration: 0.9, ease: "none" })
+      .to(three, { autoAlpha: 0, duration: 0.2 })
+      .to([six, badRule], { autoAlpha: 1, duration: 0.3 }, "<")
+      .to([bad, six, badRule, oneGw, ...shared], { autoAlpha: 0, duration: 0.3 }, "+=1.1")
+      .to(sAsst, { y: -115, duration: 0.6, ease: "power2.inOut" })
+      .to(sAcc, { y: 115, duration: 0.6, ease: "power2.inOut" }, "<")
+      .to([empGw, staffGw, ...split], { autoAlpha: 1, duration: 0.3 })
+      .to(noRoute, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sSec, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 });
+  },
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thundering herds</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s6-05-thundering-herds",
+  minutes: 7,
+  credit: "After Newman, Building Resilient Distributed Systems, ch. 5. The bank helpdesk assistant and its numbers are invented.",
+  steps: [
+    { title: "Monday 09:00, and policy search stops",
+      text: "A bank's helpdesk assistant asks a policy search service for answers. On Friday it kept up. Today far more work arrives than it can take: the network fills, the CPU maxes out and memory spills to disk, all within minutes." },
+    { title: "A herd is too much work for one scarce part",
+      text: "A <em>thundering herd</em> is a mass of work all after the same limited resource. It usually arrives unannounced, so you must fix it with no time to adapt. It can come from outside, or your own system can cause it, often after something else fails." },
+    { title: "Domino: one instance falls, the rest follow",
+      text: "A load balancer spreads requests over instances. Lose one when all are near their limit and its share moves to the others, which can fail in turn. Spare capacity is the first defence. An automatic replacement helps, but may not arrive in time." },
+    { title: "Cache collapse: the origin takes it all",
+      text: "A cache answers most lookups, so the service behind it (the <em>origin</em>) only ever sees the misses. Restart the cache and it comes back empty: every request now runs to the origin. Even if the origin survives, it answers more slowly than the cache did." },
+    { title: "Mismatched capacity: you scale one part",
+      text: "More workers mean more calls to whatever each worker depends on. Here that is another team's directory service, which never expected them. The queue in front of the writer acts as a rate limit, so the database is spared." },
+    { title: "Roaring success: people want it",
+      text: "Everyone tries the new thing at once. You often get some warning, but the surge can take longer to pass, and switching things off can cost you users. Healthcare.gov was tested for 2,000 concurrent users and later had to be reworked for 25,000." },
+    { title: "DDoS: a herd built as a weapon",
+      text: "A <em>distributed denial of service</em> attack drives many machines at your system to stop it working, often to extort money. One on Cloudflare in late 2025 peaked at 20 million HTTP requests a second. Old protocol implementations are a way in: patch them." },
+    { title: "Absorb it, contain it, or drop it",
+      text: "Adding capacity costs money, may not be enough, and bandwidth is slow to add. Separate networks act as bulkheads. Turning features off shrinks what you need. Blackhole routing and load shedding drop traffic, real users' included." },
+    { title: "Past a small attack, you want a CDN",
+      text: "A <em>web application firewall</em> (WAF) at your perimeter helps against some attacks. A <em>content delivery network</em> (CDN) caches your content near users, filters and rate limits at its edge. Two CDNs countered HTTP/2 rapid reset far faster than a typical network team could." },
+    { title: "What to remember",
+      text: "Find the scarce resource, then ask what could send it all the work at once: a lost instance, an empty cache, a scaled-up neighbour, new users or an attacker. The same few defences keep coming back." },
+  ],
+  quiz: [
+    { q: "Four instances near their limit sit behind a load balancer. One dies. The risk?",
+      options: ["The balancer holds its share until it returns", "Its share moves to the rest, which fail in turn", "Only its in-flight requests are lost"], answer: 1,
+      why: "Each survivor gets a sudden herd of its own, and they can fall one by one." },
+    { q: "A cache restarts empty. What is in danger?",
+      options: ["The cache, from all the writes", "The callers' own in-memory data", "The service the cache was shielding"], answer: 2,
+      why: "Requests the cache used to answer now all reach the origin." },
+    { q: "You quadruple the workers in a batch job. What do you do first?",
+      options: ["Ramp up in steps, watching what they call", "Scale the database writer to match", "Add retries so failed calls get through"], answer: 0,
+      why: "Gradual ramp-up shows the strain on a dependency before it breaks." },
+    { q: "How do blackhole routing and load shedding differ?",
+      options: ["Only shedding can hurt real users", "Blackholing queues work for later", "Shedding still does work up to a threshold"], answer: 2,
+      why: "Blackholing tends to drop everything. Both can hit legitimate traffic." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, prepDraw, tl, step }) {
+    const dot = (parent, cx, cy, fill, r = 6) => el("circle", { cx, cy, r, fill }, parent);
+    const cross = (parent, x, y, size = 34) => txt(parent, x, y, "✕", { anchor: "middle", fill: C.red, size, weight: 700 });
+
+    /* ---------- scene 0: the problem ---------- */
+    const s0 = g();
+    const app = box(s0, 60, 245, 240, 80, "helpdesk assistant", "staff ask it questions", { stroke: C.blue });
+    const search = g(s0);
+    const searchFrame = rect(search, 760, 110, 390, 360);
+    txt(search, 955, 145, "policy search", { anchor: "middle", weight: 600, size: 17 });
+    const meters = ["network bandwidth", "CPU", "memory"].map((s, i) => {
+      const y = 180 + i * 85;
+      txt(search, 790, y, s, { fill: C.muted, size: 14 });
+      rect(search, 790, y + 12, 330, 22, { rx: 4 });
+      return el("rect", { x: 790, y: y + 12, width: 110, height: 22, rx: 4, fill: C.green }, search);
+    });
+    const swap = txt(search, 790, 446, "memory full: swapping to disk", { fill: C.red, size: 14 });
+    const a0 = arrow(s0, 306, 285, 752, 285);
+    const fri = txt(s0, 530, 100, "Friday: keeping up", { anchor: "middle", fill: C.green, weight: 600, size: 17 });
+    const mon = txt(s0, 530, 100, "Monday 09:00: falling behind", { anchor: "middle", fill: C.red, weight: 600, size: 17 });
+    const few = [0, 1, 2].map((i) => dot(s0, 420 + i * 110, 265, C.muted));
+    const herd = [];
+    for (let col = 0; col < 12; col++) {
+      for (let row = 0; row < 9; row++) herd.push(dot(s0, 712 - col * 31 - (row % 2) * 8, 150 + row * 34, C.yellow));
+    }
+    hide(app, search, swap, a0, fri, mon, few, herd);
+
+    /* ---------- scene 1: what a herd is, and where it starts ---------- */
+    const s1 = g();
+    const res = box(s1, 455, 235, 290, 100, "one limited resource", "bandwidth, CPU, memory", { stroke: C.yellow, size: 17, subSize: 13 });
+    const outH = txt(s1, 200, 140, "from outside", { anchor: "middle", fill: C.muted, weight: 600 });
+    const inH = txt(s1, 1000, 140, "from your own system", { anchor: "middle", fill: C.muted, weight: 600 });
+    const external = [["roaring success", 210], ["DDoS attack", 320]].map(([s, y]) => {
+      const gg = g(s1);
+      chip(gg, 70, y, 260, s, { h: 44, size: 15 });
+      arrow(gg, 336, y + 22, 449, 285 + (y - 265) * 0.3, C.yellow);
+      return gg;
+    });
+    const internal = [["load balancer domino", 180], ["cache collapse", 263], ["mismatched capacities", 346]].map(([s, y]) => {
+      const gg = g(s1);
+      chip(gg, 870, y, 260, s, { h: 44, size: 15 });
+      arrow(gg, 864, y + 22, 751, 285 + (y - 263) * 0.3, C.yellow);
+      return gg;
+    });
+    const why = txt(s1, 600, 440, "no warning, so no time to adapt", { anchor: "middle", fill: C.red, size: 15 });
+    hide(res, outH, inH, external, internal, why);
+
+    /* ---------- scene 2: load balancer domino ---------- */
+    const s2 = g();
+    const lb = box(s2, 500, 80, 200, 46, "load balancer");
+    const total = txt(s2, 720, 108, "360 requests in flight", { fill: C.muted, size: 13 });
+    const inst = [0, 1, 2, 3].map((i) => {
+      const x = 90 + i * 270, cx = x + 105;
+      const o = g(s2);
+      const wire = line(o, 600, 126, cx, 178);
+      const r = rect(o, x, 180, 210, 110);
+      txt(o, cx, 204, "instance " + (i + 1), { anchor: "middle", size: 13, fill: C.muted });
+      const loads = ["90", "120", "180", "360"].map((s, k) =>
+        txt(o, cx, 250, s, { anchor: "middle", size: 34, weight: 600, fill: k ? C.red : C.ink }));
+      txt(o, cx, 276, "copes with 100", { anchor: "middle", size: 12, fill: C.muted });
+      const dead = g(o);
+      rect(dead, x + 40, 214, 130, 48, { fill: C.redBg, stroke: C.red });
+      txt(dead, cx, 245, "✕ down", { anchor: "middle", fill: C.red, size: 18, weight: 700 });
+      hide(loads.slice(1), dead);
+      return { o, r, wire, loads, dead };
+    });
+    const h2 = txt(s2, 90, 344, "defences", { fill: C.green, weight: 600 });
+    const def2 = [
+      chip(s2, 90, 360, 500, "overprovision: 5 at 72 each, lose one, 90 each", { stroke: C.green, h: 36, size: 14 }),
+      chip(s2, 610, 360, 500, "each instance rate limits what it will accept", { stroke: C.green, h: 36, size: 14 }),
+      chip(s2, 90, 408, 500, "desired state management replaces it, slowly", { stroke: C.green, h: 36, size: 14 }),
+      chip(s2, 610, 408, 500, "lower the total limit until the replacement is up", { stroke: C.green, h: 36, size: 14 }),
+      chip(s2, 90, 456, 1020, "make instances fail less often: worth doing, but no machine is ever failure-proof", { stroke: C.line, h: 36, size: 14 }),
+    ];
+    hide(lb, total, inst.map((n) => n.o), h2, def2);
+
+    /* ---------- scene 3: cache collapse ---------- */
+    const s3 = g();
+    const apps = g(s3);
+    [0, 1, 2].forEach((i) => box(apps, 60, 100 + i * 90, 210, 62, "assistant " + (i + 1), null, { stroke: C.blue }));
+    const cache = box(s3, 480, 170, 230, 100, "policy cache", "holds recent documents", { stroke: C.green });
+    const empty = g(s3);
+    rect(empty, 480, 170, 230, 100, { fill: C.redBg, stroke: C.red });
+    txt(empty, 595, 214, "restarted: empty", { anchor: "middle", weight: 600, fill: C.red });
+    txt(empty, 595, 239, "memory did not survive", { anchor: "middle", size: 12, fill: C.muted });
+    const origin = box(s3, 900, 170, 250, 100, "document service", "the origin", {});
+    const wires = g(s3);
+    [131, 221, 311].forEach((y, i) => arrow(wires, 276, y, 474, 195 + i * 25));
+    const miss = g(s3);
+    arrow(miss, 716, 220, 894, 220);
+    txt(miss, 805, 208, "misses only", { anchor: "middle", size: 13, fill: C.muted });
+    const flood = txt(s3, 805, 152, "everything", { anchor: "middle", fill: C.red, weight: 600 });
+    const hits = Array.from({ length: 9 }, (_, i) => dot(s3, 290, 131 + (i % 3) * 90, C.yellow));
+    const through = Array.from({ length: 18 }, (_, i) => dot(s3, 724, 232 + (i % 3) * 14, C.yellow));
+    const h3 = txt(s3, 90, 374, "defences", { fill: C.green, weight: 600 });
+    const def3 = [
+      [90, 390, "clustered or managed cache: survives a node, costs more"],
+      [610, 390, "snapshot to disk: refills fast, newest entries can be lost"],
+      [90, 438, "cache in each instance: every one has to fill its own"],
+      [610, 438, "until it refills: rate limit, shed load or stop the service"],
+    ].map(([x, y, s]) => chip(s3, x, y, 500, s, { stroke: C.green, h: 36, size: 14 }));
+    hide(apps, cache, empty, origin, wires, miss, flood, hits, through, h3, def3);
+
+    /* ---------- scene 4: mismatched capacities ---------- */
+    const s4 = g();
+    const jobs = box(s4, 40, 215, 160, 70, "ticket queue", "to be summarised");
+    const wLabel = [txt(s4, 345, 120, "5 summary workers", { anchor: "middle", weight: 600, fill: C.blue }),
+                    txt(s4, 345, 120, "20 summary workers", { anchor: "middle", weight: 600, fill: C.yellow })];
+    const workers = Array.from({ length: 20 }, (_, i) =>
+      rect(s4, 260 + (i % 5) * 36, 135 + Math.floor(i / 5) * 58, 28, 44, { stroke: C.blue, fill: C.blueBg, rx: 5 }));
+    const feed = arrow(s4, 206, 250, 250, 250);
+    const calls = [0, 1, 2, 3].map((i) => arrow(s4, 440, 157 + i * 58, 764, 125 + i * 12));
+    const dir = box(s4, 770, 90, 330, 80, "staff directory", "owned by another team", {});
+    const dirDown = cross(s4, 1136, 142);
+    const pipe = g(s4);
+    arrow(pipe, 440, 340, 544, 340);
+    rect(pipe, 550, 310, 190, 60);
+    txt(pipe, 645, 394, "results queue", { anchor: "middle", size: 13 });
+    arrow(pipe, 746, 340, 790, 340);
+    box(pipe, 796, 310, 150, 60, "writer", "fixed threads");
+    arrow(pipe, 952, 340, 996, 340);
+    const db = box(pipe, 1002, 310, 148, 60, "database", "shared", { stroke: C.green });
+    const queued = Array.from({ length: 7 }, (_, i) => rect(s4, 716 - i * 25, 322, 17, 36, { rx: 3, fill: C.yellowBg, stroke: C.yellow }));
+    const h4 = txt(s4, 90, 440, "defences", { fill: C.green, weight: 600 });
+    const def4 = [
+      [90, 456, 240, "load test at real scale"], [344, 456, 250, "ramp up slowly and watch"],
+      [608, 456, 240, "server rate limits itself"], [862, 456, 250, "agree an SLO with its owner"],
+    ].map(([x, y, w, s]) => chip(s4, x, y, w, s, { stroke: C.green, h: 36, size: 14 }));
+    hide(jobs, wLabel, workers, feed, calls, dir, dirDown, pipe, queued, h4, def4);
+
+    /* ---------- scene 5: roaring success ---------- */
+    const s5 = g();
+    const axes = g(s5);
+    line(axes, 80, 100, 80, 410);
+    line(axes, 80, 410, 740, 410);
+    txt(axes, 92, 108, "people using it at once", { size: 13, fill: C.muted });
+    txt(axes, 740, 432, "time since launch", { anchor: "end", size: 13, fill: C.muted });
+    const cap = g(s5);
+    line(cap, 80, 340, 740, 340, { stroke: C.green, sw: 2, dash: "7 6" });
+    txt(cap, 740, 362, "load tested for 200", { anchor: "end", fill: C.green, size: 14 });
+    const wave = el("path", { d: "M80 400 C 170 390, 230 130, 330 130 C 430 130, 470 290, 730 300",
+      fill: "none", stroke: C.yellow, "stroke-width": 4 }, s5);
+    prepDraw(wave);
+    const peak = txt(s5, 415, 122, "2,500 turn up", { fill: C.yellow, weight: 600, size: 17 });
+    const traits = ["often some warning", "can be slow to pass", "switching off loses users"]
+      .map((s, i) => chip(s5, 80 + i * 225, 455, 210, s, { h: 36 }));
+    const h5 = txt(s5, 790, 140, "defences", { fill: C.green, weight: 600 });
+    const def5 = [
+      "load test with realistic numbers", "add machines, or bigger ones", "design it so that adding helps",
+      "open in stages: closed beta first", "invite codes and a waiting list", "everyone working as one team",
+    ].map((s, i) => chip(s5, 790, 156 + i * 46, 340, s, { stroke: C.green, h: 36, size: 14 }));
+    hide(axes, cap, wave, peak, traits, h5, def5);
+
+    /* ---------- scene 6: DDoS, three types ---------- */
+    const s6 = g();
+    const bots = g(s6);
+    for (let i = 0; i < 30; i++) rect(bots, 60 + (i % 5) * 34, 180 + Math.floor(i / 5) * 34, 24, 24, { fill: C.redBg, stroke: C.red, rx: 4 });
+    txt(bots, 140, 412, "many machines,", { anchor: "middle", fill: C.red, size: 14 });
+    txt(bots, 140, 432, "one coordinated attack", { anchor: "middle", fill: C.red, size: 14 });
+    const kinds = [
+      ["volumetric", "drown it in traffic", "e.g. fill all the network bandwidth"],
+      ["protocol", "abuse protocol weaknesses", "e.g. ping of death: oversized pings"],
+      ["application-layer", "abuse weaknesses in your app", "can overwhelm one part of the system"],
+    ].map(([a, b, c], i) => {
+      const gg = g(s6), y = 100 + i * 135;
+      arrow(gg, 236, 280, 414, y + 50, C.red);
+      rect(gg, 420, y, 340, 100);
+      txt(gg, 440, y + 32, a, { weight: 600, size: 17, fill: C.yellow });
+      txt(gg, 440, y + 58, b, { size: 14 });
+      txt(gg, 440, y + 82, c, { size: 13, fill: C.muted });
+      return gg;
+    });
+    const patch = g(s6);
+    arrow(patch, 796, 285, 766, 285, C.green);
+    rect(patch, 800, 190, 350, 190, { stroke: C.green });
+    txt(patch, 820, 220, "keep implementations patched", { weight: 600, fill: C.green });
+    para(patch, 820, 248, 315, "Newer versions have closed many old holes. Older devices may still be open.", { size: 14 });
+    para(patch, 820, 308, 315, "HTTP/2 rapid reset (2023): bots open and cancel streams nonstop. It works as designed; vendors patched it.", { size: 13, fill: C.muted });
+    hide(bots, kinds, patch);
+
+    /* ---------- scene 7: your own defences ---------- */
+    const s7 = g();
+    const nets = g(s7);
+    txt(nets, 50, 92, "split the network", { weight: 600 });
+    const netA = rect(nets, 50, 108, 230, 110, { stroke: C.line });
+    txt(nets, 165, 148, "network A", { anchor: "middle", size: 13, fill: C.muted });
+    txt(nets, 165, 176, "public sign-in", { anchor: "middle", weight: 600 });
+    rect(nets, 320, 108, 230, 110, { stroke: C.green });
+    txt(nets, 435, 148, "network B", { anchor: "middle", size: 13, fill: C.muted });
+    txt(nets, 435, 176, "staff ticketing", { anchor: "middle", weight: 600 });
+    line(nets, 300, 100, 300, 226, { stroke: C.yellow, sw: 6 });
+    const wall = txt(nets, 300, 246, "bulkhead (or separate providers)", { anchor: "middle", size: 13, fill: C.yellow });
+    const hit = g(s7);
+    arrow(hit, 165, 262, 165, 222, C.red);
+    txt(hit, 50, 280, "attack stays in A", { fill: C.red, size: 13 });
+    const less = g(s7);
+    txt(less, 600, 92, "need less to run", { weight: 600 });
+    const feats = ["drafted answers", "live ticket updates"].map((s, i) => chip(less, 600, 108 + i * 40, 220, s));
+    const strikes = feats.map((_, i) => {
+      const s = line(less, 614, 123 + i * 40, 806, 123 + i * 40, { stroke: C.red, sw: 2.5 });
+      gsap.set(s, { scaleX: 0, transformOrigin: "0% 50%" });
+      return s;
+    });
+    chip(less, 600, 188, 220, "static help pages", { stroke: C.green });
+    const more = g(s7);
+    txt(more, 870, 92, "or add capacity", { weight: 600 });
+    rect(more, 870, 108, 280, 110);
+    para(more, 888, 136, 250, "Only helps if you can outgrow the attacker, and an empty budget ends resilience too.", { size: 14, fill: C.muted });
+    function gate(y, name, note_, dropFrom) {
+      const gg = g(s7);
+      txt(gg, 50, y + 5, name, { weight: 600 });
+      txt(gg, 50, y + 27, note_, { size: 13, fill: C.muted });
+      line(gg, 730, y - 30, 730, y + 30, { stroke: C.yellow, sw: 4 });
+      box(gg, 960, y - 30, 190, 60, "your service");
+      const all = Array.from({ length: 10 }, (_, i) => dot(gg, 690 - i * 32, y, i % 4 === 1 ? C.green : C.red, 8));
+      return { gg, pass: all.slice(0, dropFrom), drop: all.slice(dropFrom) };
+    }
+    const hole = gate(350, "blackhole routing", "drops traffic silently, often all of it", 0);
+    const shed = gate(450, "load shedding", "drops only what is over a threshold", 4);
+    const legend = g(s7);
+    dot(legend, 340, 520, C.red, 7); txt(legend, 354, 525, "attacker", { size: 13, fill: C.muted });
+    dot(legend, 450, 520, C.green, 7); txt(legend, 464, 525, "real user, dropped just the same", { size: 13, fill: C.muted });
+    hide(nets, wall, hit, less, more, hole.gg, shed.gg, legend);
+
+    /* ---------- scene 8: WAF and CDN ---------- */
+    const s8 = g();
+    const src = g(s8);
+    txt(src, 100, 132, "users and bots", { anchor: "middle", weight: 600 });
+    line(src, 60, 260, 1010, 260, { stroke: C.line, sw: 2 });
+    const cdn = box(s8, 310, 150, 190, 220, "", null, { stroke: C.green });
+    const cdnText = g(s8);
+    txt(cdnText, 405, 180, "CDN edge", { anchor: "middle", weight: 600, size: 17 });
+    txt(cdnText, 405, 310, "filters and rate limits", { anchor: "middle", size: 13, fill: C.muted });
+    txt(cdnText, 405, 332, "serves cached copies", { anchor: "middle", size: 13, fill: C.muted });
+    const waf = g(s8);
+    rect(waf, 640, 150, 150, 220, { stroke: C.green });
+    txt(waf, 715, 180, "WAF", { anchor: "middle", weight: 600, size: 17 });
+    txt(waf, 715, 310, "your perimeter", { anchor: "middle", size: 13, fill: C.muted });
+    txt(waf, 715, 332, "abilities vary", { anchor: "middle", size: 13, fill: C.muted });
+    const own = box(s8, 940, 205, 200, 110, "your servers", "far less load");
+    const bad = Array.from({ length: 12 }, (_, i) => dot(s8, 70 + (i % 4) * 26, 215 + Math.floor(i / 4) * 40, C.red, 8));
+    const good = Array.from({ length: 4 }, (_, i) => dot(s8, 70 + i * 26, 170, C.green, 8));
+    const rule = g(s8);
+    rect(rule, 60, 410, 530, 100);
+    txt(rule, 80, 442, "small or crude attack", { weight: 600 });
+    para(rule, 80, 470, 495, "Scaling up, or turning features off to keep the critical ones, may be enough.", { size: 14, fill: C.muted });
+    rect(rule, 610, 410, 540, 100, { stroke: C.yellow });
+    txt(rule, 630, 442, "anything bigger or cleverer", { weight: 600, fill: C.yellow });
+    para(rule, 630, 470, 500, "You probably want a CDN. Few organisations have the whole range of skills in house.", { size: 14, fill: C.muted });
+    hide(src, cdn, cdnText, waf, own, bad, good, rule);
+
+    /* ---------- scene 9: recap (above y = 200; the quiz covers the rest) ---------- */
+    const s9 = g();
+    const recap = ["switch features off", "keep spare capacity", "recover failed parts fast",
+                   "limit the blast radius", "say what load is expected", "throttle what gets in"].map((s, i) =>
+      chip(s9, 90 + (i % 3) * 350, 92 + Math.floor(i / 3) * 56, 320, s, { h: 44, size: 16, stroke: C.green }));
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to([app, search, a0, fri], { autoAlpha: 1 }, "<")
+      .to(few, { autoAlpha: 1, stagger: 0.15 })
+      .to(few, { attr: { cx: "+=90" }, duration: 0.8, ease: "none" })
+      .to([fri, ...few], { autoAlpha: 0, duration: 0.3 }, "+=0.3")
+      .to(mon, { autoAlpha: 1 })
+      .to(herd, { autoAlpha: 1, duration: 0.2, stagger: 0.012 }, "<")
+      .to(a0, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(meters, { attr: { width: 330 }, fill: C.red, duration: 1.2, stagger: 0.25, ease: "power1.in" }, "<")
+      .to(searchFrame, { stroke: C.red, duration: 0.3 })
+      .to(swap, { autoAlpha: 1 }, "<");
+
+    step();
+    tl.to(s0, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(res, { autoAlpha: 1 })
+      .to(outH, { autoAlpha: 1 }, "+=0.2")
+      .to(external, { autoAlpha: 1, stagger: 0.3 })
+      .to(inH, { autoAlpha: 1 }, "+=0.3")
+      .to(internal, { autoAlpha: 1, stagger: 0.3 })
+      .to(why, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    const down = (k) => tl.to(inst[k].dead, { autoAlpha: 1, duration: 0.3 })
+      .to(inst[k].r, { stroke: C.red, duration: 0.3 }, "<")
+      .to(inst[k].wire, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(inst[k].loads, { autoAlpha: 0, duration: 0.2 }, "<");
+    const load = (from, k) => {
+      const rest = inst.slice(from);
+      tl.to(rest.map((n) => n.loads[k - 1]), { autoAlpha: 0, duration: 0.15 })
+        .to(rest.map((n) => n.loads[k]), { autoAlpha: 1, duration: 0.25 });
+    };
+    tl.to(s1, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([lb, total, ...inst.map((n) => n.o)], { autoAlpha: 1, duration: 0.3, stagger: 0.06 });
+    tl.to({}, { duration: 0.5 });
+    down(0); load(1, 1);
+    tl.to({}, { duration: 0.4 });
+    down(1); load(2, 2);
+    down(2); load(3, 3);
+    down(3);
+    tl.to([h2, ...def2], { autoAlpha: 1, duration: 0.3, stagger: 0.12 }, "+=0.2");
+
+    step();
+    tl.to(s2, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([apps, wires, cache, miss, origin], { autoAlpha: 1, duration: 0.3, stagger: 0.08 })
+      .to(hits, { autoAlpha: 1, duration: 0.15, stagger: 0.05 })
+      .to(hits, { attr: { cx: 474, cy: (i) => 195 + (i % 3) * 25 }, duration: 0.6, stagger: 0.05, ease: "none" }, "<")
+      .to(hits, { autoAlpha: 0, duration: 0.2 })
+      .to(cache, { autoAlpha: 0, duration: 0.2 }, "+=0.2")
+      .to(empty, { autoAlpha: 1 })
+      .to(miss, { autoAlpha: 0, duration: 0.2 })
+      .to(flood, { autoAlpha: 1 })
+      .to(through, { autoAlpha: 1, duration: 0.1, stagger: 0.03 }, "<")
+      .to(through, { attr: { cx: (i) => 888 - Math.floor(i / 3) * 30 }, duration: 0.9, stagger: 0.02, ease: "none" }, "<")
+      .to(origin._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 })
+      .to([h3, ...def3], { autoAlpha: 1, duration: 0.3, stagger: 0.12 });
+
+    step();
+    tl.to(s3, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([jobs, feed, wLabel[0], ...workers.slice(0, 5), dir, pipe], { autoAlpha: 1, duration: 0.3, stagger: 0.04 })
+      .to(calls[0], { autoAlpha: 1 })
+      .to(wLabel[0], { autoAlpha: 0, duration: 0.2 }, "+=0.5")
+      .to(wLabel[1], { autoAlpha: 1, duration: 0.2 })
+      .to(workers.slice(5), { autoAlpha: 1, duration: 0.2, stagger: 0.05 }, "<")
+      .to(calls.slice(1), { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(queued, { autoAlpha: 1, duration: 0.2, stagger: 0.1 }, "<")
+      .to(calls.map((a) => a.querySelector("line")), { stroke: C.red, duration: 0.3 })
+      .to(calls.map((a) => a.querySelector("polygon")), { fill: C.red, duration: 0.3 }, "<")
+      .to(dir._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "<")
+      .to(dirDown, { autoAlpha: 1 })
+      .to(db._rect, { fill: C.greenBg, duration: 0.3 })
+      .to([h4, ...def4], { autoAlpha: 1, duration: 0.3, stagger: 0.12 });
+
+    step();
+    tl.to(s4, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([axes, cap], { autoAlpha: 1 })
+      .to(wave, { autoAlpha: 1, duration: 0.01 })
+      .to(wave, { strokeDashoffset: 0, duration: 2, ease: "none" })
+      .to(peak, { autoAlpha: 1 }, "-=1.1")
+      .to(traits, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to([h5, ...def5], { autoAlpha: 1, duration: 0.3, stagger: 0.14 });
+
+    step();
+    tl.to(s5, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(bots, { autoAlpha: 1 })
+      .to(kinds, { autoAlpha: 1, stagger: 0.7 }, "+=0.2")
+      .to(patch, { autoAlpha: 1 }, "+=0.6");
+
+    step();
+    tl.to(s6, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(more, { autoAlpha: 1 })
+      .to(nets, { autoAlpha: 1 }, "+=0.2")
+      .to(wall, { autoAlpha: 1, duration: 0.2 })
+      .to(hit, { autoAlpha: 1 })
+      .to(netA, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "<")
+      .to(less, { autoAlpha: 1 }, "+=0.2")
+      .to(strikes, { scaleX: 1, duration: 0.3, stagger: 0.15 })
+      .to([hole.gg, shed.gg], { autoAlpha: 1 }, "+=0.2")
+      .to(shed.pass, { attr: { cx: (i) => 930 - i * 40 }, duration: 0.8, ease: "power1.inOut" })
+      .to([...hole.drop, ...shed.drop], { attr: { cy: "+=24" }, autoAlpha: 0.3, duration: 0.5, stagger: 0.03 }, "<")
+      .to(legend, { autoAlpha: 1 });
+
+    step();
+    tl.to(s7, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([src, cdn, cdnText, waf, own], { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to([...bad, ...good], { autoAlpha: 1, duration: 0.2, stagger: 0.02 })
+      /* most of the attack stops at the CDN, some more at the WAF, real users get through */
+      .to(bad.slice(0, 9), { attr: { cx: (i) => 345 + (i % 4) * 40, cy: (i) => 214 + Math.floor(i / 4) * 30 }, duration: 0.9, ease: "power1.inOut" })
+      .to(bad.slice(9), { attr: { cx: (i) => 685 + i * 30, cy: 236 }, duration: 1.1, ease: "power1.inOut" }, "<")
+      .to(good, { attr: { cx: (i) => 830 + i * 26, cy: 260 }, duration: 1.3, ease: "power1.inOut" }, "<")
+      .to(rule, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(s8, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, duration: 0.3, stagger: 0.25 });
+  },
+});
+</script>
+</body>
+</html>

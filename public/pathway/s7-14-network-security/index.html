@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Container network security</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s7-14-network-security",
+  minutes: 7,
+  credit: "After Rice, Container Security, 2nd ed., ch. 12. The bank's code-running platform is invented.",
+  steps: [
+    { title: "The runner can reach everything",
+      text: "A bank runs model-written code in a <code>runner</code> pod, and one script opens a connection to the payments API. Two components can talk only if they share a network. Docker makes it easy to set up several; in Kubernetes every pod can reach every other by IP address." },
+    { title: "Allow only approved destinations",
+      text: "A container firewall restricts what a group of containers can send and receive. In Kubernetes the usual word is microsegmentation: rules name workloads and services, and only approved destinations get through. These tools typically report the other attempts, useful in an investigation." },
+    { title: "One address per pod, a service on top",
+      text: "Each pod has an IP address, shared by its containers through one network namespace. Pods see each other's real addresses, with no network address translation (NAT) between them. A service is a form of NAT: an address with no interface, forwarded to one of its pods." },
+    { title: "Layer 3/4 rules act in the host kernel",
+      text: "Addresses are Layer 3, ports Layer 4. The kernel's packet filter, netfilter, is usually programmed with <code>iptables</code>: one table drops or forwards, the nat table rewrites addresses. On each node, <code>kube-proxy</code> uses it to swap a service address for a pod's, outside any container." },
+    { title: "eBPF swaps long rule lists for map lookups",
+      text: "With <code>iptables</code>, changing pods means rewriting rules on each node, a bottleneck at scale. Cilium instead loads eBPF programs into the kernel: they catch a packet, look the service up in a map, pick a pod, rewrite and forward. Calico has an eBPF option too." },
+    { title: "Rules name labels, because addresses move",
+      text: "A network policy says which traffic may flow, by port, IP address or, more often, pod label. Pods are short-lived and their addresses get reused, so a rule naming an address can end up admitting a stranger. A label names the workload itself." },
+    { title: "One policy, two ways to enforce it",
+      text: "The Weave plug-in turns this policy into an <code>iptables</code> accept rule. Cilium gives each pod an identity based on a hash of its labels, and keeps allow and drop entries in a kernel hash table for fast lookups. Writing such rules by hand only suits small, fairly static setups." },
+    { title: "Layer 7 reads the request itself",
+      text: "A Layer 3/4 rule passes or drops all matching traffic. A Layer 7 rule judges the application request, so the runner may <code>GET</code> a package but never <code>PUT</code> one. Cilium, Calico and Antrea do this with an Envoy proxy, which enforces in user space." },
+    { title: "Check that something enforces the rule",
+      text: "Kubernetes does not enforce its own network policies. The plug-in (CNI) must, and one that cannot ignores them silently. A service mesh can add Layer 7 rules, but a sidecar covers only pods it was injected into and shares their network, so withhold <code>CAP_NET_ADMIN</code>." },
+    { title: "Start from deny, then open what you need",
+      text: "In each namespace, deny incoming traffic by default and permit only what you expect. Do the same for egress (outgoing traffic), so a compromised runner cannot probe its surroundings. Then allow traffic only between the labelled apps that need it, on each app's own ports." },
+    { title: "What to remember",
+      text: "Give each workload only the traffic it needs, in both directions. That limits what a compromised container can attack, and it is one layer: keep the cluster firewall too. Encrypting the traffic is the next lesson." },
+  ],
+  quiz: [
+    { q: "You apply a network policy and traffic still flows. What do you check first?",
+      options: ["Whether pods have fixed IP addresses", "Whether the network plug-in enforces policies", "Whether kube-proxy uses eBPF"], answer: 1,
+      why: "A plug-in without policy support ignores policies silently." },
+    { q: "Why should a policy select pods by label rather than by IP?",
+      options: ["Labels travel encrypted", "Pods have no address of their own", "Addresses are reused as pods come and go"], answer: 2,
+      why: "The same address can belong to another workload later." },
+    { q: "The runner may download from the mirror but never upload. Which rule?",
+      options: ["A Layer 7 rule that allows only GET", "A Layer 4 rule on the mirror's port", "A Layer 3 rule on the mirror's address"], answer: 0,
+      why: "Both use the same port. Only Layer 7 sees the method." },
+    { q: "A mesh sidecar enforces rules in a pod. What helps keep the app from undoing them?",
+      options: ["A service address in front of the pod", "A Layer 4 rule on the app's port", "Withholding CAP_NET_ADMIN from the app"], answer: 2,
+      why: "They share a network namespace, which that capability can change." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, tl, step }) {
+    const mid = { anchor: "middle" };
+    const cross = (p, x, y) => txt(p, x, y, "✕", { anchor: "middle", fill: C.red, size: 20, weight: 700 });
+    const dashed = (p, x, y, w, h, color) => {
+      const r = rect(p, x, y, w, h, { fill: "none", stroke: color, rx: 14 });
+      r.setAttribute("stroke-dasharray", "8 6");
+      return r;
+    };
+
+    /* The runner and what shares its network. Used by scenes 0 and 1. */
+    const targets = ["package mirror", "results store", "payments API", "customer database", "cluster control components"];
+    function network(parent) {
+      const runner = box(parent, 110, 260, 230, 80, "runner", "runs model-written code", { stroke: C.blue, size: 17 });
+      const boxes = targets.map((s, i) => box(parent, 810, 110 + i * 80, 280, 52, s));
+      const ends = targets.map((_, i) => 136 + i * 80);
+      return { runner, boxes, ends };
+    }
+
+    /* ---------- scene 0: one flat network ---------- */
+    const s0 = g();
+    const flat = g(s0);
+    dashed(flat, 60, 92, 1080, 430, C.muted);
+    txt(flat, 80, 120, "one cluster network", { fill: C.muted, weight: 600 });
+    const n0 = network(s0);
+    const open = n0.ends.map((y) => arrow(s0, 346, 300, 804, y));
+    const script = chip(s0, 110, 212, 230, "script: call payments", { stroke: C.blue });
+    const bad = g(s0);
+    arrow(bad, 346, 300, 804, n0.ends[2], C.red);
+    txt(bad, 600, 320, "connection opens", { anchor: "middle", fill: C.red, weight: 600 });
+    hide(flat, n0.runner, n0.boxes, open, script, bad);
+
+    /* ---------- scene 1: microsegmentation ---------- */
+    const s1 = g();
+    const outer = g(s1);
+    rect(outer, 60, 92, 1080, 430, { fill: "none", stroke: C.muted, rx: 16 });
+    txt(outer, 80, 120, "VPC and cluster firewall: hosts isolated, traffic in and out controlled", { fill: C.muted, size: 13 });
+    const n1 = network(s1);
+    const yes = [0, 1].map((i) => arrow(s1, 346, 300, 804, n1.ends[i], C.green));
+    const no = [2, 3, 4].map((i) => {
+      const gg = g(s1), y = n1.ends[i];
+      const x = 660, yy = 300 + (y - 300) * (x - 346) / 458;
+      line(gg, 346, 300, x, yy, { stroke: C.red, dash: "5 5" });
+      cross(gg, x + 10, yy + 7);
+      return gg;
+    });
+    const report = g(s1);
+    rect(report, 90, 420, 330, 76, { stroke: C.yellow });
+    txt(report, 106, 448, "reported", { fill: C.yellow, weight: 600 });
+    txt(report, 106, 476, "runner tried to reach payments API", { size: 13 });
+    hide(outer, n1.runner, n1.boxes, yes, no, report);
+
+    /* ---------- scene 2: pod and service addresses ---------- */
+    const s2 = g();
+    const pod = g(s2);
+    rect(pod, 70, 150, 300, 230, { fill: "none", stroke: C.blue, rx: 14 });
+    txt(pod, 220, 176, "runner pod", { anchor: "middle", fill: C.blue, weight: 600 });
+    box(pod, 90, 192, 260, 50, "code container");
+    box(pod, 90, 254, 260, 50, "log helper container");
+    txt(pod, 220, 336, "one network namespace", { anchor: "middle", fill: C.muted, size: 13 });
+    txt(pod, 220, 362, "10.4.3.7", { anchor: "middle", weight: 600, size: 17 });
+    const podA = box(s2, 850, 130, 260, 70, "mirror pod A", "10.4.1.5");
+    const podB = box(s2, 850, 390, 260, 70, "mirror pod B", "10.4.2.8");
+    const direct = g(s2);
+    arrow(direct, 376, 215, 844, 165);
+    txt(direct, 600, 162, "pod to pod: real addresses, no NAT", { anchor: "middle", size: 13 });
+    const svc = g(s2);
+    dashed(svc, 480, 310, 250, 90, C.yellow);
+    txt(svc, 605, 340, "mirror service", { anchor: "middle", fill: C.yellow, weight: 600 });
+    txt(svc, 605, 364, "10.96.5.20", mid);
+    txt(svc, 605, 388, "an address, no interface", { anchor: "middle", fill: C.muted, size: 12 });
+    const toSvc = arrow(s2, 376, 340, 474, 352, C.yellow);
+    const fwd = g(s2);
+    arrow(fwd, 736, 372, 844, 420, C.yellow);
+    txt(fwd, 748, 440, "destination rewritten", { anchor: "middle", fill: C.yellow, size: 13 });
+    const outside = txt(s2, 600, 510, "Between pods and the outside world there can still be NAT.", { anchor: "middle", fill: C.muted, size: 13 });
+    hide(pod, podA, podB, direct, svc, toSvc, fwd, outside);
+
+    /* ---------- scene 3: nat in the kernel ---------- */
+    const s3 = g();
+    const from = box(s3, 80, 120, 250, 70, "runner pod", "10.4.3.7", { stroke: C.blue });
+    const toA = box(s3, 870, 96, 250, 60, "mirror pod A", "10.4.1.5");
+    const toB = box(s3, 870, 170, 250, 60, "mirror pod B", "10.4.2.8");
+    const kernel = g(s3);
+    rect(kernel, 60, 320, 1080, 200, { fill: "none", stroke: C.yellow, rx: 14 });
+    txt(kernel, 80, 505, "host kernel, shared by every container on the node", { fill: C.yellow, weight: 600 });
+    const filter = box(kernel, 90, 370, 290, 90, "filter table", "drop or forward");
+    const nat = box(kernel, 440, 370, 320, 90, "nat table", "to 10.96.5.20: pick pod A or B");
+    const odds = txt(kernel, 790, 420, "two pods, equal odds", { size: 13, fill: C.muted });
+    const way = [arrow(s3, 245, 250, 484, 342), arrow(s3, 712, 342, 880, 270)];
+    const pkt = chip(s3, 100, 212, 210, "to 10.96.5.20", { stroke: C.yellow });
+    const pkt2 = chip(s3, 495, 330, 210, "to 10.4.2.8", { stroke: C.green });
+    hide(from, toA, toB, kernel, odds, way, pkt, pkt2);
+
+    /* ---------- scene 4: rule list against map lookup ---------- */
+    const s4 = g();
+    const ipHead = txt(s4, 80, 110, "iptables: a list of rules", { weight: 600, size: 17 });
+    const rules = Array.from({ length: 11 }, (_, i) => rect(s4, 80, 128 + i * 26, 420, 19, { rx: 3 }));
+    const change = chip(s4, 80, 424, 420, "a pod is replaced: rules are rewritten", { stroke: C.yellow });
+    const count = g(s4);
+    txt(count, 80, 490, "2,000 services of 10 pods each:", { fill: C.muted });
+    txt(count, 80, 516, "20,000 extra rules on every node", { fill: C.red, weight: 600, size: 17 });
+    const eHead = txt(s4, 640, 110, "eBPF: programs and maps", { weight: 600, size: 17 });
+    const map = g(s4);
+    rect(map, 640, 130, 480, 100, { stroke: C.green });
+    txt(map, 660, 158, "eBPF map, held in the kernel", { fill: C.muted, size: 13 });
+    txt(map, 660, 200, "10.96.5.20", { weight: 600 });
+    arrow(map, 764, 195, 834, 195, C.green);
+    txt(map, 850, 200, "10.4.1.5 or 10.4.2.8");
+    const hops = ["catch the packet", "look up the service", "pick a pod", "rewrite the destination", "forward"].map((s, i) => {
+      const gg = g(s4), y = 252 + i * 46;
+      chip(gg, 740, y, 280, s, { stroke: C.green });
+      if (i) arrow(gg, 880, y - 16, 880, y - 1, C.green);
+      return gg;
+    });
+    const inKernel = txt(s4, 880, 508, "all of it inside the kernel", { anchor: "middle", fill: C.green, size: 13 });
+    hide(ipHead, rules, change, count, eHead, map, hops, inKernel);
+
+    /* ---------- scene 5: address rule against label rule ---------- */
+    const s5 = g();
+    function panel(x, title) {
+      const head = g(s5);
+      txt(head, x + 230, 115, title, { anchor: "middle", weight: 600, size: 17 });
+      const before = box(s5, x + 80, 140, 300, 70, "runner pod", "app=runner · 10.4.3.7", { stroke: C.blue });
+      const after = box(s5, x + 80, 140, 300, 70, "report job pod", "app=reports · 10.4.3.7", { stroke: C.orange });
+      const mirror = box(s5, x + 80, 380, 300, 70, "package mirror", "app=mirror");
+      const pass = arrow(s5, x + 230, 216, x + 230, 374, C.green);
+      return { head, before, after, mirror, pass };
+    }
+    const A = panel(80, "rule: allow 10.4.3.7");
+    const B = panel(660, "rule: allow app=runner");
+    const wrong = g(s5);
+    arrow(wrong, 310, 216, 310, 374, C.red);
+    txt(wrong, 310, 490, "let in: wrong workload, same address", { anchor: "middle", fill: C.red, weight: 600 });
+    const held = g(s5);
+    line(held, 890, 216, 890, 286, { stroke: C.red, dash: "5 5" });
+    cross(held, 890, 306);
+    txt(held, 890, 490, "refused: the label does not match", { anchor: "middle", fill: C.green, weight: 600 });
+    const reused = txt(s5, 600, 180, "address reused", { anchor: "middle", fill: C.yellow, size: 13 });
+    hide(A.head, A.before, A.after, A.mirror, A.pass, B.head, B.before, B.after, B.mirror, B.pass, wrong, held, reused);
+
+    /* ---------- scene 6: the same policy, two mechanisms ---------- */
+    const s6 = g();
+    const policy = box(s6, 390, 90, 420, 64, "network policy", "only app=runner may reach app=mirror", { stroke: C.yellow });
+    const forks = [arrow(s6, 450, 160, 310, 206), arrow(s6, 750, 160, 890, 206)];
+    const ipt = g(s6);
+    rect(ipt, 60, 212, 500, 180);
+    txt(ipt, 80, 242, "iptables (Weave)", { weight: 600, size: 17 });
+    txt(ipt, 80, 280, "filter table, one more rule:", { fill: C.muted, size: 13 });
+    chip(ipt, 80, 296, 460, "ACCEPT from the runner set to the mirror set", { stroke: C.green });
+    txt(ipt, 80, 362, "the sets stand for the two labels", { fill: C.muted, size: 13 });
+    const lines300 = g(s6);
+    txt(lines300, 80, 430, "300+ filter lines", { fill: C.red, weight: 600, size: 22 });
+    para(lines300, 80, 458, 470, "on one node with the Calico plug-in, a handful of app pods and no policies at all", { fill: C.muted, size: 13 });
+    const bpf = g(s6);
+    rect(bpf, 640, 212, 500, 290);
+    txt(bpf, 660, 242, "eBPF (Cilium)", { weight: 600, size: 17 });
+    const ids = g(s6);
+    chip(ids, 660, 262, 220, "app=runner  =  id 88", { stroke: C.blue });
+    chip(ids, 900, 262, 220, "app=mirror  =  id 207");
+    const table = g(s6);
+    txt(table, 660, 338, "map: traffic coming in to id 207", { fill: C.muted, size: 13 });
+    chip(table, 660, 354, 460, "from id 88: ALLOW", { stroke: C.green, fill: C.greenBg });
+    chip(table, 660, 398, 460, "all others: DROP", { stroke: C.red, fill: C.redBg });
+    txt(table, 660, 470, "looked up when a packet for id 207 arrives", { fill: C.muted, size: 13 });
+    hide(policy, forks, ipt, lines300, bpf, ids, table);
+
+    /* ---------- scene 7: Layer 3/4 against Layer 7 ---------- */
+    const s7 = g();
+    function lane(y, title, gate, sub) {
+      const n = g(s7);
+      txt(n, 60, y - 22, title, { weight: 600, size: 17 });
+      box(n, 60, y, 150, 80, "runner", null, { stroke: C.blue });
+      box(n, 990, y, 150, 80, "mirror");
+      box(n, 520, y - 6, 200, 92, gate, sub, { stroke: C.yellow });
+      const get = chip(s7, 230, y + 4, 170, "GET a package", { stroke: C.green });
+      const put = chip(s7, 230, y + 44, 170, "PUT a package", { stroke: C.red });
+      return { n, get, put };
+    }
+    const low = lane(132, "Layer 3/4: runner to mirror on port 8080, allow", "port 8080?", "yes for both");
+    const high = lane(312, "Layer 7: allow GET only", "Envoy proxy", "reads the request");
+    const leaked = txt(s7, 855, 110, "the upload gets through too", { anchor: "middle", fill: C.red, size: 13 });
+    const stopped = txt(s7, 315, 416, "upload stopped", { anchor: "middle", fill: C.red, size: 13 });
+    const kinds = g(s7);
+    txt(kinds, 600, 476, "what a Layer 7 rule can match:  HTTP URL, method, header  ·  DNS name, query type  ·  gRPC method, service", { anchor: "middle", size: 13 });
+    txt(kinds, 600, 508, "Cilium can also require mutual authentication in the same policy (next lesson).", { anchor: "middle", size: 13, fill: C.muted });
+    hide(low.n, low.get, low.put, high.n, high.get, high.put, leaked, stopped, kinds);
+
+    /* ---------- scene 8: who enforces ---------- */
+    const s8 = g();
+    const same = chip(s8, 60, 100, 460, "policy: the runner may not reach payments", { stroke: C.yellow });
+    function plug(y, name, sub) {
+      const n = g(s8);
+      box(n, 60, y, 230, 66, name, sub);
+      box(n, 400, y, 140, 66, "payments");
+      return n;
+    }
+    const good = plug(170, "plug-in A", "supports policy");
+    const goodR = g(s8);
+    line(goodR, 296, 203, 344, 203, { stroke: C.red, dash: "5 5" });
+    cross(goodR, 356, 210);
+    txt(goodR, 175, 262, "enforced", { anchor: "middle", fill: C.green, weight: 600 });
+    const poor = plug(300, "plug-in B", "no policy support");
+    const poorR = g(s8);
+    arrow(poorR, 296, 333, 394, 333, C.red);
+    txt(poorR, 60, 392, "ignored silently: traffic flows", { fill: C.red, weight: 600 });
+    const cni = txt(s8, 300, 428, "CNI: Container Network Interface, where the plug-in fits", { anchor: "middle", fill: C.muted, size: 13 });
+    const meshPod = g(s8);
+    dashed(meshPod, 640, 100, 500, 206, C.blue);
+    txt(meshPod, 660, 128, "one pod, one network namespace", { fill: C.blue, weight: 600 });
+    box(meshPod, 660, 158, 180, 70, "app container", null, { stroke: C.blue });
+    box(meshPod, 940, 158, 180, 70, "mesh sidecar", "Layer 7 rules", { stroke: C.green });
+    const tamper = g(s8);
+    line(tamper, 846, 193, 878, 193, { stroke: C.red, dash: "5 5" });
+    cross(tamper, 890, 200);
+    txt(tamper, 890, 178, "tamper", { anchor: "middle", fill: C.red, size: 13 });
+    txt(tamper, 890, 262, "no CAP_NET_ADMIN:", { anchor: "middle", fill: C.green, weight: 600 });
+    txt(tamper, 890, 284, "the app cannot change the shared network stack", { anchor: "middle", size: 13 });
+    const bare = g(s8);
+    dashed(bare, 640, 326, 500, 96, C.red);
+    txt(bare, 890, 366, "pod that missed injection", { anchor: "middle", weight: 600 });
+    txt(bare, 890, 394, "no sidecar, so no mesh rules at all", { anchor: "middle", fill: C.red, size: 13 });
+    const depth = g(s8);
+    line(depth, 60, 456, 1140, 456, { stroke: C.line });
+    txt(depth, 600, 492, "Mesh rules are set per service. Add network or runtime controls for traffic sent straight to containers.", { anchor: "middle", size: 14, fill: C.muted });
+    hide(same, good, goodR, poor, poorR, cni, meshPod, tamper, bare, depth);
+
+    /* ---------- scene 9: default deny ---------- */
+    const s9 = g();
+    const agent = box(s9, 50, 270, 160, 70, "agent", "sends jobs");
+    const runner = box(s9, 320, 270, 180, 70, "runner", "model-written code", { stroke: C.blue });
+    const dests = [["package mirror", 120], ["results store", 270], ["payments API", 420]].map(([s, y]) => box(s9, 660, y, 180, 70, s));
+    const any = [[216, 305, 314, 305], [506, 290, 654, 160], [506, 305, 654, 305], [506, 320, 654, 450]].map((p) => arrow(s9, ...p));
+    const allow = [[[216, 305, 314, 305], ":9000", 265, 294], [[506, 290, 654, 160], ":8080", 554, 210], [[506, 305, 654, 305], ":7000", 590, 294]]
+      .map(([p, s, x, y]) => {
+        const gg = g(s9);
+        arrow(gg, ...p, C.green);
+        txt(gg, x, y, s, { anchor: "middle", fill: C.green, size: 13, weight: 600 });
+        return gg;
+      });
+    const never = g(s9);
+    line(never, 506, 320, 590, 390, { stroke: C.red, dash: "5 5" });
+    cross(never, 600, 405);
+    const todo = ["deny ingress by default", "deny egress by default", "pod to pod, by label", "only each app's ports"]
+      .map((s, i) => chip(s9, 900, 180 + i * 56, 250, s, { h: 36 }));
+    const perNs = txt(s9, 1025, 430, "set up in every namespace", { anchor: "middle", fill: C.muted, size: 13 });
+    hide(agent, runner, dests, any, allow, never, todo, perNs);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const s10 = g();
+    const recap = [["deny by default", "in and out"], ["allow by label", "and by port"], ["check enforcement", "the plug-in must do it"], ["add Layer 7", "when a port is too coarse"]]
+      .map(([a, b], i) => box(s10, 60 + i * 275, 92, 255, 76, a, b, { stroke: i === 2 ? C.yellow : C.line, size: 17, subSize: 13 }));
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to([flat, n0.runner, ...n0.boxes], { autoAlpha: 1, duration: 0.3, stagger: 0.1 }, "<")
+      .to(open, { autoAlpha: 1, duration: 0.3, stagger: 0.18 }, "+=0.2")
+      .to(script, { autoAlpha: 1 }, "+=0.5")
+      .to(open, { autoAlpha: 0.25, duration: 0.3 }, "+=0.3")
+      .to(bad, { autoAlpha: 1 }, "<")
+      .to(n0.boxes[2]._rect, { stroke: C.red, fill: C.redBg });
+
+    step();
+    tl.to(s0, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([n1.runner, ...n1.boxes], { autoAlpha: 1, duration: 0.3, stagger: 0.05 })
+      .to(yes, { autoAlpha: 1, duration: 0.35, stagger: 0.3 }, "+=0.3")
+      .to(no, { autoAlpha: 1, duration: 0.35, stagger: 0.3 }, "+=0.3")
+      .to(report, { autoAlpha: 1 }, "+=0.3")
+      .to(outer, { autoAlpha: 1 }, "+=0.5");
+
+    step();
+    tl.to(s1, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([pod, podA, podB], { autoAlpha: 1, stagger: 0.2 })
+      .to(direct, { autoAlpha: 1 }, "+=0.5")
+      .to(svc, { autoAlpha: 1 }, "+=0.8")
+      .to(toSvc, { autoAlpha: 1 }, "+=0.3")
+      .to(fwd, { autoAlpha: 1 }, "+=0.3")
+      .to(outside, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(s2, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([from, toA, toB, kernel], { autoAlpha: 1, stagger: 0.12 })
+      .to(pkt, { autoAlpha: 1 })
+      .to(way[0], { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(pkt, { x: 395, y: 118, duration: 1, ease: "power2.inOut" }, "<")
+      .to(nat._rect, { stroke: C.yellow, duration: 0.3 })
+      .to(odds, { autoAlpha: 1 }, "<")
+      .to(pkt, { autoAlpha: 0, duration: 0.3 }, "+=0.5")
+      .to(pkt2, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(way[1], { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(pkt2, { x: 392, y: -82, duration: 1, ease: "power2.inOut" }, "<")
+      .to(toB._rect, { stroke: C.green, fill: C.greenBg, duration: 0.3 });
+
+    step();
+    tl.to(s3, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(ipHead, { autoAlpha: 1, duration: 0.3 })
+      .to(rules, { autoAlpha: 1, duration: 0.2, stagger: 0.08 })
+      .to(change, { autoAlpha: 1, duration: 0.3 })
+      .to(rules, { stroke: C.yellow, duration: 0.2, stagger: 0.05 })
+      .to(count, { autoAlpha: 1 })
+      .to([eHead, map], { autoAlpha: 1, stagger: 0.2 }, "+=0.4")
+      .to(hops, { autoAlpha: 1, duration: 0.3, stagger: 0.3 }, "+=0.2")
+      .to(inKernel, { autoAlpha: 1, duration: 0.3 });
+
+    step();
+    tl.to(s4, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([A.head, B.head, A.before, B.before, A.mirror, B.mirror], { autoAlpha: 1, duration: 0.3, stagger: 0.05 })
+      .to([A.pass, B.pass], { autoAlpha: 1 })
+      .to([A.before, B.before, A.pass, B.pass], { autoAlpha: 0, duration: 0.4 }, "+=1.2")
+      .to([A.after, B.after, reused], { autoAlpha: 1 }, "+=0.3")
+      .to(wrong, { autoAlpha: 1 }, "+=0.7")
+      .to(held, { autoAlpha: 1 }, "+=0.7");
+
+    step();
+    tl.to(s5, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(policy, { autoAlpha: 1 })
+      .to([forks[0], ipt], { autoAlpha: 1, stagger: 0.15 }, "+=0.2")
+      .to([forks[1], bpf], { autoAlpha: 1, stagger: 0.15 }, "+=0.5")
+      .to(ids, { autoAlpha: 1 }, "+=0.3")
+      .to(table, { autoAlpha: 1 }, "+=0.5")
+      .to(lines300, { autoAlpha: 1 }, "+=0.8");
+
+    step();
+    tl.to(s6, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([low.n, low.get, low.put], { autoAlpha: 1 })
+      .to([low.get, low.put], { x: 540, duration: 1.1, ease: "power1.inOut", stagger: 0.2 }, "+=0.2")
+      .to(leaked, { autoAlpha: 1, duration: 0.3 })
+      .to([high.n, high.get, high.put], { autoAlpha: 1 }, "+=0.4")
+      .to(high.get, { x: 540, duration: 1.1, ease: "power1.inOut" }, "+=0.2")
+      .to(high.put, { x: 110, duration: 0.6, ease: "power1.out" }, "<0.2")
+      .to(high.put._rect, { fill: C.redBg, duration: 0.3 })
+      .to(stopped, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(kinds, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(s7, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([same, good, poor, cni], { autoAlpha: 1, stagger: 0.15 })
+      .to(goodR, { autoAlpha: 1 }, "+=0.3")
+      .to(poorR, { autoAlpha: 1 }, "+=0.5")
+      .to(meshPod, { autoAlpha: 1 }, "+=0.8")
+      .to(tamper, { autoAlpha: 1 }, "+=0.3")
+      .to(bare, { autoAlpha: 1 }, "+=0.5")
+      .to(depth, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(s8, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([agent, runner, ...dests], { autoAlpha: 1, duration: 0.3, stagger: 0.05 })
+      .to(any, { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to(todo[0], { autoAlpha: 1, duration: 0.3 }, "+=0.5")
+      .to(todo[1], { autoAlpha: 1, duration: 0.3 }, "+=0.2")
+      .to(any, { autoAlpha: 0, duration: 0.5 })
+      .to(todo[2], { autoAlpha: 1, duration: 0.3 }, "+=0.4")
+      .to(allow, { autoAlpha: 1, duration: 0.3, stagger: 0.25 })
+      .to(todo[3], { autoAlpha: 1, duration: 0.3 })
+      .to([never, perNs], { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(s9, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 });
+  },
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Infrastructure as code and GitOps</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s7-10-iac-and-gitops",
+  minutes: 6,
+  credit: "After Rice, Container Security, 2nd ed., ch. 9. The bank's code-runner platform is invented.",
+  steps: [
+    { title: "What you reviewed is not what runs",
+      text: "Your bank runs model-written code in containers. You signed off a setup with no outbound network. Weeks later an engineer patches the live cluster by hand and leaves egress open. The two no longer match, and no version history says who changed it, or why." },
+    { title: "Infrastructure as code",
+      text: "Files describe the machines, network and cloud services, and a tool such as <code>Terraform</code> or <code>Pulumi</code> provisions from them, reliably and repeatably. Kept in Git, they gain history, peer review and a record of what was deployed. A person still starts each run." },
+    { title: "GitOps: commit the state you want",
+      text: "GitOps does this for workloads, with automatic updates. You commit the desired state, such as Kubernetes YAML. A controller like <code>ArgoCD</code> or <code>Flux</code> pulls it and updates the cluster. Only the tooling needs write access; human <code>kubectl</code> can be read-only via role-based access control (RBAC)." },
+    { title: "Every starting state ends in the same place",
+      text: "The files are declarative: they say what should exist, not which commands to run. The controller keeps comparing the cluster with them and closing any gap. An empty cluster, a hand-scaled one or one an intruder loosened soon ends up as Git says." },
+    { title: "The history is the control point",
+      text: "Each commit shows who, when and often why, so Git is audit trail and documentation. A merge can require a second sign-off, scanners such as <code>checkov</code> or <code>trivy</code> can reject a change, and rolling back means returning to a version that worked." },
+    { title: "Now the repository is the target",
+      text: "Whoever can edit the files decides what runs. In malicious manifest injection an attacker adds a workload, widens RBAC or slips in a data-stealing sidecar, and the controller deploys it unless another layer stops it. Dependency confusion can pull in a bad chart or module." },
+    { title: "Guard the way into the main branch",
+      text: "Require multifactor sign-in (best: FIDO, device-bound keys that resist phishing), signed commits, approval by someone besides the author (above all for security policy and RBAC) and passing scans. Sign release tags so rollback targets are trusted. Ban force pushes: they rewrite history." },
+    { title: "Give each identity only what it needs",
+      text: "Only trusted people push, merge or review. The controller writes to the cluster but only reads Git. CI jobs use OpenID Connect (OIDC) to get short-lived credentials, not long-lived access tokens that can leak and never rotate themselves. A separate manifest repo limits the blast radius." },
+    { title: "What to remember",
+      text: "Write the state down, review it, and let the controller apply it. Then guard the repo, because it now decides what runs. Behind it, admission control and runtime tooling can detect and guard against software that nobody expected to be deployed." },
+  ],
+  quiz: [
+    { q: "Under GitOps, someone patches the live cluster by hand. What follows?",
+      options: ["The controller copies the patch into Git", "The controller soon restores what Git says", "The patch stays until the next commit"], answer: 1,
+      why: "Reconciliation compares the live state with Git again and again." },
+    { q: "Who needs write access to the cluster?",
+      options: ["Each on-call engineer, through kubectl", "Whoever approves the pull request", "Only the GitOps tooling"], answer: 2,
+      why: "People change Git. The tooling writes what it pulls from there." },
+    { q: "What access does the controller need on the Git repo?",
+      options: ["Read only", "Read and write, to log each sync", "Admin, to manage branch rules"], answer: 0,
+      why: "It writes to the cluster, but from Git it only has to pull." },
+    { q: "An attacker can push to the manifest repo, with no cluster login. Risk?",
+      options: ["Little, without cluster credentials", "Only the audit trail suffers", "The controller deploys what they commit"], answer: 2,
+      why: "The repo describes what runs, and the controller follows it." },
+  ],
+  build({ svg, C, el, g, txt, rect, line, arrow, box, chip, hide, prepDraw, tl, step }) {
+    const mid = { anchor: "middle" };
+    const note12 = (p, x, y, s, fill = C.muted) => txt(p, x, y, s, { anchor: "middle", size: 13, fill });
+    const pod = (p, x, y, color) => rect(p, x, y, 34, 34, { stroke: color, fill: color === C.red ? C.redBg : C.greenBg, rx: 5 });
+
+    /* ---------- scene 0: reviewed setup against the live one ---------- */
+    const sDrift = g();
+    function setup(x, title) {
+      const p = g(sDrift);
+      rect(p, x, 150, 320, 200);
+      txt(p, x + 20, 182, title, { weight: 600 });
+      txt(p, x + 20, 225, "runners: 3");
+      txt(p, x + 20, 295, "service account: minimal");
+      return p;
+    }
+    const reviewed = setup(60, "what you reviewed");
+    txt(reviewed, 80, 260, "egress: blocked", { fill: C.green });
+    const signed = txt(sDrift, 80, 332, "signed off", { fill: C.green, size: 13, weight: 600 });
+    const live = setup(500, "what is running");
+    const wasShut = txt(sDrift, 520, 260, "egress: blocked", { fill: C.green });
+    const nowOpen = txt(sDrift, 520, 260, "egress: open", { fill: C.red, weight: 600 });
+    const eng = box(sDrift, 940, 215, 200, 70, "engineer", "has cluster write");
+    const patch = g(sDrift);
+    arrow(patch, 934, 250, 826, 250, C.red);
+    note12(patch, 880, 238, "by hand", C.red);
+    const neq = txt(sDrift, 440, 262, "≠", { anchor: "middle", size: 40, fill: C.red });
+    const noLog = txt(sDrift, 600, 430, "version history of this change: none", { anchor: "middle", fill: C.red, size: 17 });
+    hide(reviewed, signed, live, wasShut, nowOpen, eng, patch, neq, noLog);
+
+    /* ---------- scene 1: infrastructure as code ---------- */
+    const sIac = g();
+    const files = g(sIac);
+    rect(files, 60, 150, 240, 210);
+    txt(files, 180, 180, "files in Git", { anchor: "middle", weight: 600 });
+    ["virtual machines", "network", "cloud services"].forEach((s, i) => chip(files, 80, 200 + i * 48, 200, s));
+    const run = g(sIac);
+    chip(run, 450, 130, 180, "a person runs it", { stroke: C.yellow });
+    arrow(run, 540, 164, 540, 210, C.yellow);
+    const tool = box(sIac, 420, 215, 240, 90, "provisioning tool", "Terraform / OpenTofu");
+    const others = note12(sIac, 540, 328, "or CloudFormation, Pulumi");
+    const inTool = arrow(sIac, 306, 260, 414, 260);
+    function env(y, title) {
+      const p = g(sIac);
+      rect(p, 790, y, 350, 120, { stroke: C.green });
+      txt(p, 808, y + 30, title, { weight: 600 });
+      ["VMs", "network", "database"].forEach((s, i) => chip(p, 808 + i * 108, y + 60, 98, s));
+      return p;
+    }
+    const prod = env(110, "production"), copy = env(260, "test copy, from the same files");
+    const toProd = arrow(sIac, 666, 245, 784, 180), toCopy = arrow(sIac, 666, 275, 784, 320);
+    const gitLabel = txt(sIac, 80, 465, "Git adds", { fill: C.muted });
+    const gains = [[170, 200, "version history"], [385, 200, "peer review"], [600, 320, "a record of what was deployed"]]
+      .map(([x, w, s]) => chip(sIac, x, 445, w, s, { stroke: C.green }));
+    hide(files, run, tool, others, inTool, prod, copy, toProd, toCopy, gitLabel, gains);
+
+    /* ---------- scene 2: the GitOps path ---------- */
+    const sFlow = g();
+    const you = box(sFlow, 60, 220, 180, 90, "you", "edit the YAML");
+    const repo = box(sFlow, 400, 200, 230, 130, "Git repo", "desired state");
+    const ctl = box(sFlow, 720, 220, 200, 90, "GitOps controller", "ArgoCD, Flux", { stroke: C.yellow });
+    const cl = box(sFlow, 990, 200, 150, 130, "cluster", "running state");
+    const f1 = g(sFlow);
+    arrow(f1, 246, 265, 394, 265);
+    note12(f1, 320, 253, "commit");
+    note12(f1, 320, 288, "your credential");
+    const f2 = g(sFlow);
+    arrow(f2, 636, 265, 714, 265);
+    note12(f2, 675, 253, "pull");
+    const f3 = g(sFlow);
+    arrow(f3, 926, 265, 984, 265, C.yellow);
+    note12(f3, 955, 253, "write", C.yellow);
+    const versioned = note12(sFlow, 515, 354, "versioned and immutable", C.yellow);
+    const pulls = note12(sFlow, 820, 334, "automatic pulls", C.yellow);
+    const token = chip(sFlow, 105, 150, 90, "change", { stroke: C.green });
+    const direct = prepDraw(el("path", { d: "M150 316 V420 H1065 V336", fill: "none", stroke: C.red, "stroke-width": 2 }, sFlow));
+    const no = g(sFlow);
+    txt(no, 600, 430, "✕", { anchor: "middle", size: 30, weight: 700, fill: C.red });
+    txt(no, 600, 466, "no direct write to the cluster: human kubectl is read-only", { anchor: "middle", fill: C.red });
+    hide(you, repo, ctl, cl, f1, f2, f3, versioned, pulls, token, direct, no);
+
+    /* ---------- scene 3: reconciliation from three starting states ---------- */
+    const sRec = g();
+    const want = g(sRec);
+    rect(want, 420, 85, 360, 105, { stroke: C.green });
+    txt(want, 600, 114, "Git says: 3 runners, egress blocked", { anchor: "middle", weight: 600 });
+    [539, 583, 627].forEach((x) => pod(want, x, 135, C.green));
+    const states = [["empty cluster", 70], ["scaled up by hand", 445], ["loosened by an intruder", 820]].map(([s, x]) => {
+      const p = g(sRec);
+      rect(p, x, 265, 310, 180);
+      txt(p, x + 155, 295, s, { anchor: "middle", weight: 600 });
+      return p;
+    });
+    const fans = [225, 600, 975].map((x) => arrow(sRec, x === 225 ? 480 : x === 975 ? 720 : 600, 194, x, 260, C.yellow));
+    const podX = (panel, i) => panel + 48 + i * 44;
+    const added = [0, 1, 2].map((i) => pod(sRec, podX(70, i), 315, C.green));
+    const kept = [0, 1, 2].map((i) => pod(sRec, podX(445, i), 315, C.green));
+    const extra = [3, 4].map((i) => pod(sRec, podX(445, i), 315, C.red));
+    const stay = [0, 1, 2].map((i) => pod(sRec, podX(820, i), 315, C.green));
+    const eg = (x, s, fill) => txt(sRec, x, 388, s, { anchor: "middle", fill });
+    const eg1 = eg(225, "egress: blocked", C.green), eg2 = eg(600, "egress: blocked", C.green);
+    const egBad = eg(975, "egress: open", C.red), egGood = eg(975, "egress: blocked", C.green);
+    const same = [225, 600, 975].map((x) => txt(sRec, x, 424, "matches Git", { anchor: "middle", fill: C.green, weight: 600, size: 14 }));
+    const loopNote = txt(sRec, 600, 500, "continuous reconciliation: compare with Git, close the gap, compare again", { anchor: "middle", fill: C.yellow });
+    hide(want, states, fans, added, kept, extra, stay, eg1, eg2, egBad, egGood, same, loopNote);
+
+    /* ---------- scene 4: the commit log ---------- */
+    const sLog = g();
+    const heads = g(sLog);
+    [["commit message", 80], ["author", 380], ["approver", 490], ["scan", 615]].forEach(([s, x]) => txt(heads, x, 135, s, { size: 13, fill: C.muted }));
+    const commits = [["start with egress blocked", "Leyla", "Murad", "pass"],
+                     ["more memory per runner", "Murad", "Leyla", "pass"],
+                     ["open all egress", "Tural", "Leyla", "fail"],
+                     ["new runner image", "Leyla", "Tural", "pass"]].map(([msg, who, ok, scan], i) => {
+      const p = g(sLog), y = 150 + i * 62, bad = scan === "fail";
+      rect(p, 60, y, 620, 48, { stroke: bad ? C.red : C.line, fill: bad ? C.redBg : C.panel });
+      txt(p, 80, y + 29, msg);
+      txt(p, 380, y + 29, who);
+      txt(p, 490, y + 29, ok);
+      txt(p, 615, y + 29, scan, { fill: bad ? C.red : C.green, weight: 600 });
+      return p;
+    });
+    const rejected = g(sLog);
+    line(rejected, 78, 298, 196, 298, { stroke: C.red, sw: 2.5 });
+    txt(rejected, 692, 303, "rejected, not merged", { fill: C.red, size: 14 });
+    const marker = chip(sLog, 692, 221, 170, "cluster runs this", { stroke: C.yellow, ink: C.yellow });
+    const broke = txt(sLog, 692, 389, "breaks: roll back", { fill: C.red, size: 14 });
+    const docs = txt(sLog, 370, 450, "the log doubles as documentation of what should be running", { anchor: "middle", fill: C.muted });
+    const secrets = g(sLog);
+    txt(secrets, 1035, 150, "secret values", { anchor: "middle", weight: 600 });
+    chip(secrets, 965, 166, 140, "db password", { stroke: C.red });
+    line(secrets, 982, 181, 1088, 181, { stroke: C.red, sw: 2.5 });
+    note12(secrets, 1035, 220, "never committed to Git", C.red);
+    box(secrets, 920, 260, 230, 70, "external manager", "Vault, External Secrets Operator", { stroke: C.green });
+    note12(secrets, 1035, 356, "fetched when needed");
+    hide(heads, commits, rejected, marker, broke, docs, secrets);
+
+    /* ---------- scene 5: the repo as the target ---------- */
+    const sBad = g();
+    const attacker = box(sBad, 50, 200, 190, 80, "attacker", "can write to the repo", { stroke: C.red });
+    const push = arrow(sBad, 246, 240, 334, 240, C.red);
+    const bRepo = g(sBad);
+    rect(bRepo, 340, 105, 330, 260);
+    txt(bRepo, 505, 135, "Git repo", { anchor: "middle", weight: 600 });
+    txt(bRepo, 362, 174, "3 runners");
+    txt(bRepo, 362, 202, "egress: blocked");
+    const bCtl = box(sBad, 720, 200, 180, 80, "controller", "applies what it reads", { stroke: C.yellow });
+    const bCl = g(sBad);
+    rect(bCl, 950, 105, 200, 260);
+    txt(bCl, 1050, 135, "cluster", { anchor: "middle", weight: 600 });
+    const b1 = arrow(sBad, 676, 240, 714, 240), b2 = arrow(sBad, 906, 240, 944, 240);
+    const red = { stroke: C.red, fill: C.redBg };
+    const injected = ["+ an extra workload", "+ wider RBAC permissions", "+ sidecar that leaks data"]
+      .map((s, i) => chip(sBad, 360, 228 + i * 42, 290, s, red));
+    const landed = ["extra workload", "wider RBAC", "data sidecar"].map((s, i) => chip(sBad, 965, 228 + i * 42, 170, s, red));
+    const dep = g(sBad);
+    box(dep, 340, 435, 330, 70, "public registry", "a malicious Helm chart or Terraform module", { stroke: C.red });
+    arrow(dep, 676, 455, 794, 288, C.red);
+    txt(dep, 764, 400, "dependency confusion", { fill: C.red, weight: 600 });
+    hide(attacker, push, bRepo, bCtl, bCl, b1, b2, injected, landed, dep);
+
+    /* ---------- scene 6: gates on the way into main ---------- */
+    const sGates = g();
+    const gates = [["sign in", "MFA, ideally FIDO"], ["commit", "signed"], ["pull request", "second person approves"],
+                   ["status checks", "scans must pass"], ["main branch", "no force push"]]
+      .map(([a, b], i) => box(sGates, 60 + i * 222, 240, 192, 84, a, b));
+    const links = [0, 1, 2, 3].map((i) => arrow(sGates, 256 + i * 222, 282, 278 + i * 222, 282));
+    const good = chip(sGates, 96, 175, 120, "your change", { stroke: C.green });
+    const solo = chip(sGates, 71, 380, 170, "RBAC edit, no reviewer", { stroke: C.red });
+    const stopped = txt(sGates, 600, 448, "stopped: the author needs someone else's approval", { anchor: "middle", fill: C.red });
+    const tags = g(sGates);
+    line(tags, 1044, 328, 1044, 360, { stroke: C.green });
+    chip(tags, 954, 364, 180, "signed release tags", { stroke: C.green });
+    note12(tags, 1044, 420, "a trusted rollback point");
+    hide(gates, links, good, solo, stopped, tags);
+
+    /* ---------- scene 7: what each identity holds ---------- */
+    const sLeast = g();
+    const appRepo = box(sLeast, 60, 130, 230, 80, "app code repo", "source");
+    const manRepo = box(sLeast, 60, 320, 230, 80, "manifest repo", "IaC and GitOps files");
+    const split = g(sLeast);
+    line(split, 60, 265, 290, 265, { stroke: C.yellow, dash: "7 6", sw: 2 });
+    note12(split, 175, 255, "kept in separate repos", C.yellow);
+    const people = note12(sLeast, 175, 438, "push, merge, review: trusted people only");
+    const ci = box(sLeast, 450, 130, 220, 80, "CI job", "authenticates with OIDC");
+    const c1 = arrow(sLeast, 296, 170, 444, 170);
+    const cred = g(sLeast);
+    arrow(cred, 676, 170, 814, 170, C.green);
+    box(cred, 820, 130, 280, 80, "short-lived credential", "fetch secrets, push images, deploy", { stroke: C.green });
+    const pat = g(sLeast);
+    chip(pat, 450, 232, 220, "long-lived access token", { stroke: C.red });
+    const patStrike = line(sLeast, 468, 247, 652, 247, { stroke: C.red, sw: 2.5 });
+    gsap.set(patStrike, { scaleX: 0, transformOrigin: "0% 50%" });
+    const lc = box(sLeast, 450, 320, 220, 80, "controller", "pulls and applies", { stroke: C.yellow });
+    const kube = box(sLeast, 820, 320, 280, 80, "cluster", "Kubernetes");
+    const rd = g(sLeast);
+    arrow(rd, 296, 360, 444, 360, C.green);
+    note12(rd, 370, 348, "read only", C.green);
+    const wr = g(sLeast);
+    arrow(wr, 676, 360, 814, 360, C.yellow);
+    note12(wr, 745, 348, "write", C.yellow);
+    const breached = txt(sLeast, 175, 114, "if this one is breached", { anchor: "middle", fill: C.red, size: 14 });
+    hide(appRepo, manRepo, split, people, ci, c1, cred, pat, patStrike, lc, kube, rd, wr, breached);
+
+    /* ---------- scene 8: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["commit the desired state", "reviewed in Git"], ["the controller applies it", "and undoes drift"],
+                   ["guard the repo", "it decides what runs"], ["admission and runtime", "catch the unexpected"]].map(([a, b], i) => {
+      const o = g(sRecap), x = 60 + i * 280;
+      box(o, x, 96, 240, 64, a, b, { stroke: i === 2 ? C.yellow : C.line, ink: i === 2 ? C.yellow : C.ink });
+      if (i) arrow(o, x - 36, 128, x - 4, 128);
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to([reviewed, signed], { autoAlpha: 1 }, "<")
+      .to([live, wasShut], { autoAlpha: 1 }, "+=0.3")
+      .to(eng, { autoAlpha: 1 }, "+=0.4")
+      .to(patch, { autoAlpha: 1 })
+      .to(wasShut, { autoAlpha: 0, duration: 0.3 }, "+=0.3")
+      .to(nowOpen, { autoAlpha: 1 })
+      .to(neq, { autoAlpha: 1 }, "+=0.2")
+      .to(noLog, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(sDrift, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(files, { autoAlpha: 1 })
+      .to([run, tool, others, inTool], { autoAlpha: 1, stagger: 0.1 }, "+=0.2")
+      .to([toProd, prod], { autoAlpha: 1 }, "+=0.3")
+      .to([toCopy, copy], { autoAlpha: 1 }, "+=0.5")
+      .to([gitLabel, ...gains], { autoAlpha: 1, duration: 0.3, stagger: 0.25 }, "+=0.3");
+
+    step();
+    tl.to(sIac, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([you, repo, ctl, cl], { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to([f1, token], { autoAlpha: 1, duration: 0.3 })
+      .to(token, { x: 370, duration: 0.7, ease: "power2.inOut" })
+      .to(versioned, { autoAlpha: 1, duration: 0.3 })
+      .to([f2, pulls], { autoAlpha: 1, duration: 0.3 })
+      .to(token, { x: 675, duration: 0.6, ease: "power2.inOut" })
+      .to(f3, { autoAlpha: 1, duration: 0.3 })
+      .to(token, { x: 915, duration: 0.6, ease: "power2.inOut" })
+      .to(cl._rect, { stroke: C.green, duration: 0.2 })
+      .to(direct, { autoAlpha: 1, duration: 0.01 }, "+=0.3")
+      .to(direct, { strokeDashoffset: 0, duration: 0.8 })
+      .to(no, { autoAlpha: 1 });
+
+    step();
+    tl.to(sFlow, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(want, { autoAlpha: 1 })
+      .to([...states, ...kept, ...extra, ...stay, eg2, egBad], { autoAlpha: 1, duration: 0.3 }, "+=0.2")
+      .to([...fans, loopNote], { autoAlpha: 1, stagger: 0.1 }, "+=0.7")
+      .to(added, { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "+=0.3")
+      .to(eg1, { autoAlpha: 1 })
+      .to(extra, { autoAlpha: 0, duration: 0.3, stagger: 0.2 })
+      .to(egBad, { autoAlpha: 0, duration: 0.25 })
+      .to(egGood, { autoAlpha: 1 })
+      .to(same, { autoAlpha: 1, stagger: 0.15 });
+
+    step();
+    tl.to(sRec, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([heads, commits[0], commits[1], marker], { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(commits[2], { autoAlpha: 1 }, "+=0.3")
+      .to(rejected, { autoAlpha: 1 })
+      .to(commits[3], { autoAlpha: 1 }, "+=0.3")
+      .to(marker, { y: 124, duration: 0.6, ease: "power2.inOut" })
+      .to(broke, { autoAlpha: 1 }, "+=0.2")
+      .to(marker, { y: 0, duration: 0.7, ease: "power2.inOut" })
+      .to([docs, secrets], { autoAlpha: 1, stagger: 0.3 });
+
+    step();
+    tl.to(sLog, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([bRepo, b1, bCtl, b2, bCl], { autoAlpha: 1, duration: 0.3, stagger: 0.08 })
+      .to([attacker, push], { autoAlpha: 1, stagger: 0.15 }, "+=0.3")
+      .to(injected, { autoAlpha: 1, duration: 0.3, stagger: 0.3 })
+      .to(landed, { autoAlpha: 1, duration: 0.35, stagger: 0.3 }, "+=0.5")
+      .to(dep, { autoAlpha: 1 }, "+=0.6");
+
+    step();
+    tl.to(sBad, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([...gates, ...links], { autoAlpha: 1, duration: 0.3, stagger: 0.05 })
+      .to(good, { autoAlpha: 1, duration: 0.3 });
+    gates.forEach((gate, i) => {
+      if (i) tl.to(good, { x: i * 222, duration: 0.3, ease: "power2.inOut" });
+      tl.to(gate._rect, { stroke: C.green, duration: 0.15 });
+    });
+    tl.to(tags, { autoAlpha: 1 })
+      .to(solo, { autoAlpha: 1 })
+      .to(solo, { x: 444, duration: 0.7, ease: "power2.inOut" })
+      .to(gates[2]._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 })
+      .to(stopped, { autoAlpha: 1 }, "<");
+
+    step();
+    tl.to(sGates, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([appRepo, manRepo, people], { autoAlpha: 1, stagger: 0.15 })
+      .to([lc, kube], { autoAlpha: 1 })
+      .to(rd, { autoAlpha: 1 }, "+=0.2")
+      .to(wr, { autoAlpha: 1 }, "+=0.2")
+      .to([c1, ci, pat], { autoAlpha: 1, stagger: 0.1 }, "+=0.4")
+      .to(patStrike, { autoAlpha: 1, duration: 0.01 })
+      .to(patStrike, { scaleX: 1, duration: 0.4 })
+      .to(cred, { autoAlpha: 1 })
+      .to(split, { autoAlpha: 1 }, "+=0.4")
+      .to(breached, { autoAlpha: 1 }, "<")
+      .to(appRepo._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "<");
+
+    step();
+    tl.to(sLeast, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.3 });
+  },
+});
+</script>
+</body>
+</html>

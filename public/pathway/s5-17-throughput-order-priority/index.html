@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Throughput, order and priority</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s5-17-throughput-order-priority",
+  minutes: 6,
+  credit: "After Richards, Ford & Gandhi, Software Architecture Patterns, Antipatterns, and Pitfalls, ch. 33, 34 and 3. The access-change queue is invented.",
+  steps: [
+    { title: "One queue, three different complaints",
+      text: "A worker applies access changes from a queue, one at a time. Onboarding day floods it. You want more done per second, the two changes for E-12 applied in order, and the stolen-laptop lock handled now. Each wish has its own pattern." },
+    { title: "Supervisor consumer: threads follow the queue",
+      text: "A supervisor checks how many messages wait, about once a second, splits that across the running instances and adds or removes consumers (threads that each process one message) to match. When it is quiet, one stays." },
+    { title: "A cap, and what happens above it",
+      text: "A maximum stops consumers from eating the instance: memory, database connections, threads for its other work. If the queue still outruns it, a super supervisor starts another instance, and shuts it down once it is no longer needed." },
+    { title: "The price: processing order is gone",
+      text: "The queue still hands messages out first in, first out, but each thread finishes when it finishes. Here the revoke lands before the grant it was meant to undo, so E-12 keeps admin access. You also take on thread and memory trouble." },
+    { title: "Thread delegate: order only inside a context",
+      text: "Only related messages need order. Their shared key is the <em>context</em>, here the employee ID. One dispatcher reads the queue and gives each context to one processor thread, which works through its own first-in, first-out queue." },
+    { title: "The allocation map keeps the books",
+      text: "A thread reports back when it finishes, and its count drops. At zero the thread is free again. If a new context finds none free, start another thread, as a supervisor consumer would, or let one thread hold two contexts and accept the wait." },
+    { title: "The price: error handling and complexity",
+      text: "A failed grant makes its thread hold that employee's later messages until the grant succeeds, so the revoke waits too. Add hung threads and lost contexts, and this is costly to build. If every message shares one context, nothing runs in parallel." },
+    { title: "Ambulance: urgent work gets its own queue",
+      text: "A priority header moves a message to the head of the queue. Send many urgent ones and normal requests wait, or time out. The ambulance pattern uses two queues instead, each with a thread, and the producer chooses which one to send to." },
+    { title: "The priority thread helps when it is idle",
+      text: "With its own queue empty, it takes normal messages, so both threads drain the backlog. The catch: an urgent message arriving mid-task has to wait. And two threads on normal messages lose their processing order." },
+    { title: "Carpool variant: urgent work only",
+      text: "The priority thread now ignores the normal queue. Idle, it takes a lock at once, and one thread on normal messages keeps their order. You pay with less throughput. If urgent messages are rare and not bursty, a priority header is enough." },
+    { title: "Three questions, three patterns",
+      text: "Ask which problem you have before adding threads. The patterns also combine: a thread delegate or an ambulance consumer can size its threads the supervisor consumer way. Now try the four questions." },
+  ],
+  quiz: [
+    { q: "A burst fills the queue and order does not matter. What do you add?",
+      options: ["A thread delegate keyed by employee", "A supervisor sizing threads to queue depth", "A second queue for urgent work"], answer: 1,
+      why: "Threads follow the backlog and go away when it clears." },
+    { q: "Why can a grant land after its revoke when threads share a queue?",
+      options: ["Each thread finishes in its own time", "The queue hands messages out at random", "The supervisor removed a thread early"], answer: 0,
+      why: "Messages leave the queue in order but can finish in any order." },
+    { q: "Thread delegate: where does a second message for E-12 go?",
+      options: ["To whichever thread is free", "Back to the main queue until later", "Behind the first, on the same thread"], answer: 2,
+      why: "One thread holds a context, so its messages run in order." },
+    { q: "Urgent locks are frequent and grants must stay in order. Which fits?",
+      options: ["A priority header on one queue", "Carpool: an urgent-only priority thread", "Ambulance with a helping priority thread"], answer: 1,
+      why: "Only one thread reads normal messages, so their order holds." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, tl, step }) {
+    const msg = (parent, x, y, s, color, w) => chip(parent, x, y, w || 112, s, color ? { stroke: color, sw: 2 } : {});
+
+    /* ---------- scene 0: one queue, one worker ---------- */
+    const sProb = g();
+    const q0 = g(sProb);
+    txt(q0, 60, 184, "access-changes queue, onboarding day", { fill: C.muted });
+    txt(q0, 920, 184, "next to be taken →", { anchor: "end", size: 13, fill: C.muted });
+    rect(q0, 60, 200, 860, 70);
+    box(q0, 960, 195, 180, 80, "one worker", "one at a time");
+    arrow(q0, 924, 235, 956, 235);
+    const waiting = [["grant E-30"], ["grant E-12", C.yellow], ["revoke E-12", C.yellow], ["grant E-47"], ["grant E-55"], ["grant E-61"], ["lock E-08", C.orange]]
+      .map(([s, c], i) => msg(sProb, 800 - i * 122, 220, s, c));
+    const pair = g(sProb);
+    line(pair, 558, 286, 788, 286, { stroke: C.yellow, sw: 2 });
+    txt(pair, 673, 312, "must apply in this order", { anchor: "middle", size: 13, fill: C.yellow });
+    const stolen = g(sProb);
+    line(stolen, 70, 286, 178, 286, { stroke: C.orange, sw: 2 });
+    txt(stolen, 60, 312, "laptop stolen: last in line", { size: 13, fill: C.orange });
+    const asks = [["More done per second?", "throughput"], ["In parallel, yet in order?", "order"], ["Urgent ones first?", "priority"]]
+      .map(([a, b], i) => box(sProb, 150 + i * 310, 370, 280, 76, a, b, { size: 17, subSize: 13 }));
+    hide(q0, waiting, pair, stolen, asks);
+
+    /* ---------- scene 1: supervisor consumer ---------- */
+    const sSup = g();
+    const qLabel = txt(sSup, 60, 92, "waiting in the queue", { fill: C.muted });
+    const squares = Array.from({ length: 40 }, (_, i) =>
+      rect(sSup, 60 + (i % 20) * 18, 104 + Math.floor(i / 20) * 18, 13, 13, { fill: C.yellowBg, stroke: C.yellow, rx: 2 }));
+    const calcA = txt(sSup, 480, 122, "12 waiting, 2 instances: 6 threads each", { size: 18, weight: 600 });
+    const calcB = txt(sSup, 480, 122, "12 waiting took 6 threads each. Cleared: back to 1.", { size: 18, weight: 600, fill: C.green });
+    const calcC = txt(sSup, 480, 122, "40 waiting, 2 instances: 20 each wanted, 8 allowed", { size: 18, weight: 600, fill: C.yellow });
+    function instance(x, name, color) {
+      const frame = g(sSup);
+      rect(frame, x, 180, 340, 162, { fill: "none", stroke: color || C.line, rx: 12 });
+      txt(frame, x + 23, 205, name, { fill: color || C.muted, size: 14, weight: 600 });
+      const slots = [], threads = [];
+      for (let i = 0; i < 8; i++) {
+        const sx = x + 23 + (i % 4) * 76, sy = 220 + Math.floor(i / 4) * 50;
+        const slot = rect(frame, sx, sy, 66, 40, { fill: "none", rx: 6 });
+        slot.setAttribute("stroke-dasharray", "4 4");
+        slots.push(slot);
+        const t = g(sSup);
+        rect(t, sx, sy, 66, 40, { fill: C.blueBg, stroke: C.teal, rx: 6 });
+        txt(t, sx + 33, sy + 25, "thread", { anchor: "middle", size: 12 });
+        threads.push(t);
+      }
+      const cap = txt(frame, x + 317, 205, "max 8", { anchor: "end", size: 13, fill: C.muted });
+      return { frame, slots, threads, cap };
+    }
+    const i1 = instance(60, "instance 1"), i2 = instance(430, "instance 2"), i3 = instance(800, "instance 3, added", C.yellow);
+    const sup = box(sSup, 60, 420, 340, 72, "supervisor", "one in each instance, watching the queue", { stroke: C.teal, size: 16 });
+    const supArrows = [arrow(sSup, 170, 416, 170, 348, C.teal), arrow(sSup, 330, 416, 500, 348, C.teal)];
+    const fast = g(sSup);
+    txt(fast, 970, 250, "a new thread is ready far sooner", { anchor: "middle", size: 14, fill: C.muted });
+    txt(fast, 970, 272, "than a new service instance", { anchor: "middle", size: 14, fill: C.muted });
+    const tell = g(sSup);
+    arrow(tell, 406, 456, 794, 456, C.yellow);
+    txt(tell, 600, 444, "my threads are not enough", { anchor: "middle", size: 13, fill: C.yellow });
+    const boss = box(sSup, 800, 420, 340, 72, "super supervisor", "starts and stops instances", { stroke: C.yellow, size: 16 });
+    const spawn = arrow(sSup, 970, 416, 970, 348, C.yellow);
+    hide(qLabel, squares, calcA, calcB, calcC, i1.frame, i2.frame, i3.frame, i1.threads, i2.threads, i3.threads, sup, supArrows, fast, tell, boss, spawn);
+
+    /* ---------- scene 2: order lost ---------- */
+    const sLost = g();
+    const lq = g(sLost);
+    txt(lq, 50, 208, "queue: grant was sent first", { fill: C.muted });
+    rect(lq, 40, 220, 340, 70);
+    const lanes = [["thread A: slow call", 120], ["thread B: fast call", 320]].map(([s, y]) => {
+      const o = g(sLost);
+      rect(o, 450, y, 420, 100);
+      txt(o, 468, y + 26, s, { fill: C.muted, size: 13 });
+      rect(o, 640, y + 56, 210, 10, { fill: C.line, stroke: C.line, rx: 5 });
+      return o;
+    });
+    const mGrant = msg(sLost, 222, 240, "1. grant E-12", C.yellow, 140);
+    const mRevoke = msg(sLost, 58, 240, "2. revoke E-12", C.yellow, 140);
+    const bars = [176, 376].map((y) => {
+      const b = rect(sLost, 640, y, 210, 10, { fill: C.teal, stroke: C.teal, rx: 5 });
+      gsap.set(b, { scaleX: 0, transformOrigin: "0% 50%" });
+      return b;
+    });
+    const firstDone = txt(sLost, 850, 405, "finishes 1st", { anchor: "end", size: 13, fill: C.teal });
+    const secondDone = txt(sLost, 850, 205, "finishes 2nd", { anchor: "end", size: 13, fill: C.teal });
+    const acct = g(sLost);
+    const acctRect = rect(acct, 930, 215, 220, 110);
+    txt(acct, 1040, 245, "E-12 admin access", { anchor: "middle", fill: C.muted });
+    const stNone = txt(sLost, 1040, 290, "none yet", { anchor: "middle", size: 20, weight: 600 });
+    const stGone = txt(sLost, 1040, 290, "none", { anchor: "middle", size: 20, weight: 600, fill: C.green });
+    const stOpen = txt(sLost, 1040, 290, "GRANTED", { anchor: "middle", size: 22, weight: 700, fill: C.red });
+    const lostLine = txt(sLost, 600, 482, "Taken from the queue in order. Applied in the wrong order.", { anchor: "middle", size: 18, weight: 600, fill: C.red });
+    hide(lq, lanes, mGrant, mRevoke, bars, firstDone, secondDone, acct, stNone, stGone, stOpen, lostLine);
+
+    /* ---------- scene 3: thread delegate ---------- */
+    const sDel = g();
+    const dq = txt(sDel, 45, 98, "queue, next on top", { fill: C.muted });
+    const dqBox = rect(sDel, 40, 108, 160, 184, { fill: "none" });
+    const disp = box(sDel, 260, 130, 230, 80, "event dispatcher", "the only reader of the queue", { stroke: C.teal, size: 16 });
+    const dIn = arrow(sDel, 206, 170, 254, 170);
+    const threads = [1, 2, 3].map((n, i) => {
+      const o = g(sDel), y = 100 + i * 120;
+      rect(o, 600, y, 540, 90);
+      txt(o, 618, y + 25, "processor thread " + n, { weight: 600, size: 14 });
+      txt(o, 875, y + 25, "waiting", { anchor: "middle", size: 13, fill: C.muted });
+      txt(o, 1045, y + 25, "working on", { anchor: "middle", size: 13, fill: C.muted });
+      return o;
+    });
+    const dOut = [145, 265, 385].map((y, i) => arrow(sDel, 496, 160 + i * 15, 594, y));
+    const map = g(sDel);
+    rect(map, 250, 290, 260, 150);
+    txt(map, 268, 318, "allocation map", { fill: C.muted });
+    [1, 2, 3].forEach((n, i) => txt(map, 268, 352 + i * 34, "thread " + n, { size: 14 }));
+    const val = (row, s, color) => txt(sDel, 492, 352 + row * 34, s, { anchor: "end", size: 14, fill: color || C.ink, weight: 600 });
+    const free = [0, 1, 2].map((r) => val(r, "free", C.muted));
+    const r1two = val(0, "E-12, 2 messages", C.yellow), r1one = val(0, "E-12, 1 message", C.yellow), r1new = val(0, "E-12, 1 message", C.yellow);
+    const r2a = val(1, "E-30, 1 message"), r2free = val(1, "free", C.green), r2b = val(1, "E-55, 1 message"), r2c = val(1, "E-55 and E-61");
+    const r3a = val(2, "E-47, 1 message");
+    const m1 = msg(sDel, 45, 115, "grant E-12", C.yellow, 150);
+    const m2 = msg(sDel, 45, 160, "grant E-30", null, 150);
+    const m3 = msg(sDel, 45, 205, "revoke E-12", C.yellow, 150);
+    const m4 = msg(sDel, 45, 250, "grant E-47", null, 150);
+    const m5 = msg(sDel, 45, 115, "grant E-55", null, 150);
+    const m6 = msg(sDel, 45, 115, "grant E-61", C.orange, 150);
+    const opts = [chip(sDel, 600, 450, 540, "no thread free: start another, as a supervisor consumer would", { h: 34 }),
+                  chip(sDel, 600, 494, 540, "or share thread 2: order holds, but E-61 queues behind E-55", { h: 34, stroke: C.orange })];
+    hide(dq, dqBox, disp, dIn, threads, dOut, map, free, r1two, r1one, r1new, r2a, r2free, r2b, r2c, r3a, m1, m2, m3, m4, m5, m6, opts);
+
+    /* ---------- scene 4: the price of the delegate ---------- */
+    const sFail = g();
+    const stuck = g(sFail);
+    txt(stuck, 60, 112, "one message fails", { weight: 600, size: 17 });
+    rect(stuck, 60, 130, 500, 100);
+    txt(stuck, 78, 156, "processor thread 1", { size: 14, weight: 600 });
+    const bad = msg(sFail, 380, 176, "grant E-12", C.red, 160);
+    const badText = txt(sFail, 460, 254, "fails, retried", { anchor: "middle", size: 14, fill: C.red });
+    const held = msg(sFail, 190, 176, "revoke E-12", C.yellow, 160);
+    const heldText = txt(sFail, 270, 254, "held behind it", { anchor: "middle", size: 14, fill: C.yellow });
+    const more = ["a thread that stops responding", "a context that gets lost", "no threads or memory left"].map((s, i) => {
+      const o = g(sFail), y = 318 + i * 36;
+      txt(o, 72, y, "✕", { fill: C.red, size: 16, weight: 700 });
+      txt(o, 98, y, s);
+      return o;
+    });
+    const moreHead = txt(sFail, 60, 284, "and you also have to handle", { fill: C.muted });
+    const same = g(sFail);
+    txt(same, 660, 112, "every message has one context", { weight: 600, size: 17 });
+    [0, 1, 2].forEach((i) => {
+      const y = 130 + i * 84;
+      rect(same, 660, y, 480, 66);
+      txt(same, 678, y + 38, "thread " + (i + 1), { size: 14, weight: 600 });
+      if (i) txt(same, 940, y + 38, "idle", { anchor: "middle", fill: C.muted });
+    });
+    const pile = [0, 1, 2].map((i) => msg(sFail, 1028 - i * 116, 148, "E-12", C.yellow, 100));
+    const single = txt(sFail, 900, 408, "back to one at a time", { anchor: "middle", fill: C.red, weight: 600 });
+    hide(stuck, bad, badText, held, heldText, moreHead, more, same, pile, single);
+
+    /* ---------- scene 5: ambulance and carpool ---------- */
+    const sAmb = g();
+    const one = g(sAmb);
+    txt(one, 60, 184, "one queue, priority set in the message header", { fill: C.muted });
+    rect(one, 60, 200, 860, 70);
+    box(one, 960, 195, 180, 80, "one worker", "one at a time");
+    arrow(one, 924, 235, 956, 235);
+    const plain = ["grant E-30", "grant E-55", "grant E-61"].map((s, i) => msg(one, 800 - i * 122, 220, s));
+    const jump = ["lock E-08", "lock E-19", "lock E-44"].map((s, i) => msg(one, 800 - i * 122, 220, s, C.orange));
+    const starved = txt(one, 310, 312, "normal requests slide back and may time out", { anchor: "middle", fill: C.red });
+    hide(one, jump, starved);
+
+    const two = g(sAmb);
+    const prod = box(two, 40, 228, 170, 76, "producer", "picks the queue", { size: 16 });
+    txt(two, 270, 138, "priority queue", { fill: C.orange, weight: 600 });
+    rect(two, 270, 150, 530, 60, { stroke: C.orange });
+    txt(two, 270, 318, "normal queue", { fill: C.muted });
+    rect(two, 270, 330, 530, 60);
+    arrow(two, 214, 250, 264, 188);
+    arrow(two, 214, 282, 264, 352);
+    [["priority thread", 135, C.orange], ["normal thread", 315, C.line]].forEach(([s, y, c]) => {
+      rect(two, 920, y, 220, 90, { stroke: c });
+      txt(two, 1030, y + 28, s, { anchor: "middle", weight: 600 });
+    });
+    arrow(two, 806, 180, 914, 180);
+    arrow(two, 806, 360, 914, 360);
+    const tagA = txt(sAmb, 40, 100, "ambulance pattern", { size: 18, weight: 600, fill: C.yellow });
+    const tagC = txt(sAmb, 40, 100, "carpool variant", { size: 18, weight: 600, fill: C.yellow });
+    const n0 = msg(sAmb, 680, 345, "grant E-10");
+    const n1 = msg(sAmb, 558, 345, "1. grant E-30");
+    const n2 = msg(sAmb, 436, 345, "2. grant E-55");
+    const n3 = msg(sAmb, 314, 345, "3. grant E-61");
+    const u1 = msg(sAmb, 680, 165, "lock E-08", C.orange);
+    const u2 = msg(sAmb, 680, 165, "lock E-19", C.orange);
+    const u3 = msg(sAmb, 680, 165, "lock E-44", C.orange);
+    const help = g(sAmb);
+    arrow(help, 804, 340, 914, 214, C.yellow);
+    txt(help, 844, 262, "own queue empty:", { anchor: "end", size: 13, fill: C.yellow });
+    txt(help, 844, 280, "take a normal one", { anchor: "end", size: 13, fill: C.yellow });
+    const mustWait = txt(sAmb, 736, 232, "waits: thread busy with 1", { anchor: "middle", size: 14, fill: C.red });
+    const outOfOrder = txt(sAmb, 1140, 436, "2 can finish before 1", { anchor: "end", size: 14, fill: C.red });
+    const idle = txt(sAmb, 1030, 196, "idle, standing by", { anchor: "middle", size: 14, fill: C.muted });
+    const verdict = [["a lock is taken at once when the priority thread is idle", C.green],
+                     ["normal messages: one thread, so their order holds", C.green],
+                     ["price: a thread stands by while normal messages queue up", C.red]]
+      .map(([s, c], i) => txt(sAmb, 270, 444 + i * 30, s, { fill: c, size: 16 }));
+    hide(two, tagA, tagC, n0, n1, n2, n3, u1, u2, u3, help, mustWait, outOfOrder, idle, verdict);
+
+    /* ---------- scene 6: side by side (above y = 200; the quiz covers the rest) ---------- */
+    const sSide = g();
+    const cols = [["more per second?", "Supervisor consumer", "threads follow the queue depth", "price: order, thread and memory care"],
+                  ["in parallel, yet in order?", "Thread delegate", "one thread holds each context", "price: complexity, error handling"],
+                  ["urgent ones first?", "Ambulance", "a second queue with its own thread", "price: order (carpool: speed), more code"]]
+      .map(([q, name, how, price], i) => {
+        const o = g(sSide), x = 40 + i * 380;
+        rect(o, x, 76, 360, 118);
+        txt(o, x + 180, 100, q, { anchor: "middle", size: 14, fill: C.muted });
+        txt(o, x + 180, 128, name, { anchor: "middle", size: 19, weight: 600, fill: C.yellow });
+        txt(o, x + 180, 154, how, { anchor: "middle", size: 14 });
+        txt(o, x + 180, 180, price, { anchor: "middle", size: 14, fill: C.red });
+        return o;
+      });
+    hide(cols);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to(q0, { autoAlpha: 1 }, "<")
+      .to(waiting, { autoAlpha: 1, duration: 0.3, stagger: 0.25 })
+      .to(pair, { autoAlpha: 1 }, "+=0.2")
+      .to(stolen, { autoAlpha: 1 }, "+=0.3")
+      .to(asks, { autoAlpha: 1, duration: 0.4, stagger: 0.4 }, "+=0.3");
+
+    step();
+    tl.to(sProb, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([qLabel, i1.frame, i2.frame, sup, ...supArrows, i1.threads[0], i2.threads[0], fast], { autoAlpha: 1, duration: 0.4 })
+      .to(squares.slice(0, 12), { autoAlpha: 1, duration: 0.2, stagger: 0.07 })
+      .to(calcA, { autoAlpha: 1 })
+      .to([...i1.threads.slice(1, 6), ...i2.threads.slice(1, 6)], { autoAlpha: 1, duration: 0.25, stagger: 0.08 })
+      .to(squares.slice(0, 12), { autoAlpha: 0, duration: 0.2, stagger: 0.07 }, "+=0.4")
+      .to(calcA, { autoAlpha: 0, duration: 0.2 })
+      .to([...i1.threads.slice(1, 6), ...i2.threads.slice(1, 6)], { autoAlpha: 0, duration: 0.25, stagger: 0.04 })
+      .to(calcB, { autoAlpha: 1 }, "<");
+
+    step();
+    tl.to([calcB, fast], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(squares, { autoAlpha: 1, duration: 0.2, stagger: 0.025 })
+      .to(calcC, { autoAlpha: 1 })
+      .to([...i1.threads.slice(1), ...i2.threads.slice(1)], { autoAlpha: 1, duration: 0.25, stagger: 0.05 })
+      .to([i1.cap, i2.cap], { fill: C.yellow, duration: 0.3 })
+      .to(tell, { autoAlpha: 1 }, "+=0.2")
+      .to(boss, { autoAlpha: 1 })
+      .to([spawn, i3.frame], { autoAlpha: 1 })
+      .to(i3.threads, { autoAlpha: 1, duration: 0.25, stagger: 0.07 });
+
+    step();
+    tl.to(sSup, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([lq, ...lanes, mGrant, mRevoke, acct, stNone], { autoAlpha: 1 })
+      .to(mGrant, { x: 250, y: -83, duration: 0.6, ease: "power2.inOut" }, "+=0.3")
+      .to(mRevoke, { x: 414, y: 117, duration: 0.6, ease: "power2.inOut" }, "+=0.1")
+      .to(bars, { autoAlpha: 1, duration: 0.1 })
+      .to(bars[0], { scaleX: 1, duration: 2.4, ease: "none" })
+      .to(bars[1], { scaleX: 1, duration: 0.9, ease: "none" }, "<")
+      .to(firstDone, { autoAlpha: 1 }, "<0.9")
+      .to(stNone, { autoAlpha: 0, duration: 0.2 }, "<")
+      .to(stGone, { autoAlpha: 1, duration: 0.2 }, "<")
+      .to(secondDone, { autoAlpha: 1 }, "<1.5")
+      .to(stGone, { autoAlpha: 0, duration: 0.2 }, "<")
+      .to(stOpen, { autoAlpha: 1, duration: 0.2 }, "<")
+      .to(acctRect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "<")
+      .to(lostLine, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sLost, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([dq, dqBox, m1, m2, m3, m4], { autoAlpha: 1, duration: 0.3 })
+      .to([dIn, disp, map, ...free, ...threads, ...dOut], { autoAlpha: 1, duration: 0.4 })
+      .to(m1, { x: 925, y: 23, duration: 0.7, ease: "power2.inOut" }, "+=0.2")
+      .to(free[0], { autoAlpha: 0, duration: 0.2 })
+      .to(r1one, { autoAlpha: 1, duration: 0.2 }, "<")
+      .to(m2, { x: 925, y: 98, duration: 0.7, ease: "power2.inOut" })
+      .to(free[1], { autoAlpha: 0, duration: 0.2 })
+      .to(r2a, { autoAlpha: 1, duration: 0.2 }, "<")
+      .to(m3, { x: 755, y: -67, duration: 0.8, ease: "power2.inOut" })
+      .to(r1one, { autoAlpha: 0, duration: 0.2 })
+      .to(r1two, { autoAlpha: 1, duration: 0.2 }, "<")
+      .to(m4, { x: 925, y: 128, duration: 0.7, ease: "power2.inOut" })
+      .to(free[2], { autoAlpha: 0, duration: 0.2 })
+      .to(r3a, { autoAlpha: 1, duration: 0.2 }, "<");
+
+    step();
+    tl.to(m1, { autoAlpha: 0, duration: 0.3 }, "<0.3")
+      .to(r1two, { autoAlpha: 0, duration: 0.2 }, "<")
+      .to(r1new, { autoAlpha: 1, duration: 0.2 }, "<")
+      .to(m3, { x: 925, duration: 0.5 })
+      .to(m2, { autoAlpha: 0, duration: 0.3 }, "+=0.3")
+      .to(r2a, { autoAlpha: 0, duration: 0.2 }, "<")
+      .to(r2free, { autoAlpha: 1, duration: 0.2 }, "<")
+      .to(m5, { autoAlpha: 1, duration: 0.3 }, "+=0.4")
+      .to(m5, { x: 925, y: 143, duration: 0.7, ease: "power2.inOut" })
+      .to(r2free, { autoAlpha: 0, duration: 0.2 })
+      .to(r2b, { autoAlpha: 1, duration: 0.2 }, "<")
+      .to(m6, { autoAlpha: 1, duration: 0.3 }, "+=0.4")
+      .to(opts[0], { autoAlpha: 1 })
+      .to(opts[1], { autoAlpha: 1 }, "+=0.3")
+      .to(m6, { x: 755, y: 143, duration: 0.7, ease: "power2.inOut" })
+      .to(r2b, { autoAlpha: 0, duration: 0.2 })
+      .to(r2c, { autoAlpha: 1, duration: 0.2 }, "<");
+
+    step();
+    tl.to(sDel, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([stuck, bad, held], { autoAlpha: 1 })
+      .to(bad._rect, { fill: C.redBg, duration: 0.3 }, "+=0.3")
+      .to(badText, { autoAlpha: 1 }, "<")
+      .to(heldText, { autoAlpha: 1 }, "+=0.4")
+      .to([moreHead, ...more], { autoAlpha: 1, duration: 0.3, stagger: 0.25 }, "+=0.3")
+      .to(same, { autoAlpha: 1 }, "+=0.3")
+      .to(pile, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(single, { autoAlpha: 1 });
+
+    step();
+    tl.to(sFail, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(one, { autoAlpha: 1 })
+      .to(plain, { x: -366, duration: 0.9, ease: "power2.inOut" }, "+=0.3")
+      .to(jump, { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "<0.3")
+      .to(starved, { autoAlpha: 1 })
+      .to(one, { autoAlpha: 0, duration: 0.4 }, "+=1.1")
+      .to([two, tagA], { autoAlpha: 1 })
+      .to([n0, n1, n2, n3, u1], { autoAlpha: 1, duration: 0.3, stagger: 0.12 })
+      .to(u1, { x: 294, y: 15, duration: 0.7, ease: "power2.inOut" }, "+=0.2")
+      .to(n0, { x: 294, y: 15, duration: 0.7, ease: "power2.inOut" }, "<")
+      .to([n1, n2, n3], { x: 122, duration: 0.4 }, "<0.3");
+
+    step();
+    tl.to([u1, n0], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(help, { autoAlpha: 1 })
+      .to(n1, { x: 416, y: -165, duration: 0.8, ease: "power2.inOut" })
+      .to(n2, { x: 538, y: 15, duration: 0.7, ease: "power2.inOut" })
+      .to(u2, { autoAlpha: 1 }, "+=0.4")
+      .to(u2._rect, { fill: C.redBg, duration: 0.3 })
+      .to(mustWait, { autoAlpha: 1 }, "<")
+      .to(outOfOrder, { autoAlpha: 1 }, "+=0.9");
+
+    step();
+    tl.to([help, tagA, n1, n2, u2, mustWait, outOfOrder], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([tagC, idle], { autoAlpha: 1 })
+      .to(n3, { x: 660, y: 15, duration: 0.8, ease: "power2.inOut" }, "+=0.3")
+      .to(u3, { autoAlpha: 1 }, "+=0.5")
+      .to(idle, { autoAlpha: 0, duration: 0.2 }, "+=0.2")
+      .to(u3, { x: 294, y: 15, duration: 0.5, ease: "power2.inOut" }, "<")
+      .to(verdict, { autoAlpha: 1, stagger: 0.5 }, "+=0.2");
+
+    step();
+    tl.to(sAmb, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(cols, { autoAlpha: 1, stagger: 0.7 });
+  },
+});
+</script>
+</body>
+</html>

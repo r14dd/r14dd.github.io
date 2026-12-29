@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Breaking isolation: flags, mounts and sockets</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s7-13-breaking-isolation-2",
+  minutes: 6,
+  credit: "After Rice, Container Security, 2nd ed., ch. 11. The bank's code runner for model-written code is invented.",
+  steps: [
+    { title: "A ticket asks for --privileged",
+      text: "A bank's code runner executes model-written code in containers. An image build fails, and the fix requested is <code style='white-space:nowrap'>--privileged</code>, a flag introduced for Docker in Docker. The job already runs as root by default, so what would it add?" },
+    { title: "Far more of root's power",
+      text: "By default Docker withholds many of root's capabilities; the flag hands them over. <code>CAP_SYS_ADMIN</code> alone covers namespaces and mounting filesystems. One published breakout mounts a device from <code>/dev</code> and lands on the host filesystem." },
+    { title: "Grant only what the job needs",
+      text: "Trace what it asks the kernel for with <code>capable</code>, an eBPF tool. Then drop every capability and add back only those: <code style='white-space:nowrap'>--cap-drop=all</code> plus <code style='white-space:nowrap'>--cap-add</code>. Audit which containers still run with <code style='white-space:nowrap'>--privileged</code>." },
+    { title: "Mounted directories open up the host",
+      text: "<code>-v</code> puts a host directory inside the container. Mount <code>/</code> and whoever takes over this root job is root across every host file. Narrower mounts still expose plenty. Running as non-root, or with user namespaces, protects most of it." },
+    { title: "/var/log: out through a symlink",
+      text: "In Kubernetes, container log files in <code>/var/log</code> are symlinks. A root container that can write there can point one at any host file, and anyone allowed to run <code>kubectl logs</code> can then read it." },
+    { title: "The Docker socket is root on the host",
+      text: "Whatever can write to <code>/var/run/docker.sock</code> can give orders to Docker's daemon, a root process that will start whatever container it is asked for, including a root one on the host. Mount it for builds and the model's code holds that power." },
+    { title: "Share the host's PIDs, reach its processes",
+      text: "With <code style='white-space:nowrap'>--pid=host</code> the job gets the host's view of processes, and that includes those in every other container. It can list them, and <code>kill -9</code> from inside the job can end one that belongs to someone else." },
+    { title: "Sidecars share on purpose",
+      text: "A sidecar is deliberately let into an app container's namespaces to take work off it. It can be written in any language and can instrument third-party images. In Kubernetes, many tools add it with a webhook that edits the pod spec at creation." },
+    { title: "What a sidecar costs",
+      text: "Every app container gets its own sidecar, with its own copy of configuration and routing tables. Upgrading it restarts the workload, and start order can cause trouble. That pushed tooling toward sidecarless models, often eBPF in the kernel." },
+    { title: "Debug containers run code in live pods",
+      text: "<code>kubectl debug</code> attaches a short-lived container to a running pod for troubleshooting. It is also a way to run any code there. Treat it as a privileged tool: restrict who may use it, audit every use, and clean it up automatically." },
+    { title: "What to remember",
+      text: "Each of these settings has good uses. Use them as little as you can and run tools that spot them. On a multitenant host, a <code style='white-space:nowrap'>--privileged</code> container has full access to all the others, even across Kubernetes namespaces." },
+  ],
+  quiz: [
+    { q: "The job already runs as root. What does --privileged add?",
+      options: ["Nothing: root already has everything", "A much larger set of capabilities", "A separate kernel for the job"], answer: 1,
+      why: "By default, Docker's root holds only some of root's capabilities." },
+    { q: "A job mounts the Docker socket only to build images. What can its code do?",
+      options: ["Start a root container on the host", "Build images, but never run them", "Read images, but leave the host alone"], answer: 0,
+      why: "The daemon runs as root and obeys whoever can write to the socket." },
+    { q: "What does the /var/log escape need inside the container?",
+      options: ["The host's process namespace", "The Docker socket", "Root, and write access to /var/log"], answer: 2,
+      why: "It repoints a log symlink. runAsNonRoot mitigates it." },
+    { q: "A team wants debug containers in production. What do you require?",
+      options: ["Nothing extra: they are short-lived", "Trusted users only, audit logs, auto cleanup", "A sidecar in every pod they debug"], answer: 1,
+      why: "They are a route to run arbitrary code inside a running pod." },
+  ],
+  build({ svg, C, el, g, txt, rect, line, arrow, box, chip, note, hide, tl, step }) {
+    /* A red bar that strikes something out, grown from the left. */
+    const strike = (parent, x1, x2, y) => {
+      const s = line(parent, x1, y, x2, y, { stroke: C.red, sw: 2.5 });
+      gsap.set(s, { scaleX: 0, transformOrigin: "0% 50%" });
+      return s;
+    };
+    /* One square per capability: 14 to a row, so the first row is Docker's default set. */
+    const grid = (parent, x, y, fill) => Array.from({ length: 41 }, (_, i) =>
+      rect(parent, x + (i % 14) * 40, y + Math.floor(i / 14) * 36, 34, 28, { rx: 4, fill }));
+
+    /* ---------- scene 0: the ticket ---------- */
+    const sTicket = g();
+    const job0 = box(sTicket, 60, 230, 260, 90, "code runner job", "runs model-written code", { stroke: C.blue, size: 16, subSize: 13 });
+    const fail = txt(sTicket, 190, 352, "image build fails", { anchor: "middle", fill: C.red, size: 14 });
+    const ticket = note(sTicket, 372, 236, "Ticket: add --privileged so the build can run Docker in Docker", { w: 240, h: 80, tilt: -1.2 });
+    const myths = [["“--privileged just means run as root”", "the job is already root by default", 150],
+                   ["“without the flag, it is not root”", "also false, for the same reason", 310]].map(([claim, truth, y]) => {
+      const gg = g(sTicket);
+      rect(gg, 680, y, 470, 68);
+      txt(gg, 915, y + 40, claim, { anchor: "middle", size: 16 });
+      const s = strike(gg, 760, 1070, y + 35);
+      const t = txt(gg, 915, y + 94, truth, { anchor: "middle", fill: C.muted, size: 14 });
+      hide(gg, t);
+      return { gg, s, t };
+    });
+    hide(job0, fail, ticket);
+
+    /* ---------- scene 1: capabilities, and where they lead ---------- */
+    const sCaps = g();
+    const capHead = txt(sCaps, 60, 102, "capabilities held, one square each", { fill: C.muted, size: 14 });
+    const cells = grid(sCaps, 60, 116, C.panel);
+    const nDef = txt(sCaps, 645, 136, "Docker's default: 14", { size: 17, weight: 600, fill: C.yellow });
+    const nPriv = txt(sCaps, 645, 208, "with --privileged: 41", { size: 17, weight: 600, fill: C.red });
+    const named = [[60, 320, "CAP_SYS_ADMIN: namespaces, mounts"], [396, 280, "CAP_NET_ADMIN: network stack"], [692, 280, "CAP_BPF: load eBPF programs"]]
+      .map(([x, w, s]) => chip(sCaps, x, 240, w, s, { stroke: C.red }));
+    const routeHead = txt(sCaps, 60, 348, "one way out", { fill: C.muted, size: 14 });
+    const r1 = box(sCaps, 60, 362, 250, 72, "privileged container", "model-written code", { stroke: C.blue });
+    const r2 = box(sCaps, 470, 362, 250, 72, "a device from /dev", "mounted inside the container", { stroke: C.yellow });
+    const r3 = box(sCaps, 880, 362, 270, 72, "host filesystem", "outside the container", { stroke: C.red });
+    const ra = arrow(sCaps, 316, 398, 464, 398, C.red), rb = arrow(sCaps, 726, 398, 874, 398, C.red);
+    const rla = txt(sCaps, 390, 386, "mounts", { anchor: "middle", size: 13, fill: C.red });
+    const rlb = txt(sCaps, 800, 386, "which opens", { anchor: "middle", size: 13, fill: C.red });
+    const dind = txt(sCaps, 600, 490, "use the flag, and Docker in Docker, with caution", { anchor: "middle", size: 14, fill: C.muted });
+    hide(capHead, cells, nDef, nPriv, named, routeHead, r1, r2, r3, ra, rb, rla, rlb, dind);
+
+    /* ---------- scene 2: drop all, add back ---------- */
+    const sShrink = g();
+    const job2 = box(sShrink, 60, 92, 270, 64, "the runner's job", "traced while it runs", { stroke: C.blue });
+    const asksHead = txt(sShrink, 195, 186, "asks the kernel for", { anchor: "middle", fill: C.muted, size: 13 });
+    const asks = ["CAP_SETUID", "CAP_SETGID", "CAP_DAC_OVERRIDE"].map((s, i) => chip(sShrink, 80, 198 + i * 40, 230, s));
+    const toFlags = arrow(sShrink, 336, 238, 424, 238);
+    const heldHead = txt(sShrink, 440, 102, "what the job holds", { fill: C.muted, size: 14 });
+    const held = grid(sShrink, 440, 116, C.redBg);
+    const dropTxt = txt(sShrink, 440, 262, "--cap-drop=all", { size: 17, weight: 600, fill: C.yellow });
+    const addTxt = txt(sShrink, 440, 292, "--cap-add=CAP_SETUID  --cap-add=CAP_SETGID  --cap-add=CAP_DAC_OVERRIDE", { size: 14, fill: C.green });
+    const three = txt(sShrink, 1020, 136, "3 held", { size: 17, weight: 600, fill: C.green });
+    const audit = g(sShrink);
+    line(audit, 60, 348, 1140, 348, { stroke: C.line });
+    txt(audit, 60, 388, "audit: who still runs with --privileged?", { size: 16, weight: 600 });
+    chip(audit, 60, 408, 250, "report job: no", { stroke: C.green });
+    chip(audit, 330, 408, 250, "chart job: no", { stroke: C.green });
+    const flagged = chip(audit, 600, 408, 250, "image build job: yes", { stroke: C.yellow });
+    const reason = txt(audit, 870, 428, "does it really need it?", { fill: C.yellow, size: 14 });
+    hide(job2, asksHead, asks, toFlags, heldHead, held, dropTxt, addTxt, three, audit, reason);
+
+    /* ---------- scene 3: mounted directories ---------- */
+    const sMount = g();
+    const job3 = box(sMount, 60, 215, 260, 90, "runner job", "root by default", { stroke: C.blue, size: 16, subSize: 13 });
+    const vflag = txt(sMount, 190, 338, "-v /:/hostroot", { anchor: "middle", fill: C.yellow, size: 17, weight: 600 });
+    const hostFs = g(sMount);
+    rect(hostFs, 560, 88, 590, 350, { fill: "none" });
+    txt(hostFs, 580, 114, "host", { fill: C.muted, size: 14 });
+    const rows = [["/  the whole filesystem", "every host file, as root"],
+                  ["/etc", "change /etc/shadow, cron jobs, init or systemd"],
+                  ["/bin, /usr/bin, /usr/sbin", "add or overwrite the host's executables"],
+                  ["host log directories", "edit the logs to erase the traces"]].map(([a, b], i) => {
+      const y = 126 + i * 76;
+      return { link: arrow(sMount, 326, 260, 574, y + 32, C.red), cell: box(sMount, 580, y, 550, 64, a, b, { stroke: C.red, size: 15, subSize: 13 }) };
+    });
+    const nonroot = txt(sMount, 60, 484, "non-root or user namespaces: ordinary file permissions protect most, if not all, of these", { fill: C.green, size: 15 });
+    const ro = txt(sMount, 60, 514, "Kubernetes readOnly: submounts can stay writable, so also set recursiveReadOnly", { fill: C.muted, size: 14 });
+    hide(job3, vflag, hostFs, rows.map((r) => [r.link, r.cell]), nonroot, ro);
+
+    /* ---------- scene 4: the /var/log symlink ---------- */
+    const sLog = g();
+    const job4 = box(sLog, 60, 175, 260, 90, "runner job", "root, /var/log mounted", { stroke: C.blue, size: 16, subSize: 13 });
+    const logDir = g(sLog);
+    rect(logDir, 430, 130, 300, 160, { fill: "none" });
+    txt(logDir, 446, 156, "host /var/log", { fill: C.muted, size: 14 });
+    const link = box(logDir, 450, 188, 260, 64, "the job's log", "a symlink", { stroke: C.yellow, subSize: 13 });
+    const real = box(sLog, 860, 110, 290, 64, "the job's real log file");
+    const other = box(sLog, 860, 260, 290, 64, "any other host file", "for example /etc/shadow", { stroke: C.red });
+    const toReal = arrow(sLog, 716, 205, 854, 146);
+    const cut = txt(sLog, 786, 182, "✕", { anchor: "middle", fill: C.red, size: 22, weight: 700 });
+    const toOther = arrow(sLog, 716, 232, 854, 290, C.red);
+    const repoint = arrow(sLog, 326, 220, 444, 220, C.red);
+    const repointTxt = txt(sLog, 378, 206, "repoints it", { anchor: "middle", size: 13, fill: C.red });
+    const who = box(sLog, 450, 380, 260, 64, "a user", "allowed to run kubectl logs", { subSize: 13 });
+    const asksLog = arrow(sLog, 580, 374, 580, 258);
+    const asksTxt = txt(sLog, 594, 340, "asks for the job's logs", { size: 13, fill: C.muted });
+    const leak = arrow(sLog, 900, 330, 716, 404, C.red);
+    const leakTxt = txt(sLog, 832, 394, "gets the host file", { size: 13, fill: C.red });
+    const fix = txt(sLog, 600, 498, "fix: runAsNonRoot, and never a writable hostPath mount of /var/log", { anchor: "middle", fill: C.green, size: 16 });
+    hide(job4, logDir, real, other, toReal, cut, toOther, repoint, repointTxt, who, asksLog, asksTxt, leak, leakTxt, fix);
+
+    /* ---------- scene 5: the Docker socket ---------- */
+    const sSock = g();
+    const hostArea = g(sSock);
+    rect(hostArea, 615, 130, 560, 215, { fill: "none" });
+    txt(hostArea, 632, 156, "host", { fill: C.muted, size: 14 });
+    const job5 = box(sSock, 40, 230, 225, 80, "runner job", "model-written code", { stroke: C.blue, subSize: 13 });
+    const sock = box(sSock, 340, 230, 225, 80, "/var/run/docker.sock", "mounted into the job", { stroke: C.yellow, subSize: 13 });
+    const daemon = box(sSock, 640, 230, 225, 80, "Docker daemon", "runs as root", { subSize: 13 });
+    const spawned = box(sSock, 935, 230, 220, 80, "new container", "root on the host", { stroke: C.red, subSize: 13 });
+    const s1 = arrow(sSock, 271, 270, 334, 270, C.red), s2 = arrow(sSock, 571, 270, 634, 270, C.red), s3 = arrow(sSock, 871, 270, 929, 270, C.red);
+    const order = chip(sSock, 72, 185, 160, "run my container", { stroke: C.red });
+    const equals = txt(sSock, 600, 400, "write access to the socket = root on the host", { anchor: "middle", fill: C.red, size: 21, weight: 700 });
+    const ci = g(sSock);
+    txt(ci, 600, 456, "CI tools such as Jenkins mount it to build images: whoever can edit the Jenkinsfile gets that reach", { anchor: "middle", size: 14, fill: C.muted });
+    txt(ci, 600, 486, "a pipeline that mounts it does not belong in a production cluster", { anchor: "middle", size: 15, fill: C.yellow });
+    hide(hostArea, job5, sock, daemon, spawned, s1, s2, s3, order, equals, ci);
+
+    /* ---------- scene 6: the host's PID namespace ---------- */
+    const sPid = g();
+    const hostPid = g(sPid);
+    rect(hostPid, 40, 90, 1120, 420, { fill: "none" });
+    txt(hostPid, 60, 116, "host", { fill: C.muted, size: 14 });
+    const view = g(sPid);
+    rect(view, 80, 140, 430, 320, { stroke: C.blue });
+    txt(view, 100, 172, "runner job", { size: 16, weight: 600 });
+    txt(view, 100, 212, "processes it can see:", { fill: C.muted, size: 14 });
+    chip(view, 110, 228, 370, "the model's script", { stroke: C.blue });
+    const pidFlag = txt(sPid, 490, 172, "--pid=host", { anchor: "end", fill: C.yellow, size: 17, weight: 600 });
+    const others = [["another team's container", "payments reconciler", 150], ["a third container", "rate limiter", 340]]
+      .map(([a, b, y]) => box(sPid, 770, y, 350, 90, b, a, { subSize: 13, size: 16 }));
+    const seen = ["payments reconciler", "rate limiter"].map((s, i) => chip(sPid, 110, 272 + i * 44, 370, s));
+    const kill = arrow(sPid, 486, 287, 764, 200, C.red);
+    const killTxt = txt(sPid, 620, 226, "kill -9", { anchor: "middle", fill: C.red, size: 17, weight: 700 });
+    const dead = strike(sPid, 850, 1040, 191);
+    const deadChip = strike(sPid, 222, 368, 287);
+    hide(hostPid, view, pidFlag, others, seen, kill, killTxt);
+
+    /* ---------- scene 7: sidecars ---------- */
+    const sSide = g();
+    const spec = box(sSide, 50, 140, 230, 70, "pod spec", "one container", { subSize: 13 });
+    const hook = box(sSide, 345, 140, 280, 70, "MutatingAdmissionWebhook", "intercepts pod creation", { stroke: C.yellow, subSize: 13 });
+    const h1 = arrow(sSide, 286, 175, 339, 175), h2 = arrow(sSide, 631, 175, 684, 175);
+    const pod = g(sSide);
+    rect(pod, 690, 90, 460, 210, { fill: "none" });
+    txt(pod, 708, 116, "pod", { fill: C.muted, size: 14 });
+    box(pod, 710, 140, 200, 70, "job container", null, { stroke: C.blue });
+    const car = box(sSide, 930, 140, 200, 70, "sidecar", "added on the way in", { stroke: C.green });
+    const shared = g(sSide);
+    chip(shared, 710, 226, 420, "one network namespace, volumes can be shared", { stroke: C.yellow });
+    txt(shared, 920, 284, "scheduled and restarted together", { anchor: "middle", size: 13, fill: C.muted });
+    const usesHead = txt(sSide, 60, 354, "common jobs for one", { fill: C.muted, size: 14 });
+    const uses = [["service mesh", "takes over networking, e.g. mutual TLS"], ["observability", "logs, traces and metrics"], ["security", "polices executables and connections"]]
+      .map(([a, b], i) => box(sSide, 60 + i * 370, 368, 340, 80, a, b, { stroke: C.green, size: 15, subSize: 13 }));
+    const elsewhere = txt(sSide, 600, 496, "AWS ECS and Fargate: several containers in one task definition. Docker: approximate it with Compose.", { anchor: "middle", size: 14, fill: C.muted });
+    hide(spec, hook, h1, h2, pod, car, shared, usesHead, uses, elsewhere);
+
+    /* ---------- scene 8: what sidecars cost ---------- */
+    const sCost = g();
+    const pods = [0, 1, 2, 3].map((i) => {
+      const x = 60 + i * 278, gg = g(sCost);
+      rect(gg, x, 95, 250, 130, { fill: "none" });
+      txt(gg, x + 14, 118, "pod", { fill: C.muted, size: 13 });
+      const app = box(gg, x + 12, 132, 84, 52, "app", null, { stroke: C.blue });
+      const side = box(sCost, x + 108, 132, 130, 52, "sidecar", null, { stroke: C.green });
+      const own = txt(sCost, x + 173, 208, "own config, routes", { anchor: "middle", size: 12, fill: C.muted });
+      return { gg, app, side, own };
+    });
+    const costs = [[60, "twice the containers, more resources"], [435, "sidecar upgrade restarts the workload"], [810, "start-up order can go wrong"]]
+      .map(([x, s]) => chip(sCost, x, 270, 330, s, { stroke: C.yellow, h: 36 }));
+    const kernel = box(sCost, 60, 392, 1084, 90, "sidecarless: eBPF instruments from the kernel", "one instrument for a whole (virtual) machine, not a copy per pod", { stroke: C.green, size: 17, subSize: 14 });
+    hide(pods.map((p) => [p.gg, p.side, p.own]), costs, kernel);
+
+    /* ---------- scene 9: debug containers ---------- */
+    const sDebug = g();
+    const podD = g(sDebug);
+    rect(podD, 420, 110, 360, 250, { fill: "none" });
+    txt(podD, 438, 136, "running pod", { fill: C.muted, size: 14 });
+    box(podD, 500, 150, 200, 66, "job container", "stuck", { stroke: C.blue, subSize: 13 });
+    const eng = box(sDebug, 60, 248, 240, 80, "engineer", "kubectl debug", { subSize: 14 });
+    const attach = arrow(sDebug, 306, 288, 494, 288, C.yellow);
+    const dbg = box(sDebug, 500, 255, 200, 66, "debug container", "ephemeral", { stroke: C.yellow, subSize: 13 });
+    const anyCode = txt(sDebug, 600, 396, "can run any code inside that pod", { anchor: "middle", fill: C.red, size: 17, weight: 600 });
+    const ctlHead = txt(sDebug, 850, 136, "if allowed in production at all", { fill: C.muted, size: 14 });
+    const ctls = ["trusted users only, via access control", "thorough audit logging", "automatic cleanup"]
+      .map((s, i) => chip(sDebug, 850, 152 + i * 50, 300, s, { stroke: C.green, h: 36 }));
+    const gone = txt(sDebug, 600, 344, "removed after a while", { anchor: "middle", fill: C.green, size: 14 });
+    hide(podD, eng, attach, dbg, anyCode, ctlHead, ctls, gone);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["--privileged", "add single capabilities"], ["host mounts", "non-root, narrow"], ["Docker socket", "equals host root"],
+                   ["host namespaces", "isolation removed"], ["debug containers", "restrict and audit"]]
+      .map(([a, b], i) => box(sRecap, 60 + i * 219, 90, 204, 66, a, b, { stroke: C.yellow, size: 15, subSize: 13 }));
+    const spot = txt(sRecap, 600, 188, "use as little as you can, and run tools that spot them", { anchor: "middle", size: 16, weight: 600 });
+    hide(recap, spot);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to(job0, { autoAlpha: 1 }, "<")
+      .to(fail, { autoAlpha: 1 }, "+=0.2")
+      .to(ticket, { autoAlpha: 1 }, "+=0.4")
+      .to(myths[0].gg, { autoAlpha: 1 }, "+=0.4")
+      .to(myths[0].s, { scaleX: 1 })
+      .to(myths[0].t, { autoAlpha: 1 })
+      .to(myths[1].gg, { autoAlpha: 1 }, "+=0.3")
+      .to(myths[1].s, { scaleX: 1 })
+      .to(myths[1].t, { autoAlpha: 1 });
+
+    step();
+    tl.to(sTicket, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([capHead, ...cells], { autoAlpha: 1, duration: 0.3 })
+      .to(cells.slice(0, 14), { fill: C.yellow, duration: 0.2, stagger: 0.03 })
+      .to(nDef, { autoAlpha: 1 }, "<")
+      .to(cells.slice(14), { fill: C.red, duration: 0.2, stagger: 0.035 }, "+=0.5")
+      .to(nPriv, { autoAlpha: 1 }, "<")
+      .to(named, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to([routeHead, r1], { autoAlpha: 1 }, "+=0.3")
+      .to([ra, rla, r2], { autoAlpha: 1 })
+      .to([rb, rlb, r3], { autoAlpha: 1 })
+      .to(dind, { autoAlpha: 1 });
+
+    step();
+    tl.to(sCaps, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([job2, heldHead, ...held], { autoAlpha: 1, duration: 0.3 })
+      .to(asksHead, { autoAlpha: 1 })
+      .to(asks, { autoAlpha: 1, duration: 0.3, stagger: 0.3 })
+      .to([toFlags, dropTxt], { autoAlpha: 1 }, "+=0.2")
+      .to(held, { fill: C.panel, duration: 0.3, stagger: 0.01 }, "<")
+      .to(addTxt, { autoAlpha: 1 }, "+=0.3")
+      .to(held.slice(0, 3), { fill: C.green, duration: 0.3, stagger: 0.2 })
+      .to(three, { autoAlpha: 1 })
+      .to(audit, { autoAlpha: 1 }, "+=0.3")
+      .to([flagged._rect], { fill: C.redBg, duration: 0.3 })
+      .to(reason, { autoAlpha: 1 }, "<");
+
+    step();
+    tl.to(sShrink, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([job3, hostFs], { autoAlpha: 1 })
+      .to(vflag, { autoAlpha: 1 })
+      .to([rows[0].link, rows[0].cell], { autoAlpha: 1 })
+      .to([rows[1].link, rows[1].cell], { autoAlpha: 1 }, "+=0.6")
+      .to([rows[2].link, rows[2].cell], { autoAlpha: 1 }, "+=0.2")
+      .to([rows[3].link, rows[3].cell], { autoAlpha: 1 }, "+=0.2")
+      .to(nonroot, { autoAlpha: 1 }, "+=0.4")
+      .to(ro, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sMount, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([job4, logDir, real, toReal], { autoAlpha: 1, stagger: 0.12 })
+      .to([repoint, repointTxt], { autoAlpha: 1 }, "+=0.4")
+      .to(toReal, { autoAlpha: 0.25 })
+      .to(cut, { autoAlpha: 1 }, "<")
+      .to([other, toOther], { autoAlpha: 1 })
+      .to([who, asksLog, asksTxt], { autoAlpha: 1, stagger: 0.15 }, "+=0.5")
+      .to([leak, leakTxt], { autoAlpha: 1 }, "+=0.4")
+      .to(fix, { autoAlpha: 1 }, "+=0.5");
+
+    step();
+    tl.to(sLog, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([hostArea, job5, sock, daemon], { autoAlpha: 1, stagger: 0.12 })
+      .to(order, { autoAlpha: 1 })
+      .to(s1, { autoAlpha: 1, duration: 0.2 })
+      .to(order, { x: 300, duration: 0.7, ease: "power2.inOut" }, "<")
+      .to(s2, { autoAlpha: 1, duration: 0.2 }, "+=0.2")
+      .to(order, { x: 600, duration: 0.7, ease: "power2.inOut" }, "<")
+      .to([s3, spawned], { autoAlpha: 1 }, "+=0.2")
+      .to(equals, { autoAlpha: 1 }, "+=0.3")
+      .to(ci, { autoAlpha: 1 }, "+=0.5");
+
+    step();
+    tl.to(sSock, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([hostPid, view, ...others], { autoAlpha: 1, stagger: 0.12 })
+      .to(pidFlag, { autoAlpha: 1 }, "+=0.4")
+      .to(seen, { autoAlpha: 1, stagger: 0.35 })
+      .to([kill, killTxt], { autoAlpha: 1 }, "+=0.6")
+      .to([dead, deadChip], { scaleX: 1 })
+      .to([others[0]._rect, seen[0]._rect], { stroke: C.red, fill: C.redBg }, "<");
+
+    step();
+    tl.to(sPid, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([spec, pod], { autoAlpha: 1 })
+      .to([h1, hook], { autoAlpha: 1 }, "+=0.3")
+      .to([h2, car], { autoAlpha: 1 }, "+=0.4")
+      .to(shared, { autoAlpha: 1 }, "+=0.2")
+      .to(usesHead, { autoAlpha: 1 }, "+=0.3")
+      .to(uses, { autoAlpha: 1, stagger: 0.35 })
+      .to(elsewhere, { autoAlpha: 1 });
+
+    step();
+    tl.to(sSide, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(pods.map((p) => p.gg), { autoAlpha: 1, duration: 0.3, stagger: 0.12 })
+      .to(pods.map((p) => p.side), { autoAlpha: 1, duration: 0.3, stagger: 0.12 }, "+=0.2")
+      .to([...pods.map((p) => p.own), costs[0]], { autoAlpha: 1 })
+      .to(costs[1], { autoAlpha: 1 }, "+=0.5")
+      .to(pods.map((p) => p.app._rect), { stroke: C.red, fill: C.redBg, duration: 0.3 }, "<")
+      .to(costs[2], { autoAlpha: 1 }, "+=0.5")
+      .to(kernel, { autoAlpha: 1 }, "+=0.7")
+      .to(pods.map((p) => [p.side, p.own]).flat(), { autoAlpha: 0.2 }, "<")
+      .to(pods.map((p) => p.app._rect), { stroke: C.blue, fill: C.panel }, "<");
+
+    step();
+    tl.to(sCost, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([podD, eng], { autoAlpha: 1 })
+      .to([attach, dbg], { autoAlpha: 1 }, "+=0.4")
+      .to(anyCode, { autoAlpha: 1 }, "+=0.4")
+      .to(ctlHead, { autoAlpha: 1 }, "+=0.4")
+      .to(ctls, { autoAlpha: 1, duration: 0.3, stagger: 0.4 })
+      .to([dbg, attach], { autoAlpha: 0.25, duration: 0.6 }, "+=0.5")
+      .to(gone, { autoAlpha: 1 });
+
+    step();
+    tl.to(sDebug, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.2 })
+      .to(spot, { autoAlpha: 1 });
+  },
+});
+</script>
+</body>
+</html>

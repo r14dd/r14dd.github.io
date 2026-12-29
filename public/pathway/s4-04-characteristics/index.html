@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Architectural characteristics</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s4-04-characteristics",
+  minutes: 6,
+  credit: "After Richards & Ford, Fundamentals of Software Architecture, 2nd ed., ch. 4. The helpdesk assistant example is invented.",
+  steps: [
+    { title: "Every requirement is met. It still fails.",
+      text: "A bank builds a helpdesk assistant for staff. It answers questions, opens tickets and resets passwords, exactly as listed. Then real use starts: it crawls at 9:00, one dead server stops it, and a contractor reads salary answers." },
+    { title: "Capabilities, not \u201cnon-functional\u201d",
+      text: "The <em>domain</em> is what the system does. <em>Architectural characteristics</em> are what it must be capable of to succeed. The authors reject two older names: one makes these concerns sound unimportant, the other sounds like testing after the fact." },
+    { title: "Three tests to qualify",
+      text: "A characteristic is a design concern outside the domain, it influences the structure, and it is critical or important to success. It must pass all three. Each one you support adds complexity, so choose as few as you can." },
+    { title: "Can design handle it, or must structure?",
+      text: "Security can go either way: careful code inside one application, or a hardened service of its own with stricter access. Scalability is different. Past a certain point no clever design scales a monolith, and the system has to become distributed." },
+    { title: "Some are written down, others are assumed",
+      text: "<em>Explicit</em> characteristics appear in requirements or instructions. <em>Implicit</em> ones rarely do, yet the project fails without them: availability, reliability and security sit under almost every application. The architect has to surface them." },
+    { title: "Two families: running it and changing it",
+      text: "<em>Operational</em> characteristics cover the system while it runs, and most often need special structure. <em>Structural</em> ones cover the code and how well it takes change. The architect is often responsible for that quality, alone or with others." },
+    { title: "Two more: cloud and cross-cutting",
+      text: "Cloud characteristics include scaling on demand, spreading across zones, and laws on which region may hold data. <em>Cross-cutting</em> ones fit no tidy group but still constrain the design. Security is one of them. No list is ever complete." },
+    { title: "Security, up close",
+      text: "Authentication checks who you are. Authorization limits what you may do, down to single fields. Privacy hides transactions even from your own DBAs. Security covers encryption and remote access. The ISO standards body splits it into five properties." },
+    { title: "One word, two meanings",
+      text: "No standard fixes these terms. Internet Protocol is available but not reliable: packets can arrive out of order or need resending. \u201cLearnability\u201d has two very different meanings. So agree on your organisation\u2019s own list, with objective definitions." },
+    { title: "Aim for the least worst architecture",
+      text: "Characteristics pull on each other: more encryption and secret-hiding indirection tends to slow a system. You cannot maximise them all, and trying gives a generic, unwieldy design that rarely works. Choose trade-offs and keep the design easy to change." },
+    { title: "What to remember",
+      text: "Characteristics are the capabilities beside the domain behaviour. Keep few, define each one for your organisation, and accept that they trade against each other. Next comes finding which ones matter for a system." },
+  ],
+  quiz: [
+    { q: "Which one is an architectural characteristic for the helpdesk?",
+      options: ["Tickets are routed by their type", "Staying quick when all staff log in at once", "Running on a second database nobody will use"], answer: 1,
+      why: "Outside the domain, shapes the structure, and success depends on it." },
+    { q: "Expected load is past what one monolith can take. What follows?",
+      options: ["Cleverer code inside the monolith", "A bigger requirements document", "A distributed architecture"], answer: 2,
+      why: "Past a point, only a change of structure adds scale." },
+    { q: "Security appears nowhere in the requirements. What does that mean?",
+      options: ["It is implicit: the architect must surface it", "It is out of scope until someone asks", "It is part of the domain instead"], answer: 0,
+      why: "Implicit characteristics are needed but rarely written down." },
+    { q: "Stakeholders want every characteristic maximised. What do you do?",
+      options: ["Design for all of them, then tune", "Keep the few that matter and trade them off", "Leave the choice to operations after release"], answer: 1,
+      why: "Each one costs effort and affects the others." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, hide, tl, step }) {
+    const mid = { anchor: "middle" };
+    const cross = (parent, x, y) => txt(parent, x, y, "\u2715", { anchor: "middle", fill: C.red, size: 18, weight: 700 });
+
+    /* ---------- scene 0: the list is met, the system fails ---------- */
+    const sFail = g();
+    const doc = g(sFail);
+    rect(doc, 90, 110, 420, 340);
+    txt(doc, 120, 150, "helpdesk assistant: requirements", { weight: 600, size: 17 });
+    const reqs = ["answer staff questions", "open a ticket", "reset a password", "show ticket status"].map((s, i) => {
+      const o = g(sFail), y = 205 + i * 60;
+      txt(o, 126, y, "\u2713", { fill: C.green, size: 20, weight: 700 });
+      txt(o, 160, y, s, { size: 16 });
+      return o;
+    });
+    const liveHead = txt(sFail, 900, 130, "first week in real use", { anchor: "middle", fill: C.muted });
+    const fails = [["9:00, everyone asks at once", "replies take minutes"],
+                   ["one server dies", "nobody can get help"],
+                   ["a contractor asks about pay", "and gets salary answers"]]
+      .map(([a, b], i) => box(sFail, 720, 155 + i * 100, 360, 70, a, b, { stroke: C.red, fill: C.redBg, size: 16, subSize: 13 }));
+    const none = txt(sFail, 600, 510, "none of these three is on the list", { anchor: "middle", fill: C.yellow, size: 18, weight: 600 });
+    hide(doc, reqs, liveHead, fails, none);
+
+    /* ---------- scene 1: the name ---------- */
+    const sName = g();
+    const terms = [["non-functional requirements", "sounds like it does not matter"],
+                   ["quality attributes", "sounds like checking afterwards"],
+                   ["architectural characteristics", "critical to success, part of design"]].map(([a, b], i) => {
+      const y = 90 + i * 58, good = i === 2;
+      const c = chip(sName, 240, y, 340, a, { h: 38, size: 16, stroke: good ? C.yellow : C.line });
+      const why = txt(sName, 610, y + 25, b, { fill: good ? C.yellow : C.muted });
+      const strike = good ? null : line(sName, 262, y + 19, 558, y + 19, { stroke: C.red, sw: 2.5 });
+      if (strike) gsap.set(strike, { scaleX: 0, transformOrigin: "0% 50%" });
+      return { c, why, strike };
+    });
+    const history = txt(sName, 600, 288, "\u201cnon-functional\u201d comes from late-1970s estimating and its \u201cnon-function points\u201d",
+      { anchor: "middle", fill: C.muted, size: 13 });
+    function half(x, title, sub, items, color) {
+      const o = g(sName);
+      rect(o, x, 320, 470, 200, { stroke: color });
+      txt(o, x + 24, 354, title, { weight: 600, size: 18, fill: color });
+      txt(o, x + 24, 378, sub, { fill: C.muted, size: 13 });
+      items.forEach((s, i) => txt(o, x + 24, 418 + i * 34, s, { size: 16 }));
+      return o;
+    }
+    const domain = half(110, "domain: behaviour", "what the assistant does", ["answer staff questions", "open a ticket", "reset a password"], C.ink);
+    const caps = half(620, "characteristics: capabilities", "what it must be able to do well", ["stay quick at 9:00", "survive a dead server", "show each person only their data"], C.yellow);
+    const plus = txt(sName, 600, 428, "+", { anchor: "middle", size: 30, fill: C.muted });
+    hide(terms.map((t) => [t.c, t.why]), history, domain, caps, plus);
+
+    /* ---------- scene 2: three tests ---------- */
+    const sGate = g();
+    const gates = [["outside the domain", 430], ["shapes structure", 640], ["critical to success", 850]].map(([s, x], i) => {
+      const o = g(sGate);
+      line(o, x, 135, x, 470, { stroke: C.yellow, dash: "6 6" });
+      txt(o, x, 115, `${i + 1}. ${s}`, { anchor: "middle", fill: C.yellow, weight: 600 });
+      return o;
+    });
+    const cands = [["route tickets by type", "that is domain behaviour", 0],
+                   ["hash stored secrets", "good coding covers it", 1],
+                   ["run on a second database", "nobody here needs it", 2],
+                   ["stay quick at 9:00", "passes: a characteristic", 3]].map(([s, why, stop], i) => {
+      const y = 160 + i * 82, ok = stop === 3;
+      const c = chip(sGate, 215, y, 190, s);
+      const dx = [0, 225, 435, 645][stop];
+      const r = txt(sGate, 310 + dx, y + 52, why, { anchor: "middle", size: 13, fill: ok ? C.green : C.red });
+      return { c, r, dx, ok };
+    });
+    const candHead = txt(sGate, 310, 115, "candidates", { anchor: "middle", fill: C.muted });
+    const fewest = txt(sGate, 600, 515, "every \u201cyes\u201d costs design complexity", { anchor: "middle", fill: C.muted });
+    hide(gates, cands.map((c) => [c.c, c.r]), candHead, fewest);
+
+    /* ---------- scene 3: design or structure ---------- */
+    const sShape = g();
+    const secHead = txt(sShape, 80, 100, "security: either route", { weight: 600, size: 18 });
+    const byDesign = g(sShape);
+    txt(byDesign, 80, 135, "by design, inside one application", { fill: C.muted });
+    rect(byDesign, 80, 150, 450, 110, { stroke: C.blue });
+    txt(byDesign, 100, 182, "helpdesk monolith", { weight: 600 });
+    ["encryption", "hashing", "salting"].forEach((s, i) => chip(byDesign, 100 + i * 140, 205, 125, s, { stroke: C.green }));
+    const byShape = g(sShape);
+    txt(byShape, 80, 315, "by structure, in a distributed system", { fill: C.muted });
+    box(byShape, 80, 330, 180, 110, "helpdesk", "other services", { stroke: C.blue });
+    arrow(byShape, 266, 385, 334, 385);
+    rect(byShape, 340, 330, 190, 110, { stroke: C.green, sw: 3 });
+    txt(byShape, 435, 370, "password service", { anchor: "middle", weight: 600 });
+    txt(byShape, 435, 398, "hardened,", { anchor: "middle", size: 13, fill: C.green });
+    txt(byShape, 435, 418, "stricter access", { anchor: "middle", size: 13, fill: C.green });
+    const split = line(sShape, 600, 90, 600, 500, { stroke: C.line });
+    const scHead = txt(sShape, 670, 100, "scalability: structure only", { weight: 600, size: 18 });
+    const limit = g(sShape);
+    line(limit, 670, 190, 850, 190, { stroke: C.red, sw: 2, dash: "6 5" });
+    txt(limit, 670, 176, "limit of one monolith", { fill: C.red, size: 13 });
+    const load = g(sShape);
+    const bar = rect(load, 710, 190, 90, 260, { fill: C.blueBg, stroke: C.blue, rx: 4 });
+    txt(load, 755, 476, "load on the monolith", { anchor: "middle", size: 13, fill: C.muted });
+    gsap.set(bar, { scaleY: 0.15, transformOrigin: "50% 100%" });
+    const spread = g(sShape);
+    arrow(spread, 858, 310, 928, 310);
+    const nodes = [0, 1, 2].map((i) => box(sShape, 940, 205 + i * 75, 200, 60, "service", "takes a share", { stroke: C.green }));
+    hide(secHead, byDesign, byShape, split, scHead, limit, load, spread, nodes);
+
+    /* ---------- scene 4: explicit and implicit ---------- */
+    const sImp = g();
+    const paper = g(sImp);
+    txt(paper, 90, 110, "explicit: written in the requirements", { weight: 600, size: 17 });
+    rect(paper, 90, 130, 420, 330);
+    const written = [["\u201creply in two languages\u201d", "localization"], ["\u201carchive chats after a year\u201d", "archivability"]]
+      .map(([a, b], i) => box(sImp, 120, 175 + i * 130, 360, 80, a, b, { size: 16, subSize: 13 }));
+    const hidHead = txt(sImp, 660, 110, "implicit: nobody wrote them", { weight: 600, size: 17, fill: C.yellow });
+    const hidden = [["availability", "is it up when staff need it?"],
+                    ["reliability", "does a reset work every time?"],
+                    ["security", "who may see which answer?"]].map(([a, b], i) => {
+      const n = box(sImp, 660, 130 + i * 115, 450, 90, a, b, { stroke: C.yellow, fill: C.yellowBg, size: 17, subSize: 13 });
+      n._rect.setAttribute("stroke-dasharray", "7 5");
+      return n;
+    });
+    const know = txt(sImp, 600, 515, "the architect uncovers these during analysis, using knowledge of the domain", { anchor: "middle", fill: C.muted });
+    hide(paper, written, hidHead, hidden, know);
+
+    /* ---------- scene 5: operational and structural ---------- */
+    const sOps = g();
+    const core = box(sOps, 500, 265, 200, 80, "helpdesk assistant", null, { stroke: C.blue, size: 16 });
+    function family(x, fromX, toX, title, color, items) {
+      const head = txt(sOps, x + 165, 115, title, { anchor: "middle", weight: 600, size: 18, fill: color });
+      const parts = items.map(([a, b], i) => {
+        const o = g(sOps), y = 140 + i * 130;
+        arrow(o, fromX, 285 + i * 20, toX, y + 35, color);
+        box(o, x, y, 330, 70, a, b, { stroke: color, size: 16, subSize: 13 });
+        return o;
+      });
+      return { head, parts };
+    }
+    const ops = family(60, 496, 394, "operational: while it runs", C.teal, [
+      ["availability", "up around the clock if staff need that"],
+      ["scalability", "keeps working as more staff ask"],
+      ["recoverability", "how fast it is back after a disaster"]]);
+    const str = family(810, 704, 806, "structural: when you change it", C.orange, [
+      ["extensibility", "add a new kind of request"],
+      ["maintainability", "apply a fix without a struggle"],
+      ["upgradeability", "move to a new version quickly"]]);
+    hide(core, ops.head, ops.parts, str.head, str.parts);
+
+    /* ---------- scene 6: cloud and cross-cutting ---------- */
+    const sCloud = g();
+    const region = g(sCloud);
+    txt(region, 60, 100, "cloud", { weight: 600, size: 18, fill: C.blue });
+    txt(region, 60, 135, "home region", { fill: C.muted });
+    rect(region, 60, 148, 390, 250, { fill: "none", stroke: C.blue, rx: 14 });
+    const zones = ["zone A", "zone B"].map((s, i) => box(sCloud, 80 + i * 185, 175, 165, 80, s, "assistant copy"));
+    const down = g(sCloud);
+    cross(down, 222, 200);
+    const serves = txt(sCloud, 347, 282, "still serving", { anchor: "middle", fill: C.green, size: 13 });
+    const data = box(sCloud, 80, 310, 350, 66, "staff data", "where the law says it may live");
+    const abroad = g(sCloud);
+    line(abroad, 255, 404, 255, 450, { stroke: C.red, dash: "5 5", sw: 2 });
+    cross(abroad, 255, 435);
+    box(abroad, 130, 456, 250, 50, "another region", null, { stroke: C.red });
+    const crossHead = txt(sCloud, 620, 100, "cross-cutting", { weight: 600, size: 18, fill: C.yellow });
+    const misc = [["accessibility", "usable by a colleague who is colour-blind"],
+                  ["archivability", "old records archived or deleted on time"],
+                  ["legal", "data protection and financial-records law"],
+                  ["supportability", "logs good enough to debug a failure"],
+                  ["usability", "how much training staff need"],
+                  ["security", "up next"]].map(([a, b], i) => {
+      const o = g(sCloud), y = 130 + i * 64, hot = a === "security";
+      rect(o, 620, y, 520, 52, { stroke: hot ? C.yellow : C.line, sw: hot ? 2.5 : 1.5 });
+      txt(o, 640, y + 31, a, { weight: 600, size: 16, fill: hot ? C.yellow : C.ink });
+      txt(o, 790, y + 31, b, { fill: C.muted, size: 14 });
+      return o;
+    });
+    hide(region, zones, down, serves, data, abroad, crossHead, misc);
+
+    /* ---------- scene 7: security ---------- */
+    const sSec = g();
+    const flow = [box(sSec, 60, 130, 230, 70, "staff member", "\u201creset my password\u201d"),
+                  box(sSec, 485, 130, 230, 70, "assistant", "decides what is allowed", { stroke: C.blue }),
+                  box(sSec, 910, 130, 230, 70, "account database", "DBAs run it")];
+    const links = [arrow(sSec, 296, 165, 479, 165), arrow(sSec, 721, 165, 904, 165)];
+    const marks = [[175, 236, "authentication", "are you who you say?"],
+                   [600, 236, "authorization", "may you do this action?"],
+                   [1025, 236, "privacy", "hidden even from DBAs"]].map(([x, y, a, b]) => {
+      const o = g(sSec);
+      txt(o, x, y, a, { anchor: "middle", weight: 600, fill: C.yellow, size: 16 });
+      txt(o, x, y + 22, b, { anchor: "middle", fill: C.muted, size: 13 });
+      return o;
+    });
+    const wire = g(sSec);
+    [388, 812].forEach((x) => txt(wire, x, 150, "encrypted", { anchor: "middle", size: 13, fill: C.green }));
+    const isoHead = txt(sSec, 60, 340, "the ISO security family", { weight: 600, size: 17 });
+    const iso = [["confidentiality", "only the authorized can read it"],
+                 ["integrity", "no unauthorized change to software or data"],
+                 ["nonrepudiation", "you can prove an action took place"],
+                 ["accountability", "a user's actions can be traced"],
+                 ["authenticity", "a user's identity is proven"]].map(([a, b], i) => {
+      const o = g(sSec), x = 60 + i * 220;
+      rect(o, x, 360, 200, 120, { stroke: C.yellow });
+      txt(o, x + 100, 392, a, { anchor: "middle", weight: 600, size: 15 });
+      para(o, x + 100, 424, 172, b, { anchor: "middle", fill: C.muted, size: 13 });
+      return o;
+    });
+    hide(flow, links, marks, wire, isoHead, iso);
+
+    /* ---------- scene 8: ambiguity ---------- */
+    const sWords = g();
+    const ipHead = g(sWords);
+    txt(ipHead, 70, 100, "available is not the same as reliable", { weight: 600, size: 17 });
+    txt(ipHead, 70, 150, "sent over IP", { fill: C.muted, size: 13 });
+    txt(ipHead, 70, 290, "what arrives", { fill: C.muted, size: 13 });
+    const sent = [1, 2, 3, 4].map((n, i) => chip(sWords, 80 + i * 90, 170, 60, String(n), { h: 46, rx: 6, size: 18, ink: C.muted }));
+    const packets = [1, 2, 3, 4].map((n, i) => chip(sWords, 80 + i * 90, 170, 60, String(n), { h: 46, rx: 6, stroke: C.blue, size: 18 }));
+    const gap = g(sWords);
+    const hole = rect(gap, 350, 310, 60, 46, { fill: "none", stroke: C.red, rx: 6 });
+    hole.setAttribute("stroke-dasharray", "5 4");
+    cross(gap, 380, 340);
+    const again = txt(sWords, 70, 396, "out of order, and 2 has to be asked for again", { fill: C.red, size: 14 });
+    const sep = line(sWords, 570, 90, 570, 420, { stroke: C.line });
+    const learn = g(sWords);
+    chip(learn, 750, 90, 240, "\u201clearnability\u201d", { h: 40, size: 17, stroke: C.yellow });
+    arrow(learn, 830, 134, 740, 186);
+    arrow(learn, 910, 134, 1010, 186);
+    box(learn, 610, 192, 260, 70, "people learn it", "how easily users pick it up", { subSize: 13 });
+    box(learn, 890, 192, 260, 70, "it learns by itself", "self-configures with ML", { subSize: 13 });
+    const near = g(sWords);
+    txt(near, 610, 316, "close, but not equal", { fill: C.muted, size: 13 });
+    box(near, 610, 330, 260, 70, "interoperability", "easy integration, documented APIs", { subSize: 13 });
+    box(near, 890, 330, 260, 70, "compatibility", "industry and domain standards", { subSize: 13 });
+    const own = g(sWords);
+    rect(own, 210, 450, 780, 62, { stroke: C.green, fill: C.greenBg });
+    txt(own, 600, 487, "fix: one shared vocabulary inside your organisation, with testable meanings", { anchor: "middle", size: 16 });
+    hide(ipHead, sent, packets, gap, again, sep, learn, near, own);
+
+    /* ---------- scene 9: least worst ---------- */
+    const sTrade = g();
+    const tHead = txt(sTrade, 70, 100, "push one up, another moves", { weight: 600, size: 17 });
+    const meters = [["security", 130, C.green], ["performance", 310, C.blue]].map(([s, x, color]) => {
+      const o = g(sTrade);
+      rect(o, x, 140, 90, 280, { fill: "none", rx: 6 });
+      const fill = rect(o, x, 140, 90, 280, { fill: color, stroke: color, rx: 6 });
+      gsap.set(fill, { scaleY: s === "security" ? 0.35 : 0.85, transformOrigin: "50% 100%" });
+      txt(o, x + 45, 448, s, mid);
+      return { o, fill };
+    });
+    const cost = txt(sTrade, 70, 490, "more encryption, more indirection to hide secrets", { fill: C.muted, size: 14 });
+    const sep2 = line(sTrade, 560, 90, 560, 510, { stroke: C.line });
+    const allHead = txt(sTrade, 610, 100, "ask for everything", { weight: 600, size: 17, fill: C.red });
+    const all = ["availability", "scalability", "portability", "extensibility", "localization", "privacy",
+                 "accessibility", "archivability", "upgradeability", "recoverability", "configurability", "installability"]
+      .map((s, i) => chip(sTrade, 610 + (i % 3) * 180, 120 + Math.floor(i / 3) * 40, 165, s, { stroke: C.red }));
+    const bloat = txt(sTrade, 877, 308, "generic and unwieldy", { anchor: "middle", fill: C.red, weight: 600 });
+    const fewHead = txt(sTrade, 610, 360, "least worst: a few, traded knowingly", { weight: 600, size: 17, fill: C.green });
+    const few = ["security", "availability", "performance"].map((s, i) => chip(sTrade, 610 + i * 180, 380, 165, s, { stroke: C.green }));
+    const iter = g(sTrade);
+    ["design", "learn", "change"].forEach((s, i) => chip(iter, 610 + i * 190, 450, 135, s));
+    arrow(iter, 749, 465, 795, 465);
+    arrow(iter, 939, 465, 985, 465);
+    txt(iter, 877, 510, "and round again: no need to be exactly right first time", { anchor: "middle", fill: C.muted, size: 13 });
+    hide(tHead, meters.map((m) => m.o), cost, sep2, allHead, all, bloat, fewHead, few, iter);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["behaviour + capabilities", false], ["pass all three tests", false], ["keep few, trade off", true]].map(([s, hot], i) => {
+      const o = g(sRecap), x = 100 + i * 345;
+      rect(o, x, 96, 310, 62, { stroke: hot ? C.yellow : C.line, sw: hot ? 2.5 : 1.5 });
+      txt(o, x + 155, 133, s, { anchor: "middle", size: 17, weight: hot ? 600 : 400, fill: hot ? C.yellow : C.ink });
+      if (i) arrow(o, x - 31, 127, x - 5, 127);
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to(doc, { autoAlpha: 1 }, "<")
+      .to(reqs, { autoAlpha: 1, duration: 0.3, stagger: 0.35 })
+      .to(liveHead, { autoAlpha: 1 }, "+=0.5")
+      .to(fails, { autoAlpha: 1, duration: 0.4, stagger: 0.7 })
+      .to(none, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sFail, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([domain, plus, caps], { autoAlpha: 1, stagger: 0.3 })
+      .to([terms[0].c, terms[0].why], { autoAlpha: 1 }, "+=0.2")
+      .to(terms[0].strike, { scaleX: 1, duration: 0.35 }, "+=0.2")
+      .to(history, { autoAlpha: 1 }, "<")
+      .to([terms[1].c, terms[1].why], { autoAlpha: 1 }, "+=0.3")
+      .to(terms[1].strike, { scaleX: 1, duration: 0.35 }, "+=0.2")
+      .to([terms[2].c, terms[2].why], { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sName, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([candHead, ...gates], { autoAlpha: 1, stagger: 0.15 })
+      .to(cands.map((c) => c.c), { autoAlpha: 1, duration: 0.3, stagger: 0.1 });
+    cands.forEach((c) => {
+      if (c.dx) tl.to(c.c, { x: c.dx, duration: 0.3 + c.dx / 900, ease: "power2.inOut" });
+      tl.to(c.c._rect, { stroke: c.ok ? C.green : C.red, fill: c.ok ? C.greenBg : C.redBg, duration: 0.2 })
+        .to(c.r, { autoAlpha: 1, duration: 0.25 }, "<");
+    });
+    tl.to(fewest, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sGate, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([secHead, byDesign], { autoAlpha: 1, stagger: 0.2 })
+      .to(byShape, { autoAlpha: 1 }, "+=0.6")
+      .to([split, scHead, limit, load], { autoAlpha: 1, stagger: 0.1 }, "+=0.5")
+      .to(bar, { scaleY: 1, duration: 1.4, ease: "power1.in" })
+      .to(bar, { stroke: C.red, fill: C.redBg, duration: 0.25 })
+      .to(spread, { autoAlpha: 1 }, "+=0.2")
+      .to(nodes, { autoAlpha: 1, duration: 0.3, stagger: 0.15 });
+
+    step();
+    tl.to(sShape, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(paper, { autoAlpha: 1 })
+      .to(written, { autoAlpha: 1, duration: 0.4, stagger: 0.3 })
+      .to(hidHead, { autoAlpha: 1 }, "+=0.6")
+      .to(hidden, { autoAlpha: 1, duration: 0.45, stagger: 0.45 })
+      .to(know, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sImp, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(core, { autoAlpha: 1 })
+      .to(ops.head, { autoAlpha: 1 })
+      .to(ops.parts, { autoAlpha: 1, duration: 0.4, stagger: 0.4 })
+      .to(str.head, { autoAlpha: 1 }, "+=0.5")
+      .to(str.parts, { autoAlpha: 1, duration: 0.4, stagger: 0.4 });
+
+    step();
+    tl.to(sOps, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([region, ...zones, data], { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(down, { autoAlpha: 1 }, "+=0.3")
+      .to(zones[0]._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "<")
+      .to(serves, { autoAlpha: 1 })
+      .to(zones[1]._rect, { stroke: C.green, duration: 0.3 }, "<")
+      .to(abroad, { autoAlpha: 1 }, "+=0.4")
+      .to(crossHead, { autoAlpha: 1 }, "+=0.4")
+      .to(misc, { autoAlpha: 1, duration: 0.3, stagger: 0.2 });
+
+    step();
+    tl.to(sCloud, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([...flow, ...links], { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to(marks[0], { autoAlpha: 1 }, "+=0.2")
+      .to(marks[1], { autoAlpha: 1 }, "+=0.4")
+      .to(marks[2], { autoAlpha: 1 }, "+=0.4")
+      .to(wire, { autoAlpha: 1 }, "+=0.4")
+      .to(isoHead, { autoAlpha: 1 }, "+=0.3")
+      .to(iso, { autoAlpha: 1, duration: 0.3, stagger: 0.3 });
+
+    step();
+    tl.to(sSec, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([ipHead, ...sent], { autoAlpha: 1, duration: 0.3, stagger: 0.08 })
+      .to(packets, { autoAlpha: 1, duration: 0.1 })
+      /* copies leave the sent row: they arrive as 3, 1, 4 and the copy of 2 is lost halfway */
+      .to(packets[2], { x: -180, y: 140, duration: 0.7, ease: "power2.inOut" }, "+=0.3")
+      .to(packets[0], { x: 90, y: 140, duration: 0.7, ease: "power2.inOut" }, "<0.25")
+      .to(packets[3], { x: -90, y: 140, duration: 0.7, ease: "power2.inOut" }, "<0.25")
+      .to(packets[1], { y: 70, autoAlpha: 0, duration: 0.7 }, "<")
+      .to([gap, again], { autoAlpha: 1 })
+      .to([sep, learn], { autoAlpha: 1 }, "+=0.5")
+      .to(near, { autoAlpha: 1 }, "+=0.6")
+      .to(own, { autoAlpha: 1 }, "+=0.6");
+
+    step();
+    tl.to(sWords, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([tHead, ...meters.map((m) => m.o)], { autoAlpha: 1, stagger: 0.1 })
+      .to(meters[0].fill, { scaleY: 0.85, duration: 1, ease: "power1.inOut" }, "+=0.3")
+      .to(meters[1].fill, { scaleY: 0.5, duration: 1, ease: "power1.inOut" }, "<")
+      .to(cost, { autoAlpha: 1 }, "<")
+      .to([sep2, allHead], { autoAlpha: 1 }, "+=0.3")
+      .to(all, { autoAlpha: 1, duration: 0.2, stagger: 0.08 })
+      .to(bloat, { autoAlpha: 1 })
+      .to([fewHead, ...few], { autoAlpha: 1, duration: 0.3, stagger: 0.12 }, "+=0.3")
+      .to(iter, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sTrade, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 });
+  },
+});
+</script>
+</body>
+</html>

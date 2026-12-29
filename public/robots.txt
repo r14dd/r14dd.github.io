@@ -1,5 +1,6 @@
 User-agent: *
 Allow: /
 Disallow: /lectures/
+Disallow: /pathway/
 
 Sitemap: https://riad.cc/sitemap-index.xml

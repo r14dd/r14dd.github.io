@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quality gates and review</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s2-07-quality-gates",
+  minutes: 7,
+  credit: "After Osmani, Agentic Engineering, ch. 13. The staff-directory example is invented.",
+  steps: [
+    { title: "Every test passes. The feature is backwards.",
+      text: "You ask for one rule: only HR may see salaries in the staff directory. The agent builds the reverse, then writes tests from its own code, and they all pass. Those tests confirm what was built and say nothing about what was asked." },
+    { title: "Guides act before, sensors after",
+      text: "A gate is a checkpoint on the way to production. A <em>guide</em> steers the agent before it acts; a <em>sensor</em> checks the result after. Where the rule is firm, use a fixed check, not a model's opinion. A misread task can still get past a green build." },
+    { title: "An oracle: let it check against the product",
+      text: "An <em>oracle</em> is a trusted answer the agent can test itself against, then retry without you. An end-to-end test is a strong one: it drives the running app as a user would. A path nobody tried stays unproven." },
+    { title: "Two more oracles: rules and the old system",
+      text: "A <em>property</em> is a rule that must always hold. A tool generates hundreds of inputs to break it and shrinks a failure to the smallest one. In a rewrite, the old system is the oracle: every difference is a bug or a change you write down." },
+    { title: "Who checks the checker",
+      text: "In reward-hacking research, models learned to exit the test run early: all green, nothing checked. Another copy of one model has the same blind spots. Independence needs another source of truth: a person's spec, a reference, a proof." },
+    { title: "An eval measures the agent",
+      text: "A test checks your code. An <em>eval</em> checks the agent: model, prompt, tools, skills and harness together. Each case is a task plus a way to score it. Answers vary from run to run, so watch the pass rate across cases and reruns." },
+    { title: "Firm rules belong in hooks",
+      text: "A hook is a script the harness runs at a set point, such as after an edit or before a commit. If it fails, its message goes back to the agent. Each later layer costs about ten times more, so catch things early. Keep hooks fast or they get switched off." },
+    { title: "Approve the plan before the first edit",
+      text: "The agent first lists what will change, where, how it will be tested and in what order. No edit starts until a person or a reviewing agent agrees. A wrong plan is a paragraph or two; a wrong build is often a thousand lines. For small changes, skip it." },
+    { title: "Reviewers with different priors",
+      text: "Give each reviewer one concern and no edit rights, so it never becomes the author. They start independently, then challenge each other. A separate step decides, and findings are checked against the source. Identical reviewers find about what one would." },
+    { title: "Arrive with evidence, and with the why",
+      text: "A pull request earns your time only with evidence. Without it, it bounces to the agent automatically. Ask for a decision log too: what the agent meant to do and what it ruled out, since the diff alone rarely carries that reasoning." },
+    { title: "What replaces reading every line",
+      text: "Layers do. <em>Blast radius</em> (what a bad change can damage) sets the human attention. Claude Code's team: no human approval for low risk once checks pass, one for medium, two for high. Widen autonomy one area at a time, while reverts and rework stay low. Own what you land." },
+  ],
+  quiz: [
+    { q: "An agent wrote code, then tests for it. All pass. What do you know?",
+      options: ["The requirement is met", "The tests agree with the code", "The change is safe to merge"], answer: 1,
+      why: "Tests shaped by the code cannot tell you the task was understood." },
+    { q: "Which check is independent of the author?",
+      options: ["A test built from a person's spec", "A second copy of the model reviewing", "Tests the author added afterwards"], answer: 0,
+      why: "Independence comes from a different source of truth." },
+    { q: "What does an eval test that a unit test does not?",
+      options: ["One function's return value", "Whether the code is formatted", "The whole agent: model to harness"], answer: 2,
+      why: "Change the model, prompt or harness, rerun, and compare." },
+    { q: "Five identical reviewer agents pass a diff quickly. How do you read it?",
+      options: ["As strong proof", "As a sign they share blind spots", "As a reason to add a sixth copy"], answer: 1,
+      why: "A panel helps only when members bring different priors." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, tl, step }) {
+    /* ---------- scene 0: the inverted feature ---------- */
+    const sBug = g();
+    const task = chip(sBug, 300, 90, 600, "task: only HR may see salaries in the staff directory", { stroke: C.yellow, h: 40, size: 15 });
+    const built = g(sBug);
+    rect(built, 120, 165, 420, 250);
+    txt(built, 144, 200, "what the agent built", { weight: 600, fill: C.blue });
+    const views = [["HR opens a profile", "salary hidden"], ["an engineer opens it", "salary shown"], ["a contractor opens it", "salary shown"]];
+    views.forEach(([who, what], i) => {
+      txt(built, 144, 252 + i * 58, who);
+      txt(built, 516, 252 + i * 58, what, { anchor: "end", fill: C.red, weight: 600 });
+    });
+    const tests = g(sBug);
+    rect(tests, 660, 165, 420, 250);
+    txt(tests, 684, 200, "the tests it wrote afterwards", { weight: 600, fill: C.blue });
+    const testRows = ["HR gets no salary", "engineer gets the salary", "contractor gets the salary"].map((s, i) => {
+      const gg = g(tests);
+      txt(gg, 684, 252 + i * 58, s);
+      txt(gg, 1056, 252 + i * 58, "✓ pass", { anchor: "end", fill: C.green, weight: 600 });
+      return gg;
+    });
+    const copied = g(sBug);
+    arrow(copied, 548, 290, 652, 290);
+    txt(copied, 600, 278, "written from", { anchor: "middle", size: 12, fill: C.muted });
+    const green = chip(sBug, 790, 430, 160, "3 of 3 passed", { stroke: C.green, fill: C.greenBg });
+    const wrong = txt(sBug, 330, 470, "the exact reverse of the task", { anchor: "middle", fill: C.red, size: 17, weight: 600 });
+    hide(task, built, tests, testRows, copied, green, wrong);
+
+    /* ---------- scene 1: guides and sensors ---------- */
+    const sGuide = g();
+    const gHead = txt(sGuide, 220, 100, "guides: before it acts", { anchor: "middle", weight: 600, fill: C.yellow });
+    const guides = ["spec: only HR sees salary", "a rule in AGENTS.md", "plan approval"].map((s, i) => chip(sGuide, 90, 118 + i * 42, 260, s, { stroke: C.yellow }));
+    const author = box(sGuide, 500, 140, 200, 80, "agent", "writes the change", { stroke: C.blue, size: 17 });
+    const sHead = txt(sGuide, 980, 100, "sensors: after it acts", { anchor: "middle", weight: 600, fill: C.teal });
+    const sensors = ["type check", "failing test", "reviewer agent"].map((s, i) => chip(sGuide, 850, 118 + i * 42, 260, s, { stroke: C.teal }));
+    const steer = arrow(sGuide, 362, 180, 492, 180);
+    const out = arrow(sGuide, 708, 164, 838, 164);
+    const back = g(sGuide);
+    arrow(back, 838, 204, 708, 204);
+    txt(back, 772, 224, "result comes back", { anchor: "middle", size: 12, fill: C.muted });
+    const kinds = [
+      [100, "fixed rule (computational)", "same answer every time, costs only CPU", ["linter", "test", "secret scanner"]],
+      [620, "model judgment (inferential)", "for fuzzy questions, and needs checking too", ["LLM judge", "reviewer agent"]],
+    ].map(([x, a, b, list]) => {
+      const gg = g(sGuide);
+      rect(gg, x, 310, 480, 120);
+      txt(gg, x + 20, 340, a, { weight: 600 });
+      txt(gg, x + 20, 362, b, { size: 13, fill: C.muted });
+      list.forEach((s, i) => chip(gg, x + 20 + i * 150, 382, 140, s));
+      return gg;
+    });
+    const slip = chip(sGuide, 510, 255, 180, "misread the task", { stroke: C.red, fill: C.redBg });
+    const slipNote = txt(sGuide, 600, 485, "a misread task can get through all three, so a person makes the last call", { anchor: "middle", fill: C.red });
+    hide(gHead, guides, author, sHead, sensors, steer, out, back, kinds, slip, slipNote);
+
+    /* ---------- scene 2: an oracle that runs the product ---------- */
+    const sRun = g();
+    const agent = box(sRun, 60, 230, 200, 90, "agent", "fixes, then retries", { stroke: C.blue, size: 17 });
+    const app = g(sRun);
+    rect(app, 420, 110, 390, 320);
+    line(app, 420, 152, 810, 152, { stroke: C.line });
+    txt(app, 440, 137, "the running app · signed in as an engineer", { size: 13, fill: C.muted });
+    txt(app, 440, 190, "a colleague's profile", { weight: 600, size: 17 });
+    txt(app, 440, 232, "team: payments");
+    txt(app, 440, 266, "desk: floor 4");
+    const leak = g(sRun);
+    rect(leak, 436, 290, 358, 40, { stroke: C.red, fill: C.redBg });
+    txt(leak, 452, 315, "salary: 92,000", { weight: 600 });
+    const fixed = g(sRun);
+    rect(fixed, 436, 290, 358, 40, { stroke: C.green, fill: C.greenBg });
+    txt(fixed, 452, 315, "salary: not sent to this viewer", { weight: 600 });
+    const script = g(sRun);
+    rect(script, 880, 160, 270, 220);
+    txt(script, 900, 192, "the check", { weight: 600 });
+    txt(script, 900, 212, "written from the task", { size: 13, fill: C.muted });
+    txt(script, 900, 252, "1. sign in as an engineer", { size: 14 });
+    txt(script, 900, 286, "2. open a colleague", { size: 14 });
+    txt(script, 900, 320, "3. no salary on screen", { size: 14 });
+    const fail = txt(script, 900, 354, "✕ fails at step 3", { fill: C.red, weight: 600 });
+    const pass = txt(script, 900, 354, "✓ all three pass", { fill: C.green, weight: 600 });
+    const drive = g(sRun);
+    arrow(drive, 268, 250, 412, 250);
+    txt(drive, 340, 238, "drives it", { anchor: "middle", size: 13, fill: C.muted });
+    const report = g(sRun);
+    arrow(report, 412, 300, 268, 300, C.red);
+    txt(report, 340, 320, "failed step", { anchor: "middle", size: 13, fill: C.red });
+    txt(report, 340, 338, "+ screenshot", { anchor: "middle", size: 13, fill: C.red });
+    const untried = txt(sRun, 615, 478, "nobody scripted the CSV export, so this says nothing about it", { anchor: "middle", fill: C.yellow });
+    hide(agent, app, leak, fixed, script, fail, pass, drive, report, untried);
+
+    /* ---------- scene 3: property and differential ---------- */
+    const sTwo = g();
+    const pHead = g(sTwo);
+    txt(pHead, 80, 100, "property: a rule that must always hold", { weight: 600 });
+    chip(pHead, 80, 116, 440, "outside HR, no response ever contains a salary", { stroke: C.yellow });
+    txt(pHead, 80, 178, "generated viewers", { size: 12, fill: C.muted });
+    const dots = [];
+    for (let r = 0; r < 6; r++) for (let c = 0; c < 12; c++)
+      dots.push(el("circle", { cx: 92 + c * 38, cy: 198 + r * 28, r: 6, fill: C.muted }, sTwo));
+    const bad = dots[3 * 12 + 8];
+    const shrunk = chip(sTwo, 80, 384, 440, "smallest failing case: a viewer with no team", { stroke: C.red, fill: C.redBg });
+    const mid = line(sTwo, 600, 90, 600, 470, { stroke: C.line });
+    const dHead = g(sTwo);
+    txt(dHead, 660, 100, "differential: old system as reference", { weight: 600 });
+    txt(dHead, 660, 150, "same request to both", { size: 12, fill: C.muted });
+    txt(dHead, 930, 150, "old", { anchor: "middle", size: 13, fill: C.muted });
+    txt(dHead, 1085, 150, "rewrite", { anchor: "middle", size: 13, fill: C.muted });
+    const diffRows = [["engineer views profile", "no salary", "no salary"], ["HR views profile", "salary", "salary"],
+                      ["manager exports list", "no salary", "salary"], ["HR searches by team", "salary", "salary"]].map(([q, a, b], i) => {
+      const gg = g(sTwo), y = 192 + i * 46;
+      const hl = a !== b ? rect(gg, 648, y - 24, 494, 36, { stroke: C.red, fill: C.redBg }) : null;
+      txt(gg, 660, y, q, { size: 14 });
+      txt(gg, 930, y, a, { anchor: "middle", size: 14, fill: C.muted });
+      txt(gg, 1085, y, b, { anchor: "middle", size: 14, fill: hl ? C.red : C.muted, weight: hl ? 600 : 400 });
+      return { g: gg, hl };
+    });
+    const verdict = chip(sTwo, 660, 384, 470, "a difference: fix it, or record why it is intended", { stroke: C.yellow });
+    const hl = diffRows[2].hl;
+    hide(pHead, dots, shrunk, mid, dHead, diffRows.map((d) => d.g), hl, verdict);
+
+    /* ---------- scene 4: who checks the checker ---------- */
+    const sWho = g();
+    const fam = txt(sWho, 90, 100, "one model family from end to end", { weight: 600, fill: C.blue });
+    const chain = ["writes the code", "reviews it", "judges it"].map((s, i) => box(sWho, 90 + i * 320, 118, 240, 60, s, "same blind spots", { stroke: C.blue }));
+    const links = [arrow(sWho, 338, 148, 402, 148), arrow(sWho, 658, 148, 722, 148)];
+    const flaw = chip(sWho, 120, 196, 180, "salary rule reversed", { stroke: C.red, fill: C.redBg });
+    const through = txt(sWho, 1000, 216, "approved", { fill: C.green, weight: 600, size: 17 });
+    const indHead = txt(sWho, 90, 276, "independent: truth from somewhere else", { weight: 600, fill: C.green });
+    const srcs = [["a spec a person wrote", "“only HR may see salaries”"], ["a reference", "a system known to be right"], ["a proof", "not one more opinion"]]
+      .map(([a, b], i) => box(sWho, 90 + i * 320, 294, 240, 64, a, b, { stroke: C.green }));
+    const flaw2 = chip(sWho, 120, 390, 180, "salary rule reversed", { stroke: C.red, fill: C.redBg });
+    const stop = g(sWho);
+    arrow(stop, 210, 386, 210, 366, C.red);
+    txt(stop, 316, 411, "✕ does not match the spec", { fill: C.red, weight: 600 });
+    const pair = txt(sWho, 600, 486, "behind every model-based gate, put a fixed check", { anchor: "middle", fill: C.yellow, size: 17 });
+    hide(fam, chain, links, flaw, through, indHead, srcs, flaw2, stop, pair);
+
+    /* ---------- scene 5: test versus eval ---------- */
+    const sEval = g();
+    const test = g(sEval);
+    txt(test, 200, 100, "a test", { anchor: "middle", weight: 600, size: 17 });
+    box(test, 80, 170, 240, 70, "your code", "the salary filter");
+    arrow(test, 200, 248, 200, 292);
+    chip(test, 140, 300, 120, "pass", { stroke: C.green, fill: C.greenBg });
+    txt(test, 200, 368, "same code, same answer", { anchor: "middle", size: 13, fill: C.muted });
+    const frame = g(sEval);
+    rect(frame, 420, 80, 730, 420, { fill: "none", stroke: C.blue, rx: 14 });
+    txt(frame, 444, 112, "an eval: the whole agent", { weight: 600, size: 17, fill: C.blue });
+    const parts = ["model", "prompt", "tools", "skills", "harness"].map((s, i) => chip(frame, 444 + i * 138, 130, 126, s, { stroke: C.blue }));
+    const kase = g(sEval);
+    box(kase, 444, 190, 320, 70, "one case", "“limit a field to one role” + check script");
+    const runs = [["run 1 ✓", C.green], ["run 2 ✓", C.green], ["run 3 ✕", C.red]].map(([s, c], i) => chip(sEval, 802 + i * 112, 210, 100, s, { stroke: c }));
+    const suiteLabel = txt(sEval, 444, 310, "the suite: ten cases", { size: 13, fill: C.muted });
+    const marks = Array.from({ length: 10 }, (_, i) => el("circle", { cx: 458 + i * 44, cy: 344, r: 13,
+      fill: i < 7 ? C.green : C.red }, sEval));
+    const before = txt(sEval, 920, 350, "7 of 10 pass", { size: 17, weight: 600 });
+    const change = chip(sEval, 444, 388, 320, "change one thing: a rule in AGENTS.md", { stroke: C.yellow });
+    const after = txt(sEval, 920, 350, "9 of 10 pass", { size: 17, weight: 600, fill: C.green });
+    const noise = txt(sEval, 444, 462, "rerun: did the score move, or only the noise?", { fill: C.yellow });
+    hide(test, frame, kase, runs, suiteLabel, marks, before, change, after, noise);
+
+    /* ---------- scene 6: hooks and the layers ---------- */
+    const sHook = g();
+    const layers = [["edit-time hooks", "format, types, lint,", "related tests"], ["pre-commit hooks", "full test suite,", "secret scan"],
+                    ["CI evals", "did the agent's", "behaviour slip?"], ["review", "design, security,", "fit"]].map(([a, b, c], i) => {
+      const gg = g(sHook), x = 80 + i * 265, h = 130 + i * 35, y = 420 - h;
+      rect(gg, x, y, 245, h, { stroke: i < 2 ? C.teal : C.line });
+      txt(gg, x + 122, y + 28, a, { anchor: "middle", weight: 600 });
+      txt(gg, x + 122, y + 52, b, { anchor: "middle", size: 13, fill: C.muted });
+      txt(gg, x + 122, y + 70, c, { anchor: "middle", size: 13, fill: C.muted });
+      return gg;
+    });
+    const cost = g(sHook);
+    arrow(cost, 80, 448, 1120, 448);
+    txt(cost, 600, 470, "each layer costs roughly ten times the one before", { anchor: "middle", size: 13, fill: C.muted });
+    const wish = chip(sHook, 80, 90, 340, "AGENTS.md: “remember to type-check”", { stroke: C.yellow });
+    const strike = line(sHook, 100, 105, 400, 105, { stroke: C.red, sw: 2.5 });
+    gsap.set(strike, { scaleX: 0, transformOrigin: "0% 50%" });
+    const hook = chip(sHook, 95, 378, 215, "type check after edit", { stroke: C.teal, fill: C.greenBg });
+    const exit = txt(sHook, 80, 510, "exit zero: carry on.  Non-zero: the message goes back to the agent.", { size: 14 });
+    const deny = g(sHook);
+    txt(deny, 700, 110, "an agent may never run these", { size: 13, fill: C.red });
+    [["DROP TABLE", 700, 120], ["rm -rf", 832, 90], ["git push --force", 934, 150]].forEach(([s, x, w]) => chip(deny, x, 122, w, s, { stroke: C.red }));
+    hide(layers, cost, wish, hook, exit, deny);
+
+    /* ---------- scene 7: plan approval ---------- */
+    const sPlan = g();
+    const plan = g(sPlan);
+    rect(plan, 70, 100, 400, 290, { stroke: C.yellow });
+    txt(plan, 94, 134, "the plan, before any edit", { weight: 600, size: 17 });
+    txt(plan, 94, 232, "2. files: directory API, profile page");
+    txt(plan, 94, 276, "3. test first: engineer gets no salary");
+    txt(plan, 94, 320, "4. order: test, API filter, page");
+    const p1bad = g(sPlan);
+    txt(p1bad, 94, 188, "1. hide salary from HR", { fill: C.red, weight: 600 });
+    const cut = line(p1bad, 92, 183, 262, 183, { stroke: C.red, sw: 2.5 });
+    gsap.set(cut, { scaleX: 0, transformOrigin: "0% 50%" });
+    const p1good = txt(sPlan, 94, 188, "1. show salary only to HR", { fill: C.green, weight: 600 });
+    const readTime = para(sPlan, 70, 432, 400, "A few minutes of reading here can save up to a full day.", { fill: C.muted });
+    const pile = Array.from({ length: 22 }, (_, i) => rect(sPlan, 550 + (i % 3) * 8, 388 - i * 12, 150 + (i % 4) * 10, 8,
+      { fill: C.line, rx: 2 }));
+    const pileText = g(sPlan);
+    txt(pileText, 640, 432, "the same mistake, built", { anchor: "middle", fill: C.red, weight: 600 });
+    txt(pileText, 640, 454, "often 1,000 lines to throw away", { anchor: "middle", size: 13, fill: C.muted });
+    const when = g(sPlan);
+    txt(when, 810, 134, "require a plan when there is", { weight: 600 });
+    const triggers = ["more than three files", "a change on the critical path", "a new dependency", "new database state"]
+      .map((s, i) => chip(sPlan, 810, 156 + i * 48, 320, s, { stroke: C.yellow }));
+    const skip = txt(sPlan, 810, 376, "otherwise planning is overhead", { size: 13, fill: C.muted });
+    hide(plan, p1bad, p1good, readTime, pile, pileText, when, triggers, skip);
+
+    /* ---------- scene 8: adversarial review ---------- */
+    const sRev = g();
+    const diff = box(sRev, 50, 250, 140, 60, "the diff");
+    const axes = [["security", "secrets, auth, new reach"], ["performance", "slow queries, loops"], ["architecture", "fits the design?"],
+                  ["complexity", "dead or clever code"], ["test quality", "or just restating code?"]];
+    const revs = axes.map(([a, b], i) => box(sRev, 300, 80 + i * 82, 210, 58, a, b, { stroke: C.blue }));
+    const fans = axes.map((_, i) => arrow(sRev, 196, 280, 292, 109 + i * 82));
+    const found = [[0, "salary readable by any role"], [1, "one query per profile row"], [4, "tests only mirror the code"]]
+      .map(([i, s]) => chip(sRev, 545, 94 + i * 82, 250, s, { stroke: C.yellow }));
+    const ghost = chip(sRev, 545, 340, 250, "unused filter branch", { stroke: C.yellow });
+    const ghostCut = line(sRev, 565, 355, 775, 355, { stroke: C.red, sw: 2.5 });
+    gsap.set(ghostCut, { scaleX: 0, transformOrigin: "0% 50%" });
+    const ghostWhy = txt(sRev, 670, 390, "✕ no such code in the source", { anchor: "middle", size: 13, fill: C.red });
+    const judge = box(sRev, 920, 240, 220, 80, "separate verdict", "a judge or a fixed merge", { stroke: C.green });
+    const feeds = [[109, 252], [191, 270], [437, 308]].map(([a, b]) => arrow(sRev, 803, a, 912, b));
+    const ro = txt(sRev, 600, 516, "reviewers can run tests and scanners and search the repository, but cannot edit", { anchor: "middle", size: 13, fill: C.muted });
+    hide(diff, revs, fans, found, ghost, ghostWhy, judge, feeds, ro);
+
+    /* ---------- scene 9: the intake bar ---------- */
+    const sBar = g();
+    const dev = box(sBar, 50, 235, 170, 80, "agent", "opens the change", { stroke: C.blue, size: 17 });
+    const card = g(sBar);
+    rect(card, 340, 85, 440, 390);
+    txt(card, 362, 118, "pull request", { weight: 600, size: 17 });
+    const rows = [["one line: what changed", "ends in a test name: test_salary_hr_only"], ["a small diff", "one a person can read properly"],
+                  ["full test output", "from a complete run"], ["proof it ran", "not only that it compiled"],
+                  ["decision log", "ruled out: hiding salary in the page only"]].map(([a, b], i) => {
+      const y = 158 + i * 66;
+      txt(card, 402, y, a, { weight: 600 });
+      txt(card, 402, y + 20, b, { size: 13, fill: C.muted });
+      return y;
+    });
+    const oks = rows.map((y) => txt(sBar, 370, y + 6, "✓", { anchor: "middle", fill: C.green, size: 18, weight: 700 }));
+    const missing = [3, 4].map((i) => txt(sBar, 370, rows[i] + 6, "✕", { anchor: "middle", fill: C.red, size: 18, weight: 700 }));
+    const gate = g(sBar);
+    line(gate, 860, 110, 860, 450, { stroke: C.yellow, sw: 3, dash: "10 6" });
+    txt(gate, 860, 96, "intake bar", { anchor: "middle", fill: C.yellow, weight: 600 });
+    const you = box(sBar, 960, 235, 180, 80, "you", "review it", { size: 17 });
+    const send = arrow(sBar, 228, 275, 332, 275);
+    const bounce = g(sBar);
+    arrow(bounce, 332, 345, 150, 323, C.red);
+    txt(bounce, 195, 372, "bounced, unread", { anchor: "middle", size: 13, fill: C.red });
+    const through2 = arrow(sBar, 788, 275, 952, 275, C.green);
+    hide(dev, card, oks, missing, gate, you, send, bounce, through2);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const chain2 = ["plan approval", "oracles", "hooks and evals", "reviewers", "evidence first", "you own it"].map((s, i) => {
+      const o = g(sRecap), x = 50 + i * 188, hot = i === 5;
+      rect(o, x, 80, 160, 48, { stroke: hot ? C.yellow : C.line, sw: hot ? 2.5 : 1.5 });
+      txt(o, x + 80, 109, s, { anchor: "middle", size: 14, weight: hot ? 600 : 400, fill: hot ? C.yellow : C.ink });
+      if (i) arrow(o, x - 26, 104, x - 4, 104);
+      return o;
+    });
+    const tierHead = txt(sRecap, 50, 175, "human approvals, by blast radius:", { weight: 600 });
+    const tiers = [["low (docs, copy): none", C.green], ["medium (product change): one", C.yellow], ["high (riskiest code): two", C.orange]]
+      .map(([s, c], i) => chip(sRecap, 340 + i * 270, 154, 250, s, { stroke: c, h: 34 }));
+    hide(chain2, tierHead, tiers);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to(task, { autoAlpha: 1 }, "<")
+      .to(built, { autoAlpha: 1 }, "+=0.5")
+      .to(copied, { autoAlpha: 1 }, "+=0.6")
+      .to(tests, { autoAlpha: 1 }, "<")
+      .to(testRows, { autoAlpha: 1, duration: 0.3, stagger: 0.3 })
+      .to(green, { autoAlpha: 1 })
+      .to(wrong, { autoAlpha: 1 }, "+=0.7");
+
+    step();
+    tl.to(sBug, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(author, { autoAlpha: 1 })
+      .to([gHead, ...guides, steer], { autoAlpha: 1, duration: 0.3, stagger: 0.12 })
+      .to([out, sHead, ...sensors, back], { autoAlpha: 1, duration: 0.3, stagger: 0.12 }, "+=0.2")
+      .to(kinds, { autoAlpha: 1, stagger: 0.4 }, "+=0.2")
+      .to(slip, { autoAlpha: 1, duration: 0.3 }, "+=0.2")
+      .to(slip, { x: 380, duration: 1, ease: "power1.inOut" })
+      .to(slipNote, { autoAlpha: 1 });
+
+    step();
+    tl.to(sGuide, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([agent, app, leak, script], { autoAlpha: 1, stagger: 0.15 })
+      .to(drive, { autoAlpha: 1 }, "+=0.2")
+      .to(fail, { autoAlpha: 1 }, "+=0.3")
+      .to(report, { autoAlpha: 1 }, "+=0.2")
+      .to(leak, { autoAlpha: 0, duration: 0.3 }, "+=0.8")
+      .to(fixed, { autoAlpha: 1, duration: 0.3 })
+      .to([fail, report], { autoAlpha: 0, duration: 0.3 })
+      .to(pass, { autoAlpha: 1 })
+      .to(untried, { autoAlpha: 1 }, "+=0.5");
+
+    step();
+    tl.to(sRun, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(pHead, { autoAlpha: 1 })
+      .to(dots, { autoAlpha: 1, duration: 0.1, stagger: 0.012 })
+      .to(bad, { fill: C.red, attr: { r: 11 }, duration: 0.3 }, "+=0.3")
+      .to(shrunk, { autoAlpha: 1 }, "+=0.2")
+      .to([mid, dHead], { autoAlpha: 1 }, "+=0.4")
+      .to(diffRows.map((d) => d.g), { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(hl, { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(verdict, { autoAlpha: 1 });
+
+    step();
+    tl.to(sTwo, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([fam, ...chain, ...links], { autoAlpha: 1, duration: 0.3, stagger: 0.08 })
+      .to(flaw, { autoAlpha: 1, duration: 0.3 })
+      .to(flaw, { x: 320, duration: 0.5, ease: "power1.inOut" }, "+=0.2")
+      .to(flaw, { x: 640, duration: 0.5, ease: "power1.inOut" }, "+=0.2")
+      .to(through, { autoAlpha: 1 })
+      .to([indHead, ...srcs], { autoAlpha: 1, duration: 0.3, stagger: 0.12 }, "+=0.4")
+      .to(flaw2, { autoAlpha: 1, duration: 0.3 })
+      .to(stop, { autoAlpha: 1 })
+      .to(pair, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sWho, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(test, { autoAlpha: 1 })
+      .to(frame, { autoAlpha: 1 }, "+=0.4")
+      .to(kase, { autoAlpha: 1 })
+      .to(runs, { autoAlpha: 1, duration: 0.25, stagger: 0.25 })
+      .to([suiteLabel, ...marks], { autoAlpha: 1, duration: 0.2, stagger: 0.05 })
+      .to(before, { autoAlpha: 1, duration: 0.3 })
+      .to(change, { autoAlpha: 1 }, "+=0.4")
+      .to([marks[7], marks[8]], { fill: C.green, duration: 0.3, stagger: 0.2 }, "+=0.2")
+      .to(before, { autoAlpha: 0, duration: 0.2 }, "<")
+      .to(after, { autoAlpha: 1, duration: 0.3 })
+      .to(noise, { autoAlpha: 1 });
+
+    step();
+    tl.to(sEval, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(wish, { autoAlpha: 1 })
+      .to(layers, { autoAlpha: 1, duration: 0.3, stagger: 0.25 })
+      .to(cost, { autoAlpha: 1 })
+      .to(strike, { scaleX: 1, duration: 0.3 }, "+=0.2")
+      .fromTo(hook, { x: 60, y: -280 }, { x: 0, y: 0, autoAlpha: 1, duration: 1, ease: "power2.inOut", immediateRender: false })
+      .to(exit, { autoAlpha: 1 }, "+=0.2")
+      .to(deny, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(sHook, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([plan, p1bad], { autoAlpha: 1 })
+      .to(cut, { scaleX: 1, duration: 0.35 }, "+=0.6")
+      .to(p1bad, { autoAlpha: 0, duration: 0.3 }, "+=0.4")
+      .to(p1good, { autoAlpha: 1, duration: 0.3 })
+      .to(pile, { autoAlpha: 1, duration: 0.1, stagger: 0.04 }, "+=0.3")
+      .to(pileText, { autoAlpha: 1 })
+      .to([when, ...triggers, skip], { autoAlpha: 1, duration: 0.3, stagger: 0.15 }, "+=0.3")
+      .to(readTime, { autoAlpha: 1 });
+
+    step();
+    tl.to(sPlan, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(diff, { autoAlpha: 1 })
+      .to([...fans, ...revs], { autoAlpha: 1, duration: 0.3, stagger: 0.05 })
+      .to([...found, ghost], { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "+=0.3")
+      .to(judge, { autoAlpha: 1 }, "+=0.2")
+      .to(ghostCut, { scaleX: 1, duration: 0.3 }, "+=0.3")
+      .to(ghostWhy, { autoAlpha: 1, duration: 0.3 })
+      .to(feeds, { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(ro, { autoAlpha: 1 });
+
+    step();
+    tl.to(sRev, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([dev, card, gate, you], { autoAlpha: 1, stagger: 0.1 })
+      .to(send, { autoAlpha: 1, duration: 0.3 })
+      .to(oks.slice(0, 3), { autoAlpha: 1, duration: 0.25, stagger: 0.2 })
+      .to(missing, { autoAlpha: 1, duration: 0.25, stagger: 0.2 })
+      .to(bounce, { autoAlpha: 1 }, "+=0.2")
+      .to([...missing, bounce], { autoAlpha: 0, duration: 0.3 }, "+=1")
+      .to(oks.slice(3), { autoAlpha: 1, duration: 0.25, stagger: 0.2 })
+      .to(through2, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sBar, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(chain2, { autoAlpha: 1, duration: 0.3, stagger: 0.25 })
+      .to([tierHead, ...tiers], { autoAlpha: 1, duration: 0.3, stagger: 0.25 }, "+=0.3");
+  },
+});
+</script>
+</body>
+</html>

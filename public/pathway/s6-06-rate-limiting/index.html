@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Handling too much work</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s6-06-rate-limiting",
+  minutes: 6,
+  credit: "After Newman, Building Resilient Distributed Systems, ch. 6. The helpdesk assistant and its numbers are invented.",
+  steps: [
+    { title: "Monday 9:00: too much work arrives",
+      text: "Staff flood the helpdesk assistant. Let it fall over and requests die halfway: callers cannot tell what got done, and data may be lost. Instead you can shed load (refuse some), apply backpressure (make callers send less), queue the work or add capacity." },
+    { title: "Load shedding: cap the work in flight",
+      text: "Past a limit, refuse new work so the rest still finishes. The simplest thing to count is requests in flight. Load test until the server breaks to find the limit, and keep it above the level your SLO (the service you promised) needs." },
+    { title: "Choose where the cap sits",
+      text: "A load balancer spreads requests over copies of a service, so it can hold one limit for all of them, usually the easier choice. A copy that sheds on its own may look broken and be pulled from the pool, pushing more load onto the rest." },
+    { title: "Say why you refused",
+      text: "Answer <code>429 Too Many Requests</code>, not a vague <code>503</code>, so callers know to back off. The same code goes to a caller over its quota, its allowed share of calls. One <code>429</code> does not prove the service is overloaded, so add a field saying which." },
+    { title: "Backpressure: the sender slows down",
+      text: "Client-only: each caller reacts to the errors it sees. No protocol change, but it acts late, alone, and has to guess how much. Accord-based: the server sends the hint, such as <code>429</code> with <code>Retry-After</code> (how long to wait), and callers agree to obey it." },
+    { title: "The circuit breaker fails fast",
+      text: "It sits in the caller. After enough failed calls it opens, and further calls fail at once without being sent. A few test calls, or a health check, tell it when to close again. As in house wiring, open means nothing flows." },
+    { title: "All or nothing gives boom and bust",
+      text: "Breakers trip late, when the server is already struggling. When callers all stop together, it sits idle, then everyone returns and swamps it again. Throttling instead of stopping softens the swings, but cut too little and it takes longer to settle." },
+    { title: "Treat each kind of work separately",
+      text: "Reports are heavy and can wait; chat cannot. Give each its own limit, so reports are shed first. Give the caller one breaker per kind too: a shared one can open on failed reports and block chat that was working. Very different work may belong in two services." },
+    { title: "The leaky bucket sets a steady pace",
+      text: "To make a call, the caller puts a token in a bucket. Tokens drain out at a steady rate, and a full bucket means wait or reject. You tune two settings: size and drain rate. A token bucket is the mirror image: tokens drip in, and each call takes one out." },
+    { title: "Stop the load before it arrives",
+      text: "Shedding and backpressure only delay or drop work. If strain lasts and it is not mostly retries, cache or scale up. Or slow the source: invite codes, new features for small groups first, a fair-use limit on heavy users, pricing that follows load." },
+    { title: "What to remember",
+      text: "Know where your server breaks, then shed load: it works whatever callers do. If you can change callers, add backpressure: a circuit breaker first, then a leaky bucket for a steadier flow. If you own both ends, send hints. Keep every setting in config." },
+  ],
+  quiz: [
+    { q: "Chat and report calls share one breaker, and reports start failing. What is the risk?",
+      options: ["Reports pile up in the caller forever", "The breaker opens and blocks working chat calls", "The server stops shedding reports"], answer: 1,
+      why: "One shared breaker turns a partial failure into a bigger one." },
+    { q: "Your script gets a 429. What can you conclude?",
+      options: ["The whole service is overloaded", "The server has crashed", "You were limited, possibly for your own quota"], answer: 2,
+      why: "The same code covers one caller's quota and service-wide overload." },
+    { q: "A server keeps getting swamped and you cannot change its callers. What helps?",
+      options: ["Shed load at the server or balancer", "Add circuit breakers to the callers", "Switch to accord-based backpressure"], answer: 0,
+      why: "Shedding is the one option that asks nothing of the caller." },
+    { q: "Why does a leaky bucket load a server more evenly than a circuit breaker?",
+      options: ["It retries failed calls sooner", "It holds calls to a steady rate, not all or nothing", "The server picks the rate for every call"], answer: 1,
+      why: "Tokens drain at a fixed rate, so calls go out at a bounded pace." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, hide, prepDraw, tl, step }) {
+    const dot = (parent, x, y, fill = C.blue, r = 6) => el("circle", { cx: x, cy: y, r, fill }, parent);
+    const path = (parent, d, color, sw = 3) =>
+      el("path", { d, fill: "none", stroke: color, "stroke-width": sw, "stroke-linejoin": "round" }, parent);
+    const cross = (parent, x, y) => txt(parent, x, y + 7, "✕", { anchor: "middle", fill: C.red, size: 20, weight: 700 });
+
+    /* ---------- scene 0: the flood, then the five options ---------- */
+    const sFlood = g();
+    const callers = ["chat page", "intranet widget", "report script"].map((s, i) => box(sFlood, 60, 90 + i * 66, 190, 46, s));
+    const server = rect(sFlood, 500, 90, 290, 178, { stroke: C.blue });
+    txt(sFlood, 645, 118, "helpdesk assistant", { anchor: "middle", weight: 600 });
+    const flood = Array.from({ length: 24 }, (_, k) => {
+      const d = dot(sFlood, 256, 113 + (k % 3) * 66);
+      d.dataset.dx = 538 + (k % 8) * 30.5 - 256;
+      d.dataset.dy = 144 + Math.floor(k / 8) * 42 - (113 + (k % 3) * 66);
+      return d;
+    });
+    const dead = g(sFlood);
+    txt(dead, 830, 150, "falls over", { fill: C.red, size: 20, weight: 600 });
+    txt(dead, 830, 180, "requests die halfway through", { fill: C.muted });
+    txt(dead, 830, 202, "“did my ticket get filed?”", { fill: C.muted });
+
+    const icon = (parent, x, y, color = C.blue) => rect(parent, x, y, 30, 34, { stroke: color, rx: 4, sw: 2 });
+    const options = [["let it fall over", "nothing is controlled", C.red], ["shed load", "refuse some work", C.ink],
+                     ["backpressure", "callers send less", C.ink], ["queue it", "answers arrive later", C.ink],
+                     ["add capacity", "start more copies", C.ink]].map(([name, sub, color], i) => {
+      const o = g(sFlood), x = 40 + i * 226, mid = x + 108;
+      rect(o, x, 330, 216, 180, { stroke: i ? C.line : C.red });
+      txt(o, mid, 362, name, { anchor: "middle", weight: 600, size: 17, fill: color });
+      txt(o, mid, 488, sub, { anchor: "middle", fill: C.muted, size: 14 });
+      if (i === 0) { icon(o, mid - 15, 405, C.red); cross(o, mid, 422); }
+      if (i === 1) {
+        icon(o, mid + 25, 405);
+        arrow(o, mid - 70, 422, mid + 19, 422, C.green);
+        arrow(o, mid - 20, 422, mid - 2, 458, C.red);
+      }
+      if (i === 2) { icon(o, mid + 25, 405); arrow(o, mid + 19, 422, mid - 65, 422, C.yellow); }
+      if (i === 3) {
+        [0, 1, 2, 3].forEach((k) => rect(o, mid - 70 + k * 22, 413, 18, 18, { fill: C.blueBg, stroke: C.blue, rx: 3 }));
+        icon(o, mid + 35, 405);
+      }
+      if (i === 4) [-55, -15, 25].forEach((dx, k) => icon(o, mid + dx, 405, k ? C.green : C.blue));
+      return o;
+    });
+    hide(callers, server, sFlood.querySelectorAll(":scope > text"), flood, dead, options);
+
+    /* ---------- scene 1: the cap ---------- */
+    const sCap = g();
+    txt(sCap, 170, 120, "requests in flight on one server", { weight: 600 });
+    const cells = Array.from({ length: 40 }, (_, k) =>
+      rect(sCap, 170 + (k % 8) * 42, 138 + Math.floor(k / 8) * 42, 34, 34, { rx: 5 }));
+    const full = txt(sCap, 170, 374, "40 of 40: the limit", { fill: C.yellow, weight: 600 });
+    const extra = [0, 1, 2].map(() => dot(sCap, 46, 241, C.blue, 9));
+    const refused = txt(sCap, 40, 420, "the next ones are refused", { fill: C.red });
+    const axis = g(sCap);
+    txt(axis, 580, 170, "where the limit goes (requests in flight)", { weight: 600 });
+    line(axis, 580, 270, 1140, 270, { stroke: C.line, sw: 3 });
+    const mark = (x, n, label, color) => {
+      const m = g(sCap);
+      line(m, x, 244, x, 296, { stroke: color, sw: 3 });
+      txt(m, x, 232, n, { anchor: "middle", fill: color, size: 18, weight: 600 });
+      txt(m, x, 320, label, { anchor: "middle", fill: color, size: 14 });
+      return m;
+    };
+    const breaks = mark(1060, "about 60", "breaks in load test", C.red);
+    const promised = mark(750, "25", "what the SLO needs", C.green);
+    const limit = mark(910, "40", "limit", C.yellow);
+    const capNotes = [
+      txt(sCap, 580, 386, "Request counts are easy to read from inside the process.", { fill: C.muted }),
+      txt(sCap, 580, 412, "Still record CPU and memory, but they make awkward triggers.", { fill: C.muted }),
+      txt(sCap, 580, 438, "Keep the limit in config, so it changes without a redeploy.", { fill: C.muted }),
+    ];
+    hide(sCap);
+    hide(full, extra, refused, axis, breaks, promised, limit, capNotes);
+
+    /* ---------- scene 2: where the cap sits ---------- */
+    const sWhere = g();
+    line(sWhere, 600, 90, 600, 520, { stroke: C.line });
+    function pool(dx, title, color, sub) {
+      const o = g(sWhere);
+      txt(o, 300 + dx, 100, title, { anchor: "middle", fill: color, weight: 600, size: 17 });
+      arrow(o, 300 + dx, 118, 300 + dx, 166, C.blue);
+      const lb = box(o, 170 + dx, 170, 260, 60, "load balancer", sub);
+      const links = [130, 300, 470].map((x) => arrow(o, 300 + (x - 300) * 0.4 + dx, 234, x + dx, 326));
+      const copies = [65, 235, 405].map((x, i) => box(o, x + dx, 330, 130, 56, "copy " + "ABC"[i]));
+      return { o, lb, links, copies };
+    }
+    const front = pool(0, "one cap at the balancer", C.green, "limit: whole service");
+    const inner = pool(600, "each copy caps itself", C.ink, "no limit of its own");
+    const turned = g(sWhere);
+    arrow(turned, 434, 200, 500, 200, C.red);
+    txt(turned, 508, 205, "refused", { fill: C.red });
+    const easy = txt(sWhere, 300, 440, "every copy stays in service", { anchor: "middle", fill: C.green });
+    const shedC = txt(sWhere, 1070, 416, "C starts refusing", { anchor: "middle", fill: C.red, size: 14 });
+    const pulled = g(sWhere);
+    cross(pulled, 1037, 280);
+    txt(pulled, 1070, 444, "pulled from the pool", { anchor: "middle", fill: C.red, size: 14 });
+    const heavier = txt(sWhere, 815, 430, "A and B now take its load", { anchor: "middle", fill: C.yellow, size: 14 });
+    const cascade = txt(sWhere, 900, 500, "they may fail next, one after another", { anchor: "middle", fill: C.muted });
+    hide(sWhere);
+    hide(front.o, inner.o, turned, easy, shedC, pulled, heavier, cascade);
+
+    /* ---------- scene 3: why it was refused ---------- */
+    const sWhy = g();
+    const vague = g(sWhy);
+    chip(vague, 190, 82, 280, "503 Service Unavailable", { stroke: C.red });
+    txt(vague, 330, 136, "vague: the caller may just retry", { anchor: "middle", fill: C.muted, size: 13 });
+    const vagueStrike = line(vague, 210, 97, 450, 97, { stroke: C.red, sw: 2.5 });
+    const clear = g(sWhy);
+    chip(clear, 730, 82, 280, "429 Too Many Requests", { stroke: C.green });
+    txt(clear, 870, 136, "clear: back off", { anchor: "middle", fill: C.green, size: 13 });
+    function panel(dx, title, codes, reason) {
+      const o = g(sWhy);
+      txt(o, 305 + dx, 190, title, { anchor: "middle", weight: 600 });
+      ["chat page", "intranet widget", "report script"].forEach((s, i) => box(o, 50 + dx, 212 + i * 66, 170, 46, s));
+      box(o, 420 + dx, 212, 140, 178, "helpdesk", "assistant");
+      const answers = codes.map((code, i) => {
+        const a = g(sWhy), y = 235 + i * 66, color = code === "200" ? C.green : C.red;
+        arrow(a, 416 + dx, y, 226 + dx, y, color);
+        txt(a, 320 + dx, y - 8, code, { anchor: "middle", fill: color, weight: 600 });
+        return a;
+      });
+      const tag = chip(sWhy, 165 + dx, 424, 280, reason, { stroke: C.yellow });
+      return { o, answers, tag };
+    }
+    const quota = panel(0, "one caller is over its quota", ["200", "200", "429"], "429 + reason: quota");
+    const over = panel(590, "the service is near breaking", ["429", "429", "429"], "429 + reason: overload");
+    const readable = txt(sWhy, 600, 500, "A field that code can parse also reaches your telemetry.", { anchor: "middle", fill: C.muted });
+    hide(sWhy);
+    hide(vague, vagueStrike, clear, quota.o, quota.answers, quota.tag, over.o, over.answers, over.tag, readable);
+
+    /* ---------- scene 4: who decides to slow down ---------- */
+    const sBP = g();
+    line(sBP, 600, 90, 600, 475, { stroke: C.line });
+    const names = ["chat page", "intranet widget", "report script"];
+    const local = g(sBP);
+    txt(local, 305, 100, "client-only: each caller alone", { anchor: "middle", weight: 600, size: 17 });
+    names.forEach((s, i) => box(local, 50, 130 + i * 70, 170, 48, s));
+    box(local, 420, 130, 140, 188, "server", "struggling");
+    const sends = [0, 1, 2].map((i) => arrow(local, 224, 154 + i * 70, 414, 154 + i * 70, C.blue));
+    const sendDots = [1, 2].flatMap((i) => [0, 1, 2].map(() => dot(sBP, 232, 154 + i * 70)));
+    const stopped = g(sBP);
+    cross(stopped, 318, 154);
+    txt(stopped, 318, 136, "stops", { anchor: "middle", fill: C.red, size: 14 });
+    const keeps = txt(sBP, 318, 206, "these two keep sending", { anchor: "middle", fill: C.muted, size: 13 });
+    const lateNotes = ["acts only after errors appear", "guesses how much, and for how long"].map((s, i) =>
+      txt(sBP, 305, 372 + i * 28, s, { anchor: "middle", fill: C.muted }));
+    const accord = g(sBP);
+    txt(accord, 895, 100, "accord-based: the server asks", { anchor: "middle", weight: 600, size: 17 });
+    const obey = names.map((s, i) => box(accord, 640, 130 + i * 70, 170, 48, s));
+    box(accord, 1010, 130, 140, 188, "server", "sends the hint");
+    const hints = [0, 1, 2].map((i) => {
+      const a = g(sBP), y = 154 + i * 70;
+      arrow(a, 1006, y, 816, y, C.yellow);
+      txt(a, 912, y - 8, "429, wait 30 s", { anchor: "middle", fill: C.yellow, size: 13 });
+      return a;
+    });
+    const earlyNotes = ["can act before errors climb", "can slow reports first, chat later"].map((s, i) =>
+      txt(sBP, 895, 372 + i * 28, s, { anchor: "middle", fill: C.green }));
+    const grpc = txt(sBP, 600, 510, "gRPC has RESOURCE_EXHAUSTED for this, but you define the “how long to wait” field yourself.",
+      { anchor: "middle", fill: C.muted, size: 14 });
+    hide(sBP);
+    hide(local, sendDots, stopped, keeps, lateNotes, accord, hints, earlyNotes, grpc);
+
+    /* ---------- scene 5: the breaker ---------- */
+    const sCB = g();
+    box(sCB, 80, 200, 220, 100, "intranet widget", "holds the breaker", { stroke: C.blue, size: 16 });
+    box(sCB, 900, 200, 220, 100, "helpdesk assistant", "the server", { size: 16 });
+    line(sCB, 300, 250, 520, 250, { sw: 3 });
+    line(sCB, 660, 250, 900, 250, { sw: 3 });
+    dot(sCB, 520, 250, C.ink, 7);
+    dot(sCB, 660, 250, C.ink, 7);
+    const arm = line(sCB, 520, 250, 660, 250, { stroke: C.green, sw: 5 });
+    gsap.set(arm, { svgOrigin: "520 250" });
+    const [closed, open, testing] = [["closed", "calls flow"], ["open", "calls fail at once"], ["testing", "a few calls let through"]]
+      .map(([a, b], i) => box(sCB, 140 + i * 330, 88, 240, 56, a, b, { size: 17, subSize: 13 }));
+    arrow(sCB, 386, 116, 464, 116);
+    arrow(sCB, 716, 116, 794, 116);
+    const backAgain = txt(sCB, 590, 172, "a good test, or a healthy health check, closes it again", { anchor: "middle", fill: C.green, size: 14 });
+    txt(sCB, 590, 372, "failed calls", { anchor: "middle", fill: C.muted, size: 13 });
+    const fails = [0, 1, 2, 3, 4].map((k) => rect(sCB, 529 + k * 26, 326, 18, 18, { rx: 4 }));
+    const calls = [0, 1, 2, 3, 4].map(() => dot(sCB, 312, 250, C.blue, 8));
+    const bounced = dot(sCB, 312, 250, C.blue, 8);
+    const probe = dot(sCB, 312, 250, C.yellow, 8);
+    const extras = [chip(sCB, 170, 430, 390, "a single 429 with Retry-After can open it too", { stroke: C.yellow }),
+                    chip(sCB, 640, 430, 390, "open it by hand before taking the server down")];
+    hide(sCB);
+    hide(backAgain, calls, bounced, probe, extras);
+
+    /* ---------- scene 6: boom and bust ---------- */
+    const sBoom = g();
+    line(sBoom, 100, 100, 100, 470);
+    line(sBoom, 100, 470, 1140, 470);
+    txt(sBoom, 114, 104, "load on the server", { fill: C.muted, size: 13 });
+    txt(sBoom, 1140, 496, "time", { anchor: "end", fill: C.muted, size: 13 });
+    line(sBoom, 100, 230, 1140, 230, { stroke: C.yellow, dash: "7 6" });
+    txt(sBoom, 1140, 218, "what the server can take", { anchor: "end", fill: C.yellow, size: 14 });
+    const swing = prepDraw(path(sBoom,
+      "M100,390 C170,370 220,250 270,160 L300,150 L330,462 L430,462 C470,440 500,250 540,160 L570,150 L600,462 " +
+      "L700,462 C740,440 770,250 810,160 L840,150 L870,462 L970,462 C1010,440 1040,250 1080,160 L1110,150", C.red));
+    const opens = [300, 570, 840].map((x) => txt(sBoom, x, 136, "breakers open", { anchor: "middle", fill: C.red, size: 13 }));
+    const idle = [380, 650, 920].map((x) => txt(sBoom, x, 450, "server idle", { anchor: "middle", fill: C.muted, size: 13 }));
+    const steady = prepDraw(path(sBoom,
+      "M100,390 C160,372 220,280 300,264 S440,286 540,268 S700,258 800,272 S980,258 1140,266", C.green));
+    const steadyLabel = txt(sBoom, 1140, 298, "throttled, not stopped", { anchor: "end", fill: C.green, weight: 600, size: 14 });
+    hide(sBoom);
+    hide(opens, idle, steady, steadyLabel);
+
+    /* ---------- scene 7: two kinds of work ---------- */
+    const sKinds = g();
+    box(sKinds, 50, 230, 190, 90, "intranet widget", "sends both kinds", { stroke: C.blue });
+    path(sKinds, "M244,260 L340,190 L866,190", C.line);
+    path(sKinds, "M244,290 L340,370 L866,370", C.line);
+    txt(sKinds, 352, 180, "chat questions", { fill: C.muted, size: 14 });
+    txt(sKinds, 352, 360, "ticket reports", { fill: C.muted, size: 14 });
+    txt(sKinds, 1010, 126, "helpdesk assistant", { anchor: "middle", weight: 600 });
+    box(sKinds, 870, 150, 280, 80, "/chat", "own limit: 34", { size: 17 });
+    const reportIn = box(sKinds, 870, 330, 280, 80, "/report", "own limit: 6", { size: 17 });
+    const reportFull = txt(sKinds, 1010, 436, "full: shedding reports", { anchor: "middle", fill: C.red, size: 14 });
+    const one = g(sKinds);
+    const oneRect = rect(one, 500, 144, 180, 272);
+    txt(one, 590, 286, "one breaker", { anchor: "middle", weight: 600, size: 16 });
+    const oneOpen = g(sKinds);
+    cross(oneOpen, 710, 190);
+    cross(oneOpen, 710, 370);
+    txt(oneOpen, 590, 312, "open", { anchor: "middle", fill: C.red, weight: 600 });
+    const hurt = txt(sKinds, 600, 478, "chat is blocked too, although it was working", { anchor: "middle", fill: C.red, size: 17 });
+    const two = g(sKinds);
+    box(two, 500, 162, 180, 56, "chat breaker", "closed", { stroke: C.green, fill: C.greenBg });
+    box(two, 500, 342, 180, 56, "report breaker", "open", { stroke: C.red, fill: C.redBg });
+    cross(two, 710, 370);
+    const chatDots = [0, 1, 2, 3].map(() => dot(sKinds, 692, 190, C.green, 8));
+    const helped = txt(sKinds, 600, 478, "chat keeps flowing; only reports wait", { anchor: "middle", fill: C.green, size: 17 });
+    hide(sKinds);
+    hide(reportFull, one, oneOpen, hurt, two, chatDots, helped);
+
+    /* ---------- scene 8: the bucket ---------- */
+    const sBucket = g();
+    line(sBucket, 790, 90, 790, 520, { stroke: C.line });
+    txt(sBucket, 405, 100, "leaky bucket, held by the caller", { anchor: "middle", weight: 600, size: 17 });
+    box(sBucket, 50, 150, 180, 66, "caller", "one token per call", { stroke: C.blue });
+    path(sBucket, "M400,240 L420,370 L495,370", C.ink);
+    path(sBucket, "M545,370 L620,370 L640,240", C.ink);
+    const slots = [[465, 342], [520, 342], [575, 342], [465, 292], [520, 292], [575, 292]];
+    const tokens = slots.map(() => dot(sBucket, 250, 183, C.blue, 21));
+    const refills = [3, 4, 5].map(() => dot(sBucket, 250, 183, C.blue, 21));
+    const spare = dot(sBucket, 250, 183, C.blue, 21);
+    const fullUp = txt(sBucket, 560, 188, "full: wait, or reject", { fill: C.red, weight: 600 });
+    const size = g(sBucket);
+    line(size, 382, 244, 382, 368, { stroke: C.yellow, sw: 3 });
+    txt(size, 368, 312, "size", { anchor: "end", fill: C.yellow, weight: 600, size: 17 });
+    const rate = txt(sBucket, 548, 414, "drain rate", { fill: C.yellow, weight: 600, size: 17 });
+    const drips = [0, 1, 2].map(() => dot(sBucket, 520, 388, C.blue, 12));
+    const sink = box(sBucket, 420, 466, 200, 56, "helpdesk assistant", "calls arrive evenly");
+    const mirror = g(sBucket);
+    txt(mirror, 975, 100, "token bucket: the mirror image", { anchor: "middle", weight: 600, size: 17 });
+    txt(mirror, 975, 150, "tokens added at a steady rate", { anchor: "middle", fill: C.yellow, size: 14 });
+    arrow(mirror, 975, 166, 975, 236, C.yellow);
+    path(mirror, "M895,240 L915,370 L1035,370 L1055,240", C.ink);
+    [[945, 342], [1000, 342]].forEach(([x, y]) => dot(mirror, x, y, C.blue, 21));
+    arrow(mirror, 1000, 318, 1040, 208, C.blue);
+    txt(mirror, 975, 410, "each call takes one out", { anchor: "middle", fill: C.blue, size: 14 });
+    txt(mirror, 975, 436, "none left: no call", { anchor: "middle", fill: C.muted, size: 14 });
+    txt(mirror, 975, 496, "same results, pick either", { anchor: "middle", fill: C.muted });
+    hide(sBucket);
+    hide(tokens, refills, spare, fullUp, size, rate, drips, sink, mirror);
+
+    /* ---------- scene 9: the source of the load ---------- */
+    const sSource = g();
+    const peaky = g(sSource);
+    txt(peaky, 80, 88, "peaks and calm: delaying evens it out", { weight: 600 });
+    line(peaky, 80, 150, 540, 150, { stroke: C.yellow, dash: "6 5" });
+    path(peaky, "M80,210 L150,210 L180,106 L210,210 L300,210 L330,106 L360,210 L450,210 L480,106 L510,210 L540,210", C.red, 2);
+    const even = path(peaky, "M80,176 L540,176", C.green);
+    const long = g(sSource);
+    txt(long, 660, 88, "long strain: delaying only postpones it", { weight: 600 });
+    line(long, 660, 150, 1120, 150, { stroke: C.yellow, dash: "6 5" });
+    path(long, "M660,210 L720,210 L760,112 L1120,112", C.red);
+    txt(long, 1120, 172, "capacity", { anchor: "end", fill: C.yellow, size: 13 });
+    const causes = [["mostly retries", "fix the retry policy or the errors", "Count second and later attempts apart from first ones."],
+                    ["mostly first attempts", "cache to avoid calls, or scale up", "For work you really want done but cannot keep up with."]]
+      .map(([a, b, c], i) => {
+        const o = g(sSource), x = 60 + i * 370;
+        box(o, x, 270, 340, 70, a, b, { size: 16, subSize: 13 });
+        para(o, x + 170, 372, 300, c, { anchor: "middle", fill: C.muted, size: 14 });
+        return o;
+      });
+    const lessHead = g(sSource);
+    box(lessHead, 800, 250, 340, 56, "make less load arrive", "", { stroke: C.green, size: 16 });
+    const ways = ["invite codes to slow user growth", "new features to small groups first",
+                  "fair-use limit on the heaviest users", "price features by the load they cause"]
+      .map((s, i) => chip(sSource, 800, 322 + i * 44, 340, s, { stroke: C.green }));
+    hide(sSource);
+    hide(peaky, even, long, causes, lessHead, ways);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["find where it breaks", false], ["shed load first", true], ["then push back on callers", false]].map(([s, hot], i) => {
+      const o = g(sRecap), x = 100 + i * 345;
+      rect(o, x, 88, 310, 62, { stroke: hot ? C.yellow : C.line, sw: hot ? 2.5 : 1.5 });
+      txt(o, x + 155, 125, s, { anchor: "middle", size: 17, weight: hot ? 600 : 400, fill: hot ? C.yellow : C.ink });
+      if (i) arrow(o, x - 31, 119, x - 5, 119);
+      return o;
+    });
+    const last = txt(sRecap, 600, 184, "Shedding and backpressure delay the load. Only fixing the source removes it.", { anchor: "middle", fill: C.muted });
+    hide(recap, last);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    const fade = (scene) => tl.to(scene, { autoAlpha: 0, duration: 0.3 }, "<");
+
+    step();
+    tl.to([...callers, server, sFlood.querySelectorAll(":scope > text")], { autoAlpha: 1 }, "<")
+      .to(flood, { autoAlpha: 1, duration: 0.05, stagger: 0.07 })
+      .to(flood, { x: (i, d) => +d.dataset.dx, y: (i, d) => +d.dataset.dy, duration: 0.5, stagger: 0.07 }, "<")
+      .to(server, { stroke: C.red, fill: C.redBg, duration: 0.3 })
+      .to(flood, { fill: C.red, duration: 0.3 }, "<")
+      .to([dead, options[0]], { autoAlpha: 1 }, "<")
+      .to(options.slice(1), { autoAlpha: 1, stagger: 0.3 }, "+=0.5");
+
+    step();
+    fade(sFlood);
+    tl.to(sCap, { autoAlpha: 1 })
+      .to(cells, { fill: C.blueBg, stroke: C.blue, duration: 0.1, stagger: 0.04 })
+      .to(full, { autoAlpha: 1, duration: 0.3 })
+      .to(extra, { autoAlpha: 1, duration: 0.1, stagger: 0.2 })
+      .to(extra, { x: 108, duration: 0.35, stagger: 0.2 }, "<")
+      .to(extra, { x: (i) => 14 + i * 30, y: 209, fill: C.red, duration: 0.35, stagger: 0.2 }, "-=0.35")
+      .to(refused, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to([axis, breaks], { autoAlpha: 1 })
+      .to(promised, { autoAlpha: 1 }, "+=0.2")
+      .to(limit, { autoAlpha: 1 }, "+=0.2")
+      .to(capNotes, { autoAlpha: 1, stagger: 0.25 });
+
+    step();
+    fade(sCap);
+    tl.to(sWhere, { autoAlpha: 1, duration: 0.2 })
+      .to(front.o, { autoAlpha: 1 })
+      .to(turned, { autoAlpha: 1 })
+      .to(easy, { autoAlpha: 1 })
+      .to(inner.o, { autoAlpha: 1 }, "+=0.4")
+      .to(inner.copies[2]._rect, { stroke: C.red, fill: C.redBg }, "+=0.3")
+      .to(shedC, { autoAlpha: 1 }, "<")
+      .to(inner.links[2], { autoAlpha: 0.15 }, "+=0.5")
+      .to(pulled, { autoAlpha: 1 }, "<")
+      .to([inner.copies[0]._rect, inner.copies[1]._rect], { stroke: C.yellow, fill: C.yellowBg }, "+=0.3")
+      .to(heavier, { autoAlpha: 1 }, "<")
+      .to(cascade, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    fade(sWhere);
+    tl.to(sWhy, { autoAlpha: 1, duration: 0.2 })
+      .to(vague, { autoAlpha: 1 })
+      .to(vagueStrike, { autoAlpha: 1 }, "+=0.4")
+      .to(clear, { autoAlpha: 1 })
+      .to(quota.o, { autoAlpha: 1 }, "+=0.2")
+      .to(quota.answers, { autoAlpha: 1, stagger: 0.2 })
+      .to(over.o, { autoAlpha: 1 }, "+=0.4")
+      .to(over.answers, { autoAlpha: 1, duration: 0.3 })
+      .to([quota.tag, over.tag], { autoAlpha: 1, stagger: 0.3 }, "+=0.3")
+      .to(readable, { autoAlpha: 1 });
+
+    step();
+    fade(sWhy);
+    tl.to(sBP, { autoAlpha: 1, duration: 0.2 })
+      .to(local, { autoAlpha: 1 })
+      .to(sends[0], { autoAlpha: 0.15 }, "+=0.3")
+      .to(stopped, { autoAlpha: 1 }, "<")
+      .to(sendDots, { autoAlpha: 1, duration: 0.05, stagger: 0.15 })
+      .to(sendDots, { x: 172, duration: 0.8, ease: "none", stagger: 0.15 }, "<")
+      .to(sendDots, { autoAlpha: 0, duration: 0.1, stagger: 0.15 }, "<0.75")
+      .to([keeps, ...lateNotes], { autoAlpha: 1, stagger: 0.2 }, "<")
+      .to(accord, { autoAlpha: 1 })
+      .to(hints, { autoAlpha: 1, duration: 0.35 })
+      .to(obey.map((b) => b._rect), { stroke: C.yellow, duration: 0.3 })
+      .to(earlyNotes, { autoAlpha: 1, stagger: 0.2 })
+      .to(grpc, { autoAlpha: 1 });
+
+    step();
+    fade(sBP);
+    tl.to(sCB, { autoAlpha: 1, duration: 0.3 })
+      .to(closed._rect, { stroke: C.green, fill: C.greenBg, duration: 0.2 });
+    calls.forEach((d, k) => {
+      tl.to(d, { autoAlpha: 1, duration: 0.05 })
+        .to(d, { x: 576, duration: 0.18, ease: "none" })
+        .to(d, { x: 0, fill: C.red, duration: 0.18, ease: "none" })
+        .to(d, { autoAlpha: 0, duration: 0.05 })
+        .to(fails[k], { fill: C.red, stroke: C.red, duration: 0.05 }, "<");
+    });
+    tl.to(arm, { rotation: -34, stroke: C.red, duration: 0.3 })
+      .to(closed._rect, { stroke: C.line, fill: C.panel, duration: 0.15 }, "<")
+      .to(open._rect, { stroke: C.red, fill: C.redBg, duration: 0.2 })
+      .to(bounced, { autoAlpha: 1, duration: 0.05 })
+      .to(bounced, { x: 190, duration: 0.25, ease: "none" })
+      .to(bounced, { x: 0, fill: C.red, duration: 0.25, ease: "none" })
+      .to(bounced, { autoAlpha: 0, duration: 0.1 })
+      .to(open._rect, { stroke: C.line, fill: C.panel, duration: 0.15 }, "+=0.3")
+      .to(testing._rect, { stroke: C.yellow, fill: C.yellowBg, duration: 0.2 })
+      .to(probe, { autoAlpha: 1, duration: 0.05 })
+      .to(probe, { x: 576, duration: 0.5, ease: "none" })
+      .to(probe, { x: 0, fill: C.green, duration: 0.5, ease: "none" })
+      .to(probe, { autoAlpha: 0, duration: 0.1 })
+      .to(arm, { rotation: 0, stroke: C.green, duration: 0.3 })
+      .to(testing._rect, { stroke: C.line, fill: C.panel, duration: 0.15 }, "<")
+      .to(closed._rect, { stroke: C.green, fill: C.greenBg, duration: 0.2 })
+      .to(backAgain, { autoAlpha: 1, duration: 0.2 }, "<")
+      .to(fails, { fill: C.panel, stroke: C.line, duration: 0.2 }, "<")
+      .to(extras, { autoAlpha: 1, stagger: 0.3 });
+
+    step();
+    fade(sCB);
+    tl.to(sBoom, { autoAlpha: 1, duration: 0.3 })
+      .to(swing, { strokeDashoffset: 0, duration: 3, ease: "none" })
+      .to(opens, { autoAlpha: 1, duration: 0.2, stagger: 0.8 }, "<0.5")
+      .to(idle, { autoAlpha: 1, duration: 0.2, stagger: 0.8 }, "<0.3")
+      .to(swing, { opacity: 0.45, duration: 0.3 }, "+=0.5")
+      .to(steady, { autoAlpha: 1, duration: 0.05 }, "<")
+      .to(steady, { strokeDashoffset: 0, duration: 1.6, ease: "none" })
+      .to(steadyLabel, { autoAlpha: 1 });
+
+    step();
+    fade(sBoom);
+    tl.to(sKinds, { autoAlpha: 1, duration: 0.3 })
+      .to(one, { autoAlpha: 1 })
+      .to(reportIn._rect, { stroke: C.red, fill: C.redBg }, "+=0.3")
+      .to(reportFull, { autoAlpha: 1 }, "<")
+      .to(oneRect, { stroke: C.red, fill: C.redBg }, "+=0.5")
+      .to(oneOpen, { autoAlpha: 1 }, "<")
+      .to(hurt, { autoAlpha: 1 }, "+=0.2")
+      .to([one, oneOpen, hurt], { autoAlpha: 0, duration: 0.3 }, "+=1")
+      .to(two, { autoAlpha: 1 })
+      .to(chatDots, { autoAlpha: 1, duration: 0.05, stagger: 0.25 })
+      .to(chatDots, { x: 166, duration: 0.7, ease: "none", stagger: 0.25 }, "<")
+      .to(chatDots, { autoAlpha: 0, duration: 0.1, stagger: 0.25 }, "<0.65")
+      .to(helped, { autoAlpha: 1 }, "<");
+
+    step();
+    fade(sKinds);
+    tl.to(sBucket, { autoAlpha: 1, duration: 0.3 });
+    tokens.forEach((t, k) => {
+      tl.to(t, { autoAlpha: 1, duration: 0.05 })
+        .to(t, { x: slots[k][0] - 250, y: slots[k][1] - 183, duration: 0.25, ease: "power1.in" });
+    });
+    tl.to(size, { autoAlpha: 1, duration: 0.3 })
+      .to([rate, sink], { autoAlpha: 1 });
+    drips.forEach((d, k) => {
+      tl.to(d, { autoAlpha: 1, duration: 0.05 }, "+=0.15")
+        .to(tokens[5 - k], { autoAlpha: 0, duration: 0.15 }, "<")
+        .to(d, { y: 66, duration: 0.45, ease: "none" }, "<")
+        .to(d, { autoAlpha: 0, duration: 0.1 });
+    });
+    refills.forEach((t, k) => {
+      tl.to(t, { autoAlpha: 1, duration: 0.05 })
+        .to(t, { x: slots[3 + k][0] - 250, y: slots[3 + k][1] - 183, duration: 0.2, ease: "power1.in" });
+    });
+    tl.to(spare, { autoAlpha: 1, duration: 0.05 })
+      .to(spare, { x: 270, duration: 0.3 })
+      .to(spare, { fill: C.red, duration: 0.2 })
+      .to(fullUp, { autoAlpha: 1, duration: 0.3 }, "<");
+    tl.to(mirror, { autoAlpha: 1 });
+
+    step();
+    fade(sBucket);
+    tl.to(sSource, { autoAlpha: 1, duration: 0.2 })
+      .to(peaky, { autoAlpha: 1 })
+      .to(even, { autoAlpha: 1 }, "+=0.3")
+      .to(long, { autoAlpha: 1 }, "+=0.4")
+      .to(causes, { autoAlpha: 1, stagger: 0.5 }, "+=0.5")
+      .to(lessHead, { autoAlpha: 1 }, "+=0.3")
+      .to(ways, { autoAlpha: 1, duration: 0.3, stagger: 0.3 });
+
+    step();
+    fade(sSource);
+    tl.to(recap, { autoAlpha: 1, stagger: 0.25 })
+      .to(last, { autoAlpha: 1 });
+  },
+});
+</script>
+</body>
+</html>

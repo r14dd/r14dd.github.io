@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Breaking isolation: running as root</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s7-12-breaking-isolation-1",
+  minutes: 7,
+  credit: "After Rice, Container Security, 2nd ed., ch. 11. The bank platform that runs model-written code is invented.",
+  steps: [
+    { title: "The script is root, inside and out",
+      text: "A bank's platform runs model-written code in containers. Nobody set a user, so the script runs as <code>root</code>. Without user namespaces that is the host's root too: list the processes on the host and the script shows up owned by root." },
+    { title: "Docker turns a normal user into root",
+      text: "The Docker daemon runs as root and creates containers on request, so an ordinary user ends up with a root process: a form of privilege escalation. If that script escapes, the attacker holds root over the host and every other container on it." },
+    { title: "Set the user ID yourself",
+      text: "You can set it with <code>USER</code> in the Dockerfile, <code>--user</code> at run time, or <code>process.user.uid</code> in the <code>config.json</code> that runc reads. Set nothing and you get root, which is what the vast majority of public images do." },
+    { title: "A setuid file can undo USER",
+      text: "The image says <code>USER analyst</code>, but its entry point is a root-owned tool with the setuid bit. Run it and the process acts as root. <code>bash</code> would hand that identity back unless started with <code>-p</code>; other setuid programs need not." },
+    { title: "no-new-privileges blocks the jump",
+      text: "Add this security option at run time and the same setuid tool leaves the script as <code>analyst</code>. It works whether the user came from <code>USER</code> or <code>--user</code>. Make it the default for every app unless you have an extremely good reason not to." },
+    { title: "Port 80 is a weak reason to be root",
+      text: "The platform's results page wants port 80. Ports under 1024 typically need <code>CAP_NET_BIND_SERVICE</code>, so images often just run the server as root. In a container it can listen on 8080 as an ordinary user, with port mapping putting it on 80 outside." },
+    { title: "Install at build time, then drop root",
+      text: "Root is fine for installing packages during the build; switch with <code>USER</code> afterwards. Installs by a running script repeat on every start, skip scanning, hide which containers hold a bad version, and break immutability (no changes once built)." },
+    { title: "Kernel tools do need real privileges",
+      text: "All containers share one kernel, so a security tool loaded into it sees every script. A kernel module needs <code>CAP_SYS_MODULE</code>, and a bug in it can crash the machine. eBPF needs at least <code>CAP_BPF</code>, and a verifier refuses programs that might crash." },
+    { title: "Rootless: root inside, ordinary user outside",
+      text: "A rootless container uses a user namespace to map an ordinary host user to root inside. The script sees itself as root and the host sees a normal user, so an escape does not automatically give host root. Docker, containerd and podman can all do it." },
+    { title: "Its capabilities stop at the namespace",
+      text: "A rootless container's capabilities count only inside its user namespace. Share the host network with <code>CAP_NET_BIND_SERVICE</code>: a normal root container can open port 80, a rootless one cannot. Most apps run fine either way, though not all images do." },
+    { title: "What to remember",
+      text: "Run as a non-root user, block new privileges, and go rootless where you can. Root inside is not an escape by itself, but runtime and kernel bugs that allow one do turn up. Next lesson: risky settings that open a way out with no bug at all." },
+  ],
+  quiz: [
+    { q: "No USER, no --user, Docker, no user namespaces. Who runs the process?",
+      options: ["Root, and it is the host's root", "The person who typed docker run", "A new unprivileged user"], answer: 0,
+      why: "The default user is root, and the host sees it as root too." },
+    { q: "USER is analyst but the entry point is setuid root. What keeps it analyst?",
+      options: ["A second USER line at the end", "The no-new-privileges option", "Passing --user analyst at run time"], answer: 1,
+      why: "It stops the setuid jump. USER or --user alone does not." },
+    { q: "The model's script needs a missing package. What do you do?",
+      options: ["Let it install as root, then drop root", "Allow installs and log the package names", "Add it to the image at build time"], answer: 2,
+      why: "Build-time packages get scanned and you know what each copy holds." },
+    { q: "A rootless container on the host network has CAP_NET_BIND_SERVICE. Port 80?",
+      options: ["It binds, since it is root inside", "No: the capability stops at its namespace", "It binds after a setuid step"], answer: 1,
+      why: "Its capabilities apply only inside its own user namespace." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, tl, step }) {
+    const mid = { anchor: "middle" };
+    const strike = (parent, x1, x2, y) => {
+      const s = line(parent, x1, y, x2, y, { stroke: C.red, sw: 2.5 });
+      gsap.set(s, { scaleX: 0, transformOrigin: "0% 50%" });
+      return s;
+    };
+
+    /* ---------- scene 0: the same process, inside and on the host ---------- */
+    const s0 = g();
+    const model = box(s0, 50, 210, 200, 84, "model", "writes a script", { stroke: C.blue, size: 18, subSize: 13 });
+    const host = g(s0);
+    rect(host, 330, 110, 820, 390, { fill: "none", rx: 14 });
+    txt(host, 350, 138, "host machine", { fill: C.muted, weight: 600 });
+    const ctr = g(s0);
+    rect(ctr, 370, 165, 390, 220, { fill: "none", stroke: C.yellow, rx: 12 });
+    txt(ctr, 386, 192, "container started with no user set", { size: 13, fill: C.yellow });
+    const script = chip(s0, 80, 330, 160, "reconcile.py", { stroke: C.blue });
+    const inside = txt(s0, 565, 320, "inside, it runs as root", { ...mid, fill: C.red, size: 18, weight: 600 });
+    const list = g(s0);
+    rect(list, 820, 165, 300, 220);
+    txt(list, 840, 192, "the host's process list", { size: 13, fill: C.muted });
+    txt(list, 840, 232, "owner", { size: 13, fill: C.muted });
+    txt(list, 940, 232, "command", { size: 13, fill: C.muted });
+    line(list, 840, 242, 1100, 242, { stroke: C.line });
+    const row = g(s0);
+    txt(row, 840, 272, "root", { size: 18, weight: 700, fill: C.red });
+    txt(row, 940, 272, "reconcile.py", { size: 15 });
+    const same = line(s0, 646, 265, 830, 265, { dash: "5 5" });
+    const sameT = txt(s0, 740, 448, "one process, two views, the same root", { ...mid, size: 17 });
+    hide(model, host, ctr, script, inside, list, row, same, sameT);
+
+    /* ---------- scene 1: the daemon, and what an escape reaches ---------- */
+    const s1 = g();
+    const who = box(s1, 60, 110, 240, 66, "a normal user", "types docker run");
+    const daemon = box(s1, 420, 110, 270, 66, "Docker daemon", "runs as root", { stroke: C.red });
+    const job = box(s1, 810, 110, 300, 66, "the script's container", "runs as root", { stroke: C.red });
+    const d1 = arrow(s1, 306, 143, 414, 143), d2 = arrow(s1, 696, 143, 804, 143);
+    const grp = txt(s1, 60, 208, "membership of the docker group is as good as root on the host", { size: 13, fill: C.muted });
+    const wall = g(s1);
+    line(wall, 60, 272, 1140, 272, { stroke: C.yellow, sw: 3 });
+    txt(wall, 60, 260, "one line of defense: the container boundary", { size: 14, fill: C.yellow });
+    const rest = g(s1);
+    rect(rest, 60, 300, 1080, 200, { fill: "none", rx: 14 });
+    txt(rest, 80, 328, "the rest of the host", { fill: C.muted, weight: 600 });
+    const things = [["every file on the host", "configs, data, keys"], ["fraud team's container", "another tenant"], ["payments container", "another tenant"]]
+      .map(([a, b], i) => box(rest, 100 + i * 350, 350, 300, 80, a, b));
+    const esc = g(s1);
+    arrow(esc, 960, 182, 960, 345, C.red);
+    txt(esc, 974, 238, "escape", { fill: C.red, size: 16, weight: 700 });
+    const all = txt(s1, 600, 472, "root reaches all of it", { ...mid, fill: C.red, size: 17, weight: 600 });
+    hide(who, daemon, job, d1, d2, grp, wall, rest, esc, all);
+
+    /* ---------- scene 2: where the user ID comes from ---------- */
+    const s2 = g();
+    const srcHead = txt(s2, 70, 96, "who sets the user", { fill: C.muted, weight: 600 });
+    const srcs = [["USER analyst", "Dockerfile, built into the image"],
+                  ["docker run --user 4000", "at run time, overrides the image"],
+                  ["process.user.uid", "runc: config.json in the bundle"]]
+      .map(([a, b], i) => box(s2, 70, 112 + i * 86, 380, 66, a, b));
+    const into = [145, 231, 317].map((y, i) => arrow(s2, 456, y, 754, 215 + i * 16, C.green));
+    const asUser = box(s2, 760, 198, 360, 66, "script runs as that user", "not root", { stroke: C.green });
+    const none = g(s2);
+    box(none, 70, 420, 380, 66, "none of them set", "most public images have no USER", { stroke: C.red });
+    arrow(none, 456, 453, 754, 453, C.red);
+    box(none, 760, 420, 360, 66, "script runs as root", "the default", { stroke: C.red });
+    hide(srcHead, srcs, into, asUser, none);
+
+    /* ---------- scene 3 (steps 4 and 5): setuid, then the block ---------- */
+    const s3 = g();
+    const img = g(s3);
+    rect(img, 60, 110, 370, 320, { fill: "none", rx: 12 });
+    txt(img, 80, 140, "the platform's image", { fill: C.muted, weight: 600 });
+    box(img, 90, 160, 310, 60, "USER analyst", "who it should run as", { stroke: C.green });
+    box(img, 90, 236, 310, 60, "ENTRYPOINT runner", "what starts first");
+    const file = box(s3, 90, 326, 310, 76, "the file runner", "owned by root, setuid bit set", { stroke: C.yellow });
+    const proc = g(s3);
+    rect(proc, 780, 160, 360, 242, { rx: 12 });
+    txt(proc, 800, 192, "the running process", { fill: C.muted, weight: 600 });
+    txt(proc, 800, 248, "real user ID");
+    txt(proc, 1110, 248, "analyst", { anchor: "end", fill: C.green, size: 18, weight: 600 });
+    line(proc, 800, 280, 1120, 280, { stroke: C.line });
+    txt(proc, 800, 340, "effective user ID");
+    txt(proc, 800, 362, "what it acts as", { size: 12, fill: C.muted });
+    const effA = txt(s3, 1110, 344, "analyst", { anchor: "end", fill: C.green, size: 18, weight: 600 });
+    const effR = txt(s3, 1110, 344, "root", { anchor: "end", fill: C.red, size: 22, weight: 700 });
+    const jump = arrow(s3, 406, 364, 774, 338, C.red);
+    const jumpT = txt(s3, 600, 396, "takes the file owner's identity", { ...mid, size: 14, fill: C.red });
+    const bashT = txt(s3, 600, 482, "bash has a check that drops this; a different entry point may not", { ...mid, size: 14, fill: C.muted });
+    const stub = arrow(s3, 406, 364, 556, 353, C.red);
+    const gate = g(s3);
+    rect(gate, 566, 290, 26, 120, { fill: C.greenBg, stroke: C.green, rx: 4 });
+    txt(gate, 579, 276, "no-new-privileges", { ...mid, fill: C.green, weight: 600 });
+    txt(gate, 540, 344, "✕", { ...mid, fill: C.red, size: 22, weight: 700 });
+    const spell = g(s3);
+    txt(spell, 330, 462, "Docker", { ...mid, size: 13, fill: C.muted });
+    chip(spell, 170, 474, 320, "--security-opt no-new-privileges", { stroke: C.green });
+    txt(spell, 810, 462, "Kubernetes pod spec", { ...mid, size: 13, fill: C.muted });
+    chip(spell, 610, 474, 400, "securityContext.allowPrivilegeEscalation: false", { stroke: C.green });
+    hide(img, file, proc, effA, effR, jump, jumpT, bashT, stub, gate, spell);
+
+    /* ---------- scene 4: port 80 ---------- */
+    const s4 = g();
+    const old = g(s4);
+    box(old, 60, 130, 360, 66, "server running as root", "so that it can open port 80", { stroke: C.red });
+    const oldX = strike(s4, 154, 326, 155);
+    const hp = box(s4, 60, 300, 190, 76, "host port 80", "what users reach");
+    const mapA = g(s4);
+    arrow(mapA, 256, 338, 444, 338);
+    txt(mapA, 335, 326, "port mapping", { ...mid, size: 13, fill: C.muted });
+    const srv = g(s4);
+    rect(srv, 430, 260, 300, 150, { fill: "none", stroke: C.yellow, rx: 12 });
+    txt(srv, 446, 286, "container", { size: 13, fill: C.yellow });
+    box(srv, 450, 302, 260, 72, "server, ordinary user", "listens on 8080", { stroke: C.green });
+    const altHead = txt(s4, 790, 150, "other ways to stay non-root", { weight: 600 });
+    const alts = [["setcap on the executable", "breaks if the runtime drops all capabilities"],
+                  ["sysctl unprivileged_port_start = 0", "any user can open low ports; Docker default"],
+                  ["an unprivileged image", "from the vendor, Chainguard, Bitnami, distroless"]]
+      .map(([a, b], i) => box(s4, 790, 168 + i * 94, 350, 76, a, b));
+    hide(old, hp, mapA, srv, altHead, alts);
+
+    /* ---------- scene 5: build time against run time ---------- */
+    const s5 = g();
+    const bHead = txt(s5, 60, 100, "build time: root is fine here", { weight: 600, fill: C.green });
+    const build = [["install packages", "as root"], ["scan the image", "known vulnerabilities"], ["USER analyst", "a later step"]].map(([a, b], i) => {
+      const o = g(s5), x = 60 + i * 300;
+      box(o, x, 118, 240, 62, a, b, i === 2 ? { stroke: C.green } : {});
+      if (i) arrow(o, x - 54, 149, x - 6, 149);
+      return o;
+    });
+    const shipped = g(s5);
+    arrow(shipped, 906, 149, 954, 149);
+    box(shipped, 960, 118, 180, 62, "one image", "same everywhere", { stroke: C.green });
+    const rHead = g(s5);
+    line(rHead, 60, 232, 1140, 232, { stroke: C.line });
+    txt(rHead, 60, 268, "run time: each copy of the script installs for itself", { weight: 600, fill: C.red });
+    const copies = ["library, version 2.1", "library, version 2.4", "library, version ?"].map((s, i) => {
+      const o = g(s5), x = 60 + i * 370;
+      rect(o, x, 286, 340, 96);
+      txt(o, x + 16, 312, "container " + (i + 1), { size: 13, fill: C.muted });
+      chip(o, x + 40, 330, 260, "installs " + s, { stroke: C.red });
+      return o;
+    });
+    const crosses = copies.map((_, i) => txt(s5, 380 + i * 370, 314, "✕", { anchor: "end", fill: C.red, size: 20, weight: 700 }));
+    const unknown = txt(s5, 600, 418, "never scanned, and no list of which copy holds which version", { ...mid, fill: C.red });
+    const ro = g(s5);
+    chip(ro, 120, 456, 340, "--read-only, or readOnly in a pod spec", { stroke: C.green });
+    txt(ro, 480, 476, "makes installing code harder, if the app can run that way", { size: 14, fill: C.muted });
+    hide(bHead, build, shipped, rHead, copies, crosses, unknown, ro);
+
+    /* ---------- scene 6: kernel modules and eBPF ---------- */
+    const s6 = g();
+    const jobs = [280, 500, 720].map((x, i) => box(s6, x, 110, 200, 66, "script " + (i + 1), "its own container"));
+    const kern = g(s6);
+    rect(kern, 60, 390, 1080, 66, { rx: 6 });
+    txt(kern, 600, 429, "one kernel, shared by every container on the host", { ...mid, weight: 600, size: 16 });
+    const links = [380, 600, 820].map((x) => line(s6, x, 178, x, 388, { dash: "5 5" }));
+    const mod = g(s6);
+    box(mod, 60, 208, 250, 66, "kernel module", "needs CAP_SYS_MODULE");
+    txt(mod, 185, 306, "a bug can crash the machine", { ...mid, size: 14, fill: C.red });
+    arrow(mod, 185, 320, 185, 386);
+    const bpf = g(s6);
+    box(bpf, 890, 196, 250, 66, "eBPF program", "CAP_BPF, often with more");
+    arrow(bpf, 1015, 264, 1015, 292);
+    const ver = g(s6);
+    box(ver, 890, 296, 250, 62, "verifier", "checks every path first", { stroke: C.yellow });
+    arrow(ver, 1015, 360, 1015, 386);
+    const sees = txt(s6, 600, 92, "code loaded in the kernel sees all of them", { ...mid, fill: C.yellow, weight: 600 });
+    const paths = txt(s6, 600, 492, "such tools may also need host paths mounted, such as /lib/modules or /sys/fs/bpf", { ...mid, size: 14, fill: C.muted });
+    const own = txt(s6, 600, 524, "your own application code: a non-root user, or a user namespace", { ...mid, size: 14, fill: C.green });
+    hide(jobs, kern, links, mod, bpf, ver, sees, paths, own);
+
+    /* ---------- scene 7: rootless ---------- */
+    const s7 = g();
+    function view(x, title, who2, sub, color) {
+      const o = g(s7);
+      rect(o, x, 110, 400, 180, { rx: 12, stroke: color });
+      txt(o, x + 200, 140, title, { ...mid, fill: C.muted, weight: 600 });
+      chip(o, x + 110, 160, 180, "reconcile.py", { stroke: C.blue });
+      txt(o, x + 200, 236, who2, { ...mid, size: 22, weight: 700, fill: color });
+      txt(o, x + 200, 264, sub, { ...mid, size: 13, fill: C.muted });
+      return o;
+    }
+    const vIn = view(80, "what the container sees", "root", "user ID 0 inside", C.yellow);
+    const vOut = view(720, "what the host sees", "an ordinary user", "a regular non-root account", C.green);
+    const map = g(s7);
+    arrow(map, 486, 200, 714, 200, C.yellow);
+    txt(map, 600, 186, "user namespace", { ...mid, fill: C.yellow, weight: 600 });
+    txt(map, 600, 224, "maps one to the other", { ...mid, size: 13, fill: C.muted });
+    const ifT = txt(s7, 80, 368, "if the script escapes:", { weight: 600 });
+    const lands = box(s7, 320, 330, 330, 66, "it is still that ordinary user", "on the host", { stroke: C.green });
+    const noRoot = box(s7, 720, 330, 330, 66, "host root", "not handed over automatically", { stroke: C.red });
+    const noX = strike(s7, 844, 926, 355);
+    const who3 = txt(s7, 600, 456, "podman's rootless support is long-standing, and it needs no privileged daemon", { ...mid, size: 14, fill: C.muted });
+    const k8s = txt(s7, 600, 488, "Kubernetes: a non-root workload is a different thing from rootless components (still Alpha)", { ...mid, size: 14, fill: C.muted });
+    hide(vIn, vOut, map, ifT, lands, noRoot, who3, k8s);
+
+    /* ---------- scene 8: capabilities inside the namespace ---------- */
+    const s8 = g();
+    const port = box(s8, 490, 90, 220, 64, "host port 80", "host network, shared");
+    const norm = g(s8);
+    rect(norm, 100, 260, 390, 150, { rx: 12 });
+    txt(norm, 120, 290, "normal container, runs as root", { weight: 600 });
+    chip(norm, 150, 330, 290, "CAP_NET_BIND_SERVICE", { stroke: C.yellow });
+    const okA = g(s8);
+    arrow(okA, 295, 256, 484, 130, C.green);
+    txt(okA, 340, 184, "can bind", { anchor: "end", fill: C.green, weight: 600 });
+    const ns = g(s8);
+    const nsBox = rect(ns, 700, 226, 440, 206, { fill: "none", stroke: C.yellow, rx: 14 });
+    nsBox.setAttribute("stroke-dasharray", "8 6");
+    txt(ns, 718, 250, "its user namespace", { size: 13, fill: C.yellow });
+    rect(ns, 725, 266, 390, 144, { rx: 12 });
+    txt(ns, 745, 296, "rootless container, root inside", { weight: 600 });
+    chip(ns, 775, 336, 290, "CAP_NET_BIND_SERVICE", { stroke: C.yellow });
+    const noA = g(s8);
+    arrow(noA, 905, 224, 836, 182, C.red);
+    txt(noA, 822, 180, "✕", { ...mid, fill: C.red, size: 22, weight: 700 });
+    txt(noA, 870, 180, "cannot bind", { fill: C.red, weight: 600 });
+    const good = txt(s8, 600, 478, "it can look like root yet cannot reboot the machine or change the time", { ...mid, size: 14, fill: C.green });
+    const files = txt(s8, 600, 512, "catch: file access can differ unless the filesystem can remap ownership", { ...mid, size: 14, fill: C.muted });
+    hide(port, norm, okA, ns, noA, good, files);
+
+    /* ---------- scene 9: recap (above y = 200; the quiz covers the rest) ---------- */
+    const s9 = g();
+    const recap = ["run as a non-root user", "set no-new-privileges", "go rootless where you can"].map((s, i) => {
+      const o = g(s9), x = 100 + i * 345;
+      rect(o, x, 88, 310, 62, { stroke: C.green });
+      txt(o, x + 155, 125, s, { ...mid, size: 17, weight: 600 });
+      return o;
+    });
+    const next = txt(s9, 600, 186, "next: --privileged, sensitive mounts, the Docker socket", { ...mid, fill: C.yellow, weight: 600 });
+    hide(recap, next);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to(model, { autoAlpha: 1 }, "<")
+      .to([host, ctr], { autoAlpha: 1, stagger: 0.2 })
+      .to(script, { autoAlpha: 1, duration: 0.3 })
+      .to(script, { x: 405, y: -90, duration: 1, ease: "power2.inOut" })
+      .to(inside, { autoAlpha: 1 }, "+=0.2")
+      .to([list, same], { autoAlpha: 1 }, "+=0.5")
+      .to(row, { autoAlpha: 1 }, "+=0.3")
+      .to(sameT, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(s0, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([who, d1, daemon, d2, job], { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(grp, { autoAlpha: 1 })
+      .to([wall, rest], { autoAlpha: 1 }, "+=0.3")
+      .to(esc, { autoAlpha: 1 }, "+=0.7")
+      .to(things.map((b) => b._rect), { stroke: C.red, fill: C.redBg, duration: 0.4, stagger: 0.25 })
+      .to(all, { autoAlpha: 1 });
+
+    step();
+    tl.to(s1, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(srcHead, { autoAlpha: 1, duration: 0.3 })
+      .to(srcs, { autoAlpha: 1, duration: 0.4, stagger: 0.45 })
+      .to([...into, asUser], { autoAlpha: 1, duration: 0.3, stagger: 0.15 }, "+=0.2")
+      .to(none, { autoAlpha: 1 }, "+=1");
+
+    step();
+    tl.to(s2, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([img, file], { autoAlpha: 1, stagger: 0.3 })
+      .to([proc, effA], { autoAlpha: 1 }, "+=0.4")
+      .to([jump, jumpT], { autoAlpha: 1 }, "+=0.8")
+      .to(effA, { autoAlpha: 0, duration: 0.25 }, "+=0.2")
+      .to(effR, { autoAlpha: 1, duration: 0.3 })
+      .to(bashT, { autoAlpha: 1 }, "+=0.5");
+
+    step();
+    tl.to([jumpT, bashT, jump], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(gate, { autoAlpha: 1 }, "+=0.2")
+      .to(stub, { autoAlpha: 1 }, "+=0.3")
+      .to(effR, { autoAlpha: 0, duration: 0.25 }, "+=0.3")
+      .to(effA, { autoAlpha: 1, duration: 0.3 })
+      .to(spell, { autoAlpha: 1 }, "+=0.7");
+
+    step();
+    tl.to(s3, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(old, { autoAlpha: 1 })
+      .to(hp, { autoAlpha: 1 }, "+=0.6")
+      .to(oldX, { scaleX: 1, duration: 0.4 })
+      .to([srv, mapA], { autoAlpha: 1, stagger: 0.4 })
+      .to([altHead, ...alts], { autoAlpha: 1, duration: 0.35, stagger: 0.45 }, "+=0.7");
+
+    step();
+    tl.to(s4, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([bHead, ...build, shipped], { autoAlpha: 1, duration: 0.3, stagger: 0.25 })
+      .to(rHead, { autoAlpha: 1 }, "+=0.5")
+      .to(copies, { autoAlpha: 1, duration: 0.3, stagger: 0.3 })
+      .to(unknown, { autoAlpha: 1 }, "+=0.2")
+      .to(crosses, { autoAlpha: 1, duration: 0.25, stagger: 0.15 }, "+=0.5")
+      .to(ro, { autoAlpha: 1 });
+
+    step();
+    tl.to(s5, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([...jobs, kern], { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to(links, { autoAlpha: 1, duration: 0.2 })
+      .to(mod, { autoAlpha: 1 }, "+=0.3")
+      .to(bpf, { autoAlpha: 1 }, "+=0.7")
+      .to(ver, { autoAlpha: 1 }, "+=0.3")
+      .to(links, { stroke: C.yellow, duration: 0.3, stagger: 0.15 }, "+=0.4")
+      .to(sees, { autoAlpha: 1 }, "<")
+      .to([paths, own], { autoAlpha: 1, stagger: 0.5 }, "+=0.5");
+
+    step();
+    tl.to(s6, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(vIn, { autoAlpha: 1 })
+      .to(map, { autoAlpha: 1 }, "+=0.3")
+      .to(vOut, { autoAlpha: 1 })
+      .to([ifT, lands], { autoAlpha: 1 }, "+=0.8")
+      .to(noRoot, { autoAlpha: 1 }, "+=0.3")
+      .to(noX, { scaleX: 1, duration: 0.4 })
+      .to([who3, k8s], { autoAlpha: 1, stagger: 0.5 }, "+=0.5");
+
+    step();
+    tl.to(s7, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(port, { autoAlpha: 1 })
+      .to([norm, ns], { autoAlpha: 1, stagger: 0.3 })
+      .to(okA, { autoAlpha: 1 }, "+=0.5")
+      .to(noA, { autoAlpha: 1 }, "+=0.8")
+      .to([good, files], { autoAlpha: 1, stagger: 0.7 }, "+=0.6");
+
+    step();
+    tl.to(s8, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 })
+      .to(next, { autoAlpha: 1 }, "+=0.3");
+  },
+});
+</script>
+</body>
+</html>

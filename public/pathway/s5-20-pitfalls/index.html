@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Three pitfalls</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s5-20-pitfalls",
+  minutes: 6,
+  credit: "After Richards, Ford & Gandhi, Software Architecture Patterns, Antipatterns, and Pitfalls, ch. 20, 21, 24. The bank's access-request platform is invented.",
+  steps: [
+    { title: "“No caches. I was burned once.”",
+      text: "Role lookups in a bank's access-request tool are slow, and the team proposes a cache. The architect once saw a cache serve revoked permissions, and says no. This is stage 4's frozen caveman: an old incident is the only input." },
+    { title: "What the veto skips",
+      text: "Going straight from memory to verdict skips the trade-off analysis, so today's requirements, tools and risks are never weighed. Debt builds up, the system misses capabilities it needs, and decisions like this are very expensive to undo." },
+    { title: "Let experience inform, not decide",
+      text: "Keep the lesson, then analyse today's case. That takes breadth: knowing a little about many things. Spend 20 minutes a day learning, and keep a personal technology radar. It is not free: you give up some hard-won depth." },
+    { title: "Grains of sand: services cut too small",
+      text: "Granularity is how much one service does. Here every function got its own: request, approval, status, audit. Each owns its data inside a <em>bounded context</em> that no other service can touch, so the links between the tables are lost." },
+    { title: "One click, four commits",
+      text: "Filing a request is now a distributed transaction: each service commits alone. When the last one fails, the orchestrator sends <em>compensating updates</em> to undo the rest. Nothing guarantees that those will work." },
+    { title: "Start coarse, split for a reason",
+      text: "Begin with coarser services; splitting later is easier than merging. Split when the reasons to split outweigh the reasons to stay together. Here, one transaction and linked data say stay. The price: more to test and riskier deploys." },
+    { title: "Microservice all the things",
+      text: "Zoom out to the whole platform. The plan makes every part microservices: staff requests, role catalogue, provisioning, audit reports. Nobody asked which parts need it. Grains of sand is about size; this is about how far the style spreads." },
+    { title: "Paid everywhere, useful in one place",
+      text: "Staff requests change weekly and spike on Monday mornings, so small services pay off there. The other three rarely change and see light load. They get only the downside: cost, complexity and data that is harder to keep consistent." },
+    { title: "Domain services first, then split",
+      text: "Start service-based: one coarse service per domain, and the UI and database can stay whole. Measure how often each changes, whether it scales and how it fails, then split what falls short. Coarse services tolerate faults less well." },
+    { title: "The three, side by side",
+      text: "One is about how you decide, one about how big a service is, one about how much of the system becomes microservices. The two service pitfalls share a habit: begin coarse, and split only when something justifies it." },
+    { title: "What to remember",
+      text: "Each of these looks bad early, and people still fall in. Ask what today's case needs before you repeat an old answer or cut another service. Then try the four questions." },
+  ],
+  quiz: [
+    { q: "A cache once burned you. A new design could use one. What now?",
+      options: ["Veto it: you have seen how this ends", "Let the incident inform a fresh trade-off analysis", "Drop the memory: old incidents no longer matter"], answer: 1,
+      why: "Experience informs the call. Today's requirements decide it." },
+    { q: "Why does spreading one access request over four services hurt?",
+      options: ["The four services can no longer be deployed apart", "Each service has to read the others' tables directly", "Linked data is cut apart and one action needs many commits"], answer: 2,
+      why: "Foreign keys vanish, and compensating updates may not work." },
+    { q: "Which is a reason to keep two behaviours in one service?",
+      options: ["Their updates must succeed or fail together", "One of them holds far more sensitive data", "One of them changes far more often"], answer: 0,
+      why: "One service can wrap both updates in one database transaction." },
+    { q: "A new platform has four domains. One changes weekly. Where to start?",
+      options: ["Microservices for all four, so they match", "Domain services for all four, then split what needs it", "One monolith that is never split"], answer: 1,
+      why: "Split only the parts that need what microservices give." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, prepDraw, tl, step }) {
+    const cross = (parent, x, y, size = 20) => txt(parent, x, y, "✕", { anchor: "middle", fill: C.red, size, weight: 700 });
+    const dashed = (parent, x, y, w, h, color) => {
+      const r = rect(parent, x, y, w, h, { fill: "none", stroke: color, rx: 12 });
+      r.setAttribute("stroke-dasharray", "7 6");
+      return r;
+    };
+
+    /* ---------- the tracker: the same three parts for every pitfall. It stays on stage for steps 1 to 9. ---------- */
+    const sTrack = g();
+    const names = ["Pitfall 1: frozen caveman", "Pitfall 2: grains of sand", "Pitfall 3: microservice all the things"]
+      .map((s) => txt(sTrack, 40, 93, s, { size: 17, weight: 600 }));
+    const parts = ["symptom", "damage", "way out"].map((s, i) => {
+      const c = chip(sTrack, 770 + i * 137, 72, 115, s);
+      if (i) arrow(sTrack, 770 + i * 137 - 20, 87, 770 + i * 137 - 3, 87);
+      return c;
+    });
+    hide(sTrack, names);
+    /* Light up part k. Added at the given timeline position. */
+    const mark = (k) => parts.forEach((c, j) => {
+      tl.to(c._rect, { stroke: j === k ? C.yellow : C.line, fill: j === k ? C.yellowBg : C.panel, duration: 0.3 }, "<")
+        .to(c._text, { fill: j === k ? C.yellow : C.muted, duration: 0.3 }, "<");
+    });
+
+    /* ---------- scene 0: the veto ---------- */
+    const sVeto = g();
+    const slow = box(sVeto, 60, 200, 300, 72, "role lookups are slow", "every access request waits on them");
+    const prop = box(sVeto, 450, 200, 300, 72, "team: “cache them”", "a proposal for today's problem");
+    const veto = box(sVeto, 840, 200, 300, 72, "architect: “No caches.”", "nothing compared", { stroke: C.red, ink: C.red });
+    const va1 = arrow(sVeto, 366, 236, 444, 236), va2 = arrow(sVeto, 756, 236, 834, 236);
+    const memory = note(sVeto, 870, 372, "years ago: a cache kept serving permissions that had been revoked", { w: 240, h: 80, tilt: -1.5 });
+    const va3 = arrow(sVeto, 990, 364, 990, 280, C.yellow);
+    const only = txt(sVeto, 850, 416, "the only thing that was weighed", { anchor: "end", fill: C.yellow });
+    hide(slow, prop, veto, va1, va2, memory, va3, only);
+
+    /* ---------- scene 1: what is bypassed, and what follows ---------- */
+    const sSkip = g();
+    const past = box(sSkip, 60, 130, 220, 54, "old incident", null, { stroke: C.yellow });
+    const call = box(sSkip, 920, 130, 220, 54, "decision", null, { stroke: C.red });
+    const jump = arrow(sSkip, 286, 157, 914, 157, C.red);
+    const jumpLabel = txt(sSkip, 600, 145, "straight from memory to verdict", { anchor: "middle", fill: C.red });
+    const skipped = ["requirements", "today's tools", "pros and cons", "current risks"]
+      .map((s, i) => chip(sSkip, 190 + i * 210, 222, 190, s));
+    const strikes = skipped.map((_, i) => {
+      const s = line(sSkip, 205 + i * 210, 237, 365 + i * 210, 237, { stroke: C.red, sw: 2.5 });
+      gsap.set(s, { scaleX: 0, transformOrigin: "0% 50%" });
+      return s;
+    });
+    const never = txt(sSkip, 600, 280, "the analysis that never happens", { anchor: "middle", fill: C.muted, size: 13 });
+    const chain = [["architectural and technical debt", 60], ["a capability is missing", 460], ["very costly to undo", 860]]
+      .map(([s, x]) => box(sSkip, x, 330, 280, 60, s, null, { stroke: C.red }));
+    const links = [arrow(sSkip, 346, 360, 454, 360), arrow(sSkip, 746, 360, 854, 360)];
+    const hurt = ["lost revenue", "let-down customers", "damaged brand", "poor developer life", "people leave"]
+      .map((s, i) => chip(sSkip, 60 + i * 220, 450, 200, s, { stroke: C.dimRed }));
+    hide(past, call, jump, jumpLabel, skipped, never, chain, links, hurt);
+
+    /* ---------- scene 2: the knowledge pyramid and the radar ---------- */
+    const sWide = g();
+    /* apex (310,130), base y = 490; half-width grows 0.72 per unit of height */
+    const hw = (y) => (y - 130) * 0.72;
+    const band = (a, b) => `${310 - hw(a)},${a} ${310 + hw(a)},${a} ${310 + hw(b)},${b} ${310 - hw(b)},${b}`;
+    const top = el("polygon", { points: band(130, 270), fill: C.panel, stroke: C.muted, "stroke-width": 1.5 }, sWide);
+    const mid = el("polygon", { points: band(270, 350), fill: C.greenBg, stroke: C.green, "stroke-width": 1.5 }, sWide);
+    const low = el("polygon", { points: band(350, 490), fill: C.panel, stroke: C.line, "stroke-width": 1.5 }, sWide);
+    const tTop = txt(sWide, 310, 247, "you know", { anchor: "middle", weight: 600 });
+    const tMid = txt(sWide, 310, 316, "you know you don't know", { anchor: "middle", fill: C.green, weight: 600 });
+    const tLow = txt(sWide, 310, 440, "you don't know you don't know", { anchor: "middle", fill: C.muted });
+    const grow = txt(sWide, 310, 518, "widen the middle: breadth", { anchor: "middle", fill: C.green });
+    const price = txt(sWide, 420, 178, "the price: some depth", { fill: C.yellow });
+    const habit = box(sWide, 640, 135, 500, 56, "20 minutes a day", "learn something new, or dig into one topic");
+    const radarHead = txt(sWide, 640, 232, "your own technology radar", { weight: 600, size: 17 });
+    const rings = [["Adopt", "proven, being taken up widely"], ["Trial", "gaining ground, try it on a low-risk pilot"],
+                   ["Assess", "worth exploring later"], ["Hold", "do not use for new projects"]].map(([a, b], i) => {
+      const o = g(sWide), y = 248 + i * 50;
+      rect(o, 640, y, 500, 40);
+      txt(o, 658, y + 25, a, { weight: 600 });
+      txt(o, 740, y + 25, b, { fill: C.muted, size: 14 });
+      return o;
+    });
+    const again = txt(sWide, 640, 474, "look at it again every six months", { fill: C.muted, size: 14 });
+    hide(top, mid, low, tTop, tMid, tLow, grow, price, habit, radarHead, rings, again);
+
+    /* ---------- scene 3: one record cut into four services ---------- */
+    const sCut = g();
+    const oneFrame = g(sCut);
+    dashed(oneFrame, 230, 180, 740, 215, C.green);
+    txt(oneFrame, 600, 165, "one access request, one database", { anchor: "middle", fill: C.green, weight: 600 });
+    txt(oneFrame, 600, 432, "foreign keys tie three tables to the request", { anchor: "middle", fill: C.muted });
+    const keys = g(sCut);
+    const arcs = [[512.5, 325, 265], [684.5, 340.5, 230], [856.5, 356, 195]].map(([from, to, cy]) =>
+      prepDraw(el("path", { d: `M ${from} 330 C ${from} ${cy}, ${to} ${cy}, ${to} 330`, fill: "none", stroke: C.green, "stroke-width": 2 }, keys)));
+    const owners = ["Request service", "Approval service", "Status service", "Audit service"].map((s, i) => {
+      const o = g(sCut), x = 60 + i * 285;
+      dashed(o, x, 255, 225, 175, C.yellow);
+      txt(o, x + 112, 292, s, { anchor: "middle", weight: 600 });
+      txt(o, x + 112, 410, "its own data", { anchor: "middle", fill: C.muted, size: 13 });
+      return o;
+    });
+    const tables = ["request", "approvals", "status", "audit trail"].map((s, i) => {
+      const t = box(sCut, 90 + i * 285, 330, 165, 50, s);
+      gsap.set(t, { x: 168 - i * 113 });
+      return t;
+    });
+    const breaks = [315, 600, 885].map((x) => cross(sCut, x, 362));
+    const gone = txt(sCut, 600, 480, "the database can no longer enforce the links", { anchor: "middle", fill: C.red, size: 17 });
+    hide(oneFrame, keys, owners, tables, breaks, gone);
+
+    /* ---------- scene 4: the distributed transaction ---------- */
+    const sTx = g();
+    const orch = box(sTx, 470, 125, 260, 58, "orchestrator", "treats four commits as one", { stroke: C.blue });
+    const svcs = ["Request", "Approval", "Status", "Audit"].map((s, i) => box(sTx, 60 + i * 285, 285, 225, 60, s, "service"));
+    const calls = [0, 1, 2, 3].map((i) => arrow(sTx, 510 + i * 60, 188, 172 + i * 285, 278));
+    const done = [0, 1, 2].map((i) => txt(sTx, 172 + i * 285, 375, "committed", { anchor: "middle", fill: C.green, weight: 600 }));
+    const failed = txt(sTx, 1027, 375, "fails", { anchor: "middle", fill: C.red, weight: 600 });
+    const undo = [0, 1, 2].map((i) => chip(sTx, 80 + i * 285, 405, 185, "compensate: undo", { stroke: C.yellow }));
+    const undone = [0, 1].map((i) => txt(sTx, 172 + i * 285, 465, "undone", { anchor: "middle", fill: C.muted }));
+    const stuck = txt(sTx, 742, 465, "the undo fails too", { anchor: "middle", fill: C.red, weight: 600 });
+    const left = txt(sTx, 600, 520, "left behind: a status for a request that no longer exists", { anchor: "middle", fill: C.red, size: 17 });
+    hide(orch, svcs, calls, done, failed, undo, undone, stuck, left);
+
+    /* ---------- scene 5: split or keep together ---------- */
+    const sWeigh = g();
+    const lHead = txt(sWeigh, 60, 145, "reasons to split", { weight: 600, size: 17 });
+    const splits = ["jobs that have little in common", "one part changes far more often", "parts need very different scale",
+                    "one part keeps crashing", "one part holds sensitive data", "new variants keep being added"]
+      .map((s, i) => chip(sWeigh, 60, 162 + i * 46, 300, s, { h: 34, size: 14 }));
+    const rHead = txt(sWeigh, 1140, 145, "reasons to keep together", { anchor: "end", weight: 600, size: 17 });
+    const keeps = ["one database transaction", "data that is linked", "much shared, changing code", "steps that need a workflow"]
+      .map((s, i) => chip(sWeigh, 840, 162 + i * 46, 300, s, { h: 34, size: 14 }));
+    const coarse = box(sWeigh, 470, 240, 260, 80, "access requests", "start as one coarse service", { stroke: C.green, size: 17, subSize: 13 });
+    const pulls = [arrow(sWeigh, 836, 179, 736, 258, C.yellow), arrow(sWeigh, 836, 225, 736, 272, C.yellow)];
+    const stays = txt(sWeigh, 600, 356, "stays one service", { anchor: "middle", fill: C.green, weight: 600, size: 17 });
+    const cost = txt(sWeigh, 600, 496, "the price of coarse: a wider test scope and a riskier deploy", { anchor: "middle", fill: C.yellow });
+    hide(lHead, splits, rHead, keeps, coarse, pulls, stays, cost);
+
+    /* ---------- scene 6: everything is a microservice. Columns line up with scenes 7 and 8. ---------- */
+    const DOMAINS = ["staff requests", "role catalogue", "provisioning", "audit reports"];
+    const sAll = g();
+    const plan = txt(sAll, 600, 148, "the plan: every part of the platform is microservices", { anchor: "middle", fill: C.muted });
+    const areas = DOMAINS.map((s, i) => {
+      const o = g(sAll), x = 60 + i * 285;
+      rect(o, x, 175, 225, 260, { fill: "none" });
+      txt(o, x + 112, 463, s, { anchor: "middle", weight: 600 });
+      return o;
+    });
+    const grains = [];
+    for (let k = 0; k < 9; k++) for (let i = 0; i < 4; i++) {
+      grains.push(rect(sAll, 76 + i * 285 + (k % 3) * 68, 193 + Math.floor(k / 3) * 82, 58, 60, { stroke: C.yellow, rx: 6 }));
+    }
+    const each = txt(sAll, 600, 512, "each square is a service that owns its own data", { anchor: "middle", fill: C.muted, size: 14 });
+    hide(plan, areas, grains, each);
+
+    /* ---------- scene 7: who gains, who only pays ---------- */
+    const sPay = g();
+    const heads = DOMAINS.map((s, i) => box(sPay, 60 + i * 285, 122, 225, 60, s,
+      i ? "rarely changes, light load" : "weekly changes, Monday rush", i ? {} : { stroke: C.green }));
+    const gains = DOMAINS.map((_, i) => chip(sPay, 60 + i * 285, 198, 225, i ? "nothing gained" : "ships fast, scales",
+      i ? { stroke: C.line, ink: C.muted } : { stroke: C.green, fill: C.greenBg }));
+    const piles = ["licence fees", "data modelling", "complexity", "consistency problems"].map((s, k) =>
+      DOMAINS.map((_, i) => chip(sPay, 60 + i * 285, 414 - k * 46, 225, s, { stroke: C.dimRed, fill: C.redBg, h: 38 })));
+    const verdict = [
+      txt(sPay, 172, 490, "cost, repaid", { anchor: "middle", fill: C.green, weight: 600 }),
+      ...[1, 2, 3].map((i) => txt(sPay, 172 + i * 285, 490, "cost only", { anchor: "middle", fill: C.red, weight: 600 })),
+    ];
+    hide(heads, gains, piles, verdict);
+
+    /* ---------- scene 8: service-based first, then split one domain ---------- */
+    const sFirst = g();
+    const ui = box(sFirst, 60, 120, 1080, 40, "one user interface");
+    const domains = DOMAINS.map((s, i) => box(sFirst, 60 + i * 285, 195, 225, 80, s, "one domain service", { stroke: C.green }));
+    const measured = [["changes weekly", "Monday rush"], ["rarely changes"], ["rarely changes"], ["rarely changes"]].map((lines, i) => {
+      const o = g(sFirst);
+      lines.forEach((s, k) => txt(o, 172 + i * 285, 308 + k * 22, s, { anchor: "middle", size: 14, fill: i ? C.muted : C.yellow }));
+      return o;
+    });
+    const db = rect(sFirst, 60, 424, 1080, 44);
+    const dbName = txt(sFirst, 600, 451, "one database", { anchor: "middle", weight: 600, size: 14 });
+    const micro = ["role search", "access request", "reminders"].map((s, i) =>
+      box(sFirst, 60, 195 + i * 71, 225, 58, s, "microservice, own data", { stroke: C.yellow }));
+    const stay = txt(sFirst, 742, 366, "these three stay as they are", { anchor: "middle", fill: C.green });
+    const watch = txt(sFirst, 600, 515, "keep measuring: a coarse service takes more down with it when it fails", { anchor: "middle", fill: C.yellow });
+    hide(ui, domains, measured, db, dbName, micro, stay, watch);
+
+    /* ---------- scene 9: side by side ---------- */
+    const sSide = g();
+    const COL = [180, 510, 840];
+    const cols = [["frozen caveman", "how you decide"], ["grains of sand", "how big a service is"],
+                  ["microservice all the things", "how much becomes microservices"]]
+      .map(([a, b], i) => box(sSide, COL[i], 74, 300, 58, a, b, { size: 16, subSize: 13 }));
+    const rowNames = [["symptom", 195], ["damage", 334], ["way out", 456]]
+      .map(([s, y]) => txt(sSide, 40, y, s, { fill: C.yellow, weight: 600 }));
+    const sym = COL.map(() => g(sSide));
+    /* caveman: one memory straight to the verdict */
+    chip(sym[0], 195, 175, 110, "old incident", { stroke: C.yellow });
+    arrow(sym[0], 311, 190, 374, 190, C.red);
+    chip(sym[0], 380, 175, 85, "verdict", { stroke: C.red });
+    /* grains: one record, four scattered pieces */
+    [0, 1, 2, 3].forEach((i) => rect(sym[1], 545 + i * 65, 172, 36, 36, { stroke: C.yellow, rx: 5 }));
+    [0, 1, 2].forEach((i) => cross(sym[1], 595.5 + i * 65, 196, 15));
+    /* all the things: every domain full of small services */
+    for (let d = 0; d < 4; d++) for (let k = 0; k < 4; k++) {
+      rect(sym[2], 862 + d * 68 + (k % 2) * 24, 168 + Math.floor(k / 2) * 24, 20, 20, { stroke: C.yellow, rx: 3 });
+    }
+    const cells = (y, h, color, items) => items.map((s, i) => {
+      const o = g(sSide);
+      rect(o, COL[i], y, 300, h, { stroke: color });
+      para(o, COL[i] + 150, y + h / 2 - (s.length > 34 ? 6 : -5), 270, s, { anchor: "middle" });
+      return o;
+    });
+    const hurts = cells(294, 70, C.dimRed, ["debt, and a system that lacks what it needs",
+      "broken data links and fragile transactions", "cost and complexity with nothing in return"]);
+    const outs = cells(416, 70, C.green, ["analyse today's case; widen your breadth",
+      "start coarse; weigh split against keep", "domain services first; split what needs it"]);
+    hide(cols, rowNames, sym, hurts, outs);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["experience informs, analysis decides"], ["start coarse, split for a reason"], ["not every part needs microservices"]].map(([s], i) => {
+      const o = g(sRecap), x = 50 + i * 375;
+      rect(o, x, 96, 350, 62, { stroke: C.green });
+      txt(o, x + 175, 133, s, { anchor: "middle", size: 16, weight: 600 });
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    const out = (scene) => tl.to(scene, { autoAlpha: 0, duration: 0.3 }, "<");
+
+    step();
+    tl.to([sTrack, names[0]], { autoAlpha: 1 }, "<");
+    mark(0);
+    tl.to(slow, { autoAlpha: 1 })
+      .to([va1, prop], { autoAlpha: 1 }, "+=0.3")
+      .to([va2, veto], { autoAlpha: 1 }, "+=0.6")
+      .to([memory, va3], { autoAlpha: 1 }, "+=0.7")
+      .to(only, { autoAlpha: 1 });
+
+    step();
+    out(sVeto);
+    mark(1);
+    tl.to(past, { autoAlpha: 1 })
+      .to([jump, jumpLabel, call], { autoAlpha: 1 })
+      .to(skipped, { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to(strikes, { scaleX: 1, duration: 0.3, stagger: 0.1 })
+      .to(never, { autoAlpha: 1, duration: 0.3 })
+      .to(chain[0], { autoAlpha: 1, duration: 0.4 }, "+=0.2")
+      .to([links[0], chain[1]], { autoAlpha: 1, duration: 0.4 })
+      .to([links[1], chain[2]], { autoAlpha: 1, duration: 0.4 })
+      .to(hurt, { autoAlpha: 1, duration: 0.3, stagger: 0.12 });
+
+    step();
+    out(sSkip);
+    mark(2);
+    tl.to([top, mid, low, tTop, tMid, tLow], { autoAlpha: 1 })
+      .to(top, { attr: { points: band(130, 254) }, duration: 1 }, "+=0.4")
+      .to(mid, { attr: { points: band(254, 405) }, duration: 1 }, "<")
+      .to(low, { attr: { points: band(405, 490) }, duration: 1 }, "<")
+      .to(tTop, { y: -8, duration: 1 }, "<")
+      .to(tMid, { y: 16, duration: 1 }, "<")
+      .to(tLow, { y: 18, duration: 1 }, "<")
+      .to([grow, price], { autoAlpha: 1 })
+      .to(habit, { autoAlpha: 1 })
+      .to([radarHead, ...rings], { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(again, { autoAlpha: 1, duration: 0.3 });
+
+    step();
+    out(sWide);
+    out(names[0]);
+    tl.to(names[1], { autoAlpha: 1, duration: 0.3 });
+    mark(0);
+    tl.to([oneFrame, ...tables], { autoAlpha: 1 })
+      .to(keys, { autoAlpha: 1, duration: 0.1 })
+      .to(arcs, { strokeDashoffset: 0, duration: 0.7, stagger: 0.15 })
+      .to([oneFrame, keys], { autoAlpha: 0, duration: 0.3 }, "+=0.8")
+      .to(tables, { x: 0, duration: 1, ease: "power2.inOut" })
+      .to(owners, { autoAlpha: 1, duration: 0.3, stagger: 0.12 })
+      .to(breaks, { autoAlpha: 1, duration: 0.3, stagger: 0.12 })
+      .to(gone, { autoAlpha: 1 });
+
+    step();
+    out(sCut);
+    mark(1);
+    tl.to([orch, ...svcs], { autoAlpha: 1 })
+      .to(calls, { autoAlpha: 1, duration: 0.25, stagger: 0.1 });
+    done.forEach((d, i) => {
+      tl.to(d, { autoAlpha: 1, duration: 0.3 }).to(svcs[i]._rect, { stroke: C.green, duration: 0.3 }, "<");
+    });
+    tl.to(failed, { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(svcs[3]._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "<")
+      .to(undo, { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "+=0.4")
+      .to(undone, { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "+=0.3");
+    undone.forEach((_, i) => tl.to(svcs[i]._rect, { stroke: C.line, duration: 0.3 }, "<"));
+    tl.to(stuck, { autoAlpha: 1 }, "+=0.3")
+      .to(svcs[2]._rect, { stroke: C.yellow, fill: C.yellowBg, duration: 0.3 }, "<")
+      .to(left, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    out(sTx);
+    mark(2);
+    tl.to(coarse, { autoAlpha: 1 })
+      .to([lHead, ...splits], { autoAlpha: 1, duration: 0.3, stagger: 0.14 })
+      .to([rHead, ...keeps], { autoAlpha: 1, duration: 0.3, stagger: 0.14 })
+      .to([keeps[0]._rect, keeps[1]._rect], { stroke: C.yellow, fill: C.yellowBg, duration: 0.4 }, "+=0.5")
+      .to(pulls, { autoAlpha: 1, duration: 0.4 })
+      .to(stays, { autoAlpha: 1, duration: 0.4 })
+      .to(cost, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    out(sWeigh);
+    out(names[1]);
+    tl.to(names[2], { autoAlpha: 1, duration: 0.3 });
+    mark(0);
+    tl.to([plan, ...areas], { autoAlpha: 1 })
+      .to(grains, { autoAlpha: 1, duration: 0.2, stagger: 0.07 }, "+=0.3")
+      .to(each, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    out(sAll);
+    mark(1);
+    tl.to(heads, { autoAlpha: 1, duration: 0.3, stagger: 0.1 });
+    piles.forEach((row) => tl.to(row, { autoAlpha: 1, duration: 0.35 }, "+=0.15"));
+    tl.to(gains[0], { autoAlpha: 1 }, "+=0.4")
+      .to(gains.slice(1), { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(verdict, { autoAlpha: 1, duration: 0.3, stagger: 0.15 });
+
+    step();
+    out(sPay);
+    mark(2);
+    tl.to([ui, ...domains, db, dbName], { autoAlpha: 1 })
+      .to(measured, { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "+=0.5")
+      .to(domains[0]._rect, { stroke: C.yellow, duration: 0.3 }, "+=0.5")
+      .to([domains[0], measured[0]], { autoAlpha: 0, duration: 0.4 }, "+=0.4")
+      .to(db, { attr: { x: 345, width: 795 }, duration: 0.7 }, "<")
+      .to(dbName, { x: 142.5, duration: 0.7 }, "<")
+      .to(micro, { autoAlpha: 1, duration: 0.4, stagger: 0.2 })
+      .to(stay, { autoAlpha: 1 })
+      .to(watch, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    out(sFirst);
+    out(sTrack);
+    tl.to(cols, { autoAlpha: 1, duration: 0.3, stagger: 0.12 })
+      .to(rowNames[0], { autoAlpha: 1, duration: 0.3 })
+      .to(sym, { autoAlpha: 1, duration: 0.4, stagger: 0.25 })
+      .to(rowNames[1], { autoAlpha: 1, duration: 0.3 }, "+=0.4")
+      .to(hurts, { autoAlpha: 1, duration: 0.4, stagger: 0.25 })
+      .to(rowNames[2], { autoAlpha: 1, duration: 0.3 }, "+=0.4")
+      .to(outs, { autoAlpha: 1, duration: 0.4, stagger: 0.25 });
+
+    step();
+    out(sSide);
+    tl.to(recap, { autoAlpha: 1, stagger: 0.6 });
+  },
+});
+</script>
+</body>
+</html>

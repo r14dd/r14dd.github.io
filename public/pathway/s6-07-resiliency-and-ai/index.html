@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Resiliency and AI</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s6-07-resiliency-and-ai",
+  minutes: 6,
+  credit: "After Newman, Building Resilient Distributed Systems, ch. 7. The bank staff helpdesk assistant and the spend bars are invented.",
+  steps: [
+    { title: "One outside service, and you stop",
+      text: "A bank's helpdesk assistant answers staff by calling a model provider. When the provider stops answering, so does the assistant. Newman notes that OpenAI and Anthropic have so far been less available than other managed services, such as public clouds." },
+    { title: "Keep working without the model",
+      text: "Decide in advance what still works when the model is down, you are rate limited or your tokens run out. Offer less, but keep helping. This is <em>graceful degradation</em>, covered in full in the progressive collapse lesson." },
+    { title: "A second route to the same model",
+      text: "A backup vendor can serve the same model: OpenAI models also run on Azure, Anthropic models on Google's Gemini Enterprise Agent Platform. The newest versions may arrive there later, which is probably fine for a model built into your product." },
+    { title: "A backup helps, a chain adds risk",
+      text: "Vendors as alternatives give you a way out. Vendors in sequence give you more ways to fail: a flow that uses Anthropic, OpenAI and Gemini needs all three up at once. A prompt tuned on one model also has to be re-evaluated on another." },
+    { title: "The model can change under you",
+      text: "A newer version need not be better on every count, and it may handle your prompts differently. Build so models are easy to switch, and test with functional tests and evals, so that you meet the surprise before your users do." },
+    { title: "Slow, or hung?",
+      text: "Model latency swings widely with provider performance, rate limits and the prompt itself. When users write the prompts, you know even less. Set the timeout from the number of tokens being generated, or watch the stream for the response to start." },
+    { title: "Where the answer must not vary",
+      text: "The same input can give a different output, and a plausible answer can be wrong. Keep LLMs out of decisions on how you build and configure systems. If an answer must be right and you cannot check it, you may need another tool." },
+    { title: "Your supplier has a supplier",
+      text: "In 2025 Cursor had to pass a large cost rise to its customers after Anthropic, also its competitor, changed prices. Firms and products disappear too. Review AI vendors more often than others, and find out whom they depend on." },
+    { title: "Prices will move, so watch the spend",
+      text: "AI use appears heavily subsidised: expect price changes, as when Microsoft moved Copilot from a flat fee to pay-per-token. Hardware is getting scarce too. Make spend visible per person, and ask a heavy spender what the money bought before judging." },
+    { title: "On call: good helper, poor detector",
+      text: "By themselves LLMs are unsuited to spotting anomalies: they do not learn on the job. During and after an incident they help, gathering clues and drafting the timeline. That takes broad access, so you must trust the vendor and be able to see the raw data." },
+    { title: "What to remember",
+      text: "A model provider is a dependency that can fail, change, reprice or vanish. Keep working without it, keep a way to leave it, and notice changes early. Keep people making the decisions. Then try the four questions." },
+  ],
+  quiz: [
+    { q: "The provider stops answering. What should the helpdesk assistant do?",
+      options: ["Hold every request until the model is back", "Offer article search and ticket forms", "Retry the model until it replies"], answer: 1,
+      why: "Limited service beats none while the model is away." },
+    { q: "One flow calls three vendors' models in turn. What follows?",
+      options: ["Each vendor can cover for the others", "Prompts carry over between them unchanged", "All three must work for it to succeed"], answer: 2,
+      why: "A chain adds points of failure. Alternatives remove them." },
+    { q: "A fixed timeout keeps cutting off long answers. What helps?",
+      options: ["Watch the stream, or size the limit by tokens", "One very long limit for every call", "Call again with the same limit"], answer: 0,
+      why: "A response that has started is different from one that never does." },
+    { q: "Which job should an LLM not be deciding?",
+      options: ["Drafting a postmortem the team will edit", "Explaining an old cron script", "How your infrastructure is configured"], answer: 2,
+      why: "That needs repeatable tools, such as Terraform or CI." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, hide, tl, step }) {
+    const cross = (parent, x, y, size = 30) => txt(parent, x, y, "✕", { anchor: "middle", fill: C.red, size, weight: 700 });
+
+    /* ---------- scene 0: the provider stops answering ---------- */
+    const sDown = g();
+    const side = g(sDown);
+    line(side, 770, 100, 770, 500, { stroke: C.line, dash: "6 6" });
+    txt(side, 750, 114, "you run this", { anchor: "end", fill: C.muted, size: 13 });
+    txt(side, 790, 114, "someone else runs this", { fill: C.muted, size: 13 });
+    const staff = box(sDown, 70, 220, 190, 80, "bank staff", "ask for help");
+    const app = box(sDown, 420, 220, 250, 80, "helpdesk assistant", "your software");
+    const prov = box(sDown, 870, 220, 260, 80, "model API", "a third party's service", { stroke: C.blue });
+    const d1 = arrow(sDown, 266, 260, 414, 260), d2 = arrow(sDown, 676, 260, 864, 260);
+    const ask = chip(sDown, 70, 160, 220, "“my VPN token expired”", { stroke: C.yellow });
+    const dead = g(sDown);
+    cross(dead, 800, 271);
+    txt(dead, 1000, 334, "not answering", { anchor: "middle", fill: C.red, weight: 600 });
+    const queue = ["“I am locked out”", "“new laptop, please”", "“expenses app is failing”", "“printer on floor 3”"]
+      .map((s, i) => chip(sDown, 430, 318 + i * 38, 230, s, { stroke: C.red }));
+    const waiting = txt(sDown, 690, 454, "all waiting", { fill: C.red, size: 14 });
+    hide(side, staff, app, prov, d1, d2, ask, dead, queue, waiting);
+
+    /* ---------- scene 1: degrade ---------- */
+    const sLess = g();
+    const why = ["provider is down", "you are rate limited", "your tokens ran out"].map((s, i) => chip(sLess, 60, 188 + i * 60, 230, s, { stroke: C.red }));
+    const into = why.map((_, i) => arrow(sLess, 296, 203 + i * 60, 404, 249 + i * 14, C.red));
+    const mode = box(sLess, 410, 220, 260, 86, "helpdesk assistant", "running without a model", { stroke: C.yellow });
+    const outs = [arrow(sLess, 676, 244, 784, 170), arrow(sLess, 676, 263, 784, 263), arrow(sLess, 676, 282, 784, 356)];
+    const off = box(sLess, 790, 135, 340, 70, "written answers", "needs the model");
+    const offStrike = line(sLess, 896, 164, 1024, 164, { stroke: C.red, sw: 2.5 });
+    gsap.set(offStrike, { scaleX: 0, transformOrigin: "0% 50%" });
+    const on1 = box(sLess, 790, 228, 340, 70, "search the help articles", "still works", { stroke: C.green });
+    const on2 = box(sLess, 790, 321, 340, 70, "raise a ticket with a form", "still works", { stroke: C.green });
+    const banner = chip(sLess, 340, 440, 520, "“Answers are off for now. Search and tickets still work.”", { h: 40, size: 15, stroke: C.yellow });
+    hide(why, into, mode, outs, off, on1, on2, banner);
+
+    /* ---------- scene 2: two routes to one model ---------- */
+    const sRoute = g();
+    const me = box(sRoute, 80, 225, 240, 90, "helpdesk assistant", "built to use either route");
+    const direct = box(sRoute, 700, 120, 420, 80, "the model maker's own API", "serves model X", { stroke: C.blue });
+    const hosted = box(sRoute, 700, 330, 420, 80, "a cloud vendor's platform", "serves the same model X", { stroke: C.blue });
+    const r1 = arrow(sRoute, 326, 248, 694, 165), r2 = arrow(sRoute, 326, 292, 694, 368);
+    const x1 = cross(sRoute, 510, 217);
+    const call = chip(sRoute, 150, 330, 100, "question", { stroke: C.yellow });
+    const via = g(sRoute);
+    txt(via, 600, 462, "OpenAI models are also on Azure.", { anchor: "middle" });
+    txt(via, 600, 486, "Anthropic models are also on Google's Gemini Enterprise Agent Platform.", { anchor: "middle" });
+    const lag = txt(sRoute, 600, 522, "the catch: the latest versions may show up there later", { anchor: "middle", fill: C.yellow, size: 14 });
+    hide(me, direct, hosted, r1, r2, x1, call, via, lag);
+
+    /* ---------- scene 3: alternatives versus a chain ---------- */
+    const sChain = g();
+    const altHead = txt(sChain, 60, 108, "alternatives: any one is enough", { fill: C.green, weight: 600, size: 17 });
+    const q1 = chip(sChain, 60, 172, 180, "staff question", { stroke: C.yellow });
+    const vA = box(sChain, 440, 124, 260, 54, "vendor A");
+    const vB = box(sChain, 440, 200, 260, 54, "vendor B");
+    const toA = arrow(sChain, 246, 182, 434, 151), toB = arrow(sChain, 246, 192, 434, 227);
+    const fromB = arrow(sChain, 706, 227, 894, 196);
+    const sent = box(sChain, 900, 162, 220, 54, "staff get a reply", null, { stroke: C.green });
+    const xA = cross(sChain, 738, 162, 24);
+    const chHead = txt(sChain, 60, 322, "one flow, three vendors: all are needed", { fill: C.red, weight: 600, size: 17 });
+    const links = [["sort the ticket", "a model from Anthropic"], ["draft the reply", "a model from OpenAI"], ["check the reply", "Google's Gemini"]]
+      .map(([a, b], i) => box(sChain, 60 + i * 390, 346, 280, 72, a, b));
+    const hops = [arrow(sChain, 346, 382, 444, 382), arrow(sChain, 736, 382, 834, 382)];
+    const xB = cross(sChain, 590, 456);
+    const none = txt(sChain, 600, 500, "one vendor is down, so nobody gets a reply", { anchor: "middle", fill: C.red });
+    hide(altHead, q1, vA, vB, toA, toB, fromB, sent, xA, chHead, links, hops, xB, none);
+
+    /* ---------- scene 4: a new version ---------- */
+    const sVer = g();
+    const vHead = txt(sVer, 60, 120, "one possible newer version", { fill: C.blue, weight: 600, size: 17 });
+    const rows = [["reasoning", "better", C.green], ["speed", "slower", C.red], ["cost", "higher", C.red], ["prompt handling", "different", C.yellow]]
+      .map(([a, b, c], i) => {
+        const o = g(sVer), y = 144 + i * 56;
+        txt(o, 60, y + 27, a);
+        chip(o, 240, y + 6, 130, b, { stroke: c, ink: c });
+        return o;
+      });
+    const toGate = arrow(sVer, 390, 251, 524, 251);
+    const gate = box(sVer, 530, 206, 270, 90, "your tests and evals", "surprise is found here", { stroke: C.yellow });
+    const toUsers = arrow(sVer, 806, 251, 924, 251);
+    const users = box(sVer, 930, 206, 200, 90, "bank staff", "not here", { stroke: C.green });
+    const quiet = g(sVer);
+    line(quiet, 60, 408, 1140, 408, { stroke: C.line });
+    txt(quiet, 600, 450, "Some models have reportedly shifted behaviour with no major change flagged by the vendor.", { anchor: "middle", fill: C.muted });
+    hide(vHead, rows, toGate, gate, toUsers, users, quiet);
+
+    /* ---------- scene 5: slow or hung ---------- */
+    const sWait = g();
+    const LIMIT = 640;
+    const lanes = [["short answer", 170], ["long answer", 270], ["no reply", 370]].map(([s, y]) => {
+      const o = g(sWait);
+      txt(o, 60, y + 5, s);
+      line(o, 220, y, 1140, y, { stroke: C.line });
+      return o;
+    });
+    const tick = (i, y) => rect(sWait, 240 + i * 34, y - 11, 24, 22, { fill: C.blueBg, stroke: C.blue, rx: 4 });
+    const short = [0, 1, 2, 3].map((i) => tick(i, 170));
+    const long = Array.from({ length: 22 }, (_, i) => tick(i, 270));
+    const early = long.filter((_, i) => 240 + i * 34 < LIMIT), late = long.slice(early.length);
+    const done = txt(sWait, 390, 175, "done", { fill: C.green, size: 14 });
+    const waitC = txt(sWait, 240, 360, "nothing has come back", { fill: C.muted, size: 13 });
+    const lim = g(sWait);
+    line(lim, LIMIT, 134, LIMIT, 396, { stroke: C.red, sw: 2, dash: "7 5" });
+    txt(lim, LIMIT, 122, "one fixed time limit", { anchor: "middle", fill: C.red, size: 14 });
+    const cut = txt(sWait, LIMIT + 12, 312, "cuts off a healthy answer", { fill: C.red, size: 14 });
+    const keep = txt(sWait, 240, 312, "response has started: keep waiting", { fill: C.green, weight: 600, size: 14 });
+    const hung = txt(sWait, 240, 412, "never starts: suspect a hang", { fill: C.red, weight: 600, size: 14 });
+    const bySize = chip(sWait, 330, 462, 540, "or set the limit from the number of tokens being generated", { h: 40, size: 15, stroke: C.yellow });
+    hide(lanes, short, long, done, waitC, lim, cut, keep, hung, bySize);
+
+    /* ---------- scene 6: determinism and checking ---------- */
+    const sDet = g();
+    const zoneL = g(sDet);
+    rect(zoneL, 50, 90, 520, 440, { fill: "none", stroke: C.green, rx: 14 });
+    txt(zoneL, 74, 122, "must be repeatable", { fill: C.green, weight: 600, size: 17 });
+    const jobs = ["build the package", "deploy the service", "configure infrastructure"].map((s, i) => box(sDet, 80, 150 + i * 70, 240, 52, s));
+    const toolArrows = [0, 1, 2].map((i) => arrow(sDet, 326, 176 + i * 70, 384, 232 + i * 14, C.green));
+    const tools = box(sDet, 390, 210, 150, 72, "CI, Terraform", "deterministic", { stroke: C.green });
+    const keepOut = g(sDet);
+    chip(keepOut, 80, 420, 240, "an LLM deciding how", { stroke: C.blue });
+    cross(keepOut, 350, 446);
+    txt(keepOut, 378, 441, "keep it out", { fill: C.red, weight: 600 });
+    const zoneR = g(sDet);
+    rect(zoneR, 630, 90, 520, 440, { fill: "none", stroke: C.blue, rx: 14 });
+    txt(zoneR, 654, 122, "LLM output you can check", { fill: C.blue, weight: 600, size: 17 });
+    const rule = g(sDet);
+    box(rule, 660, 146, 460, 56, "a context file for the coding agent", "“every HTTP call gets a timeout”");
+    const w1 = arrow(sDet, 890, 208, 890, 234);
+    const code = box(sDet, 660, 240, 460, 56, "the agent writes the code", null, { stroke: C.blue });
+    const w2 = arrow(sDet, 890, 302, 890, 328);
+    const check = box(sDet, 660, 334, 460, 56, "you check it", "compile, load test, simulate network jitter", { stroke: C.green });
+    const cannot = para(sDet, 660, 446, 460, "Must be right, and there is no way to check it? Look for another solution.", { fill: C.red });
+    hide(zoneL, jobs, toolArrows, tools, keepOut, zoneR, rule, w1, code, w2, check, cannot);
+
+    /* ---------- scene 7: the supplier's supplier ---------- */
+    const sVend = g();
+    const you = box(sVend, 70, 150, 220, 74, "your team", "uses a coding tool");
+    const cur = box(sVend, 450, 150, 280, 74, "Cursor", "AI coding assistant");
+    const ant = box(sVend, 900, 150, 230, 74, "Anthropic", "supplies the models", { stroke: C.blue });
+    const dep1 = arrow(sVend, 296, 187, 444, 187), dep2 = arrow(sVend, 736, 187, 894, 187);
+    const rival = g(sVend);
+    line(rival, 1015, 230, 1015, 270, { stroke: C.line });
+    box(rival, 900, 270, 230, 56, "Claude Code", "Anthropic's own, a rival");
+    const price = chip(sVend, 950, 104, 130, "price change", { stroke: C.red, ink: C.red });
+    const passed = txt(sVend, 370, 262, "the cost lands on customers", { anchor: "middle", fill: C.red, size: 14 });
+    const review = g(sVend);
+    line(review, 60, 366, 1140, 366, { stroke: C.line });
+    txt(review, 60, 408, "Review AI vendors more often than your other vendors", { fill: C.yellow, weight: 600, size: 17 });
+    const asks = [["whom do they depend on?", 60, 330], ["what do we switch to if they go?", 420, 360], ["refresh the threat assessment", 810, 330]]
+      .map(([s, x, w]) => chip(sVend, x, 432, w, s, { h: 38, size: 14 }));
+    const gone = txt(sVend, 600, 514, "Products vanish: OpenAI shut its Sora product down entirely.", { anchor: "middle", fill: C.muted, size: 14 });
+    hide(you, cur, ant, dep1, dep2, rival, price, passed, review, asks, gone);
+
+    /* ---------- scene 8: price and supply ---------- */
+    const sCost = g();
+    const gap = g(sCost);
+    txt(gap, 60, 108, "one analysis of a heavy Claude user, per year (treat with caution)", { fill: C.muted, size: 14 });
+    txt(gap, 60, 147, "pays");
+    txt(gap, 60, 189, "costs to serve");
+    const barPay = rect(sCost, 190, 130, 12, 24, { fill: C.green, stroke: C.green, rx: 2 });
+    const barCost = rect(sCost, 190, 172, 450, 24, { fill: C.redBg, stroke: C.red, rx: 2 });
+    gsap.set(barCost, { scaleX: 0, transformOrigin: "0% 50%" });
+    const nPay = txt(sCost, 214, 147, "$2,400", { size: 14 });
+    const nCost = txt(sCost, 654, 189, "over $90,000", { fill: C.red, size: 14 });
+    const supply = g(sCost);
+    rect(supply, 790, 90, 340, 130);
+    txt(supply, 810, 120, "hardware is scarce too", { weight: 600, fill: C.yellow });
+    para(supply, 810, 146, 310, "Some memory prices rose over 200% in a year. That can hit cloud scaling and some disaster recovery plans.", { size: 14, fill: C.muted });
+    const see = g(sCost);
+    line(see, 60, 258, 1140, 258, { stroke: C.line });
+    txt(see, 60, 298, "make spend visible: who, on what, for what value", { weight: 600, size: 17 });
+    const people = [["developer", 70], ["tester", 260], ["on-call engineer", 100]].map(([s, w], i) => {
+      const o = g(sCost), y = 320 + i * 48;
+      txt(o, 60, y + 21, s);
+      const bar = rect(o, 230, y + 4, w, 24, { fill: C.blueBg, stroke: i === 1 ? C.yellow : C.blue, rx: 3 });
+      gsap.set(bar, { scaleX: 0, transformOrigin: "0% 50%" });
+      return { o, bar };
+    });
+    const talk = para(sCost, 540, 372, 560, "A spike is a reason to talk. At Nordhealth, one tester's unusual week cost €1,000 and more than doubled that engineer's productivity.", { size: 15 });
+    const runaway = txt(sCost, 600, 514, "It also catches overspend: Uber reportedly used its yearly AI budget in four months.", { anchor: "middle", fill: C.muted, size: 14 });
+    hide(gap, barPay, barCost, nPay, nCost, supply, see, people.map((p) => p.o), talk, runaway);
+
+    /* ---------- scene 9: AI for operations ---------- */
+    const sOps = g();
+    const hL = txt(sOps, 60, 108, "spotting that something is wrong", { fill: C.muted, weight: 600, size: 17 });
+    const tele = box(sOps, 60, 130, 200, 66, "telemetry", "latency, errors");
+    const toLlm = arrow(sOps, 266, 163, 334, 163);
+    const llm = box(sOps, 340, 130, 190, 66, "LLM alone", "frozen after training", { stroke: C.blue });
+    const noX = cross(sOps, 435, 236);
+    const train = para(sOps, 60, 276, 440, "You would have to train your own model, on good data, and keep training it as new data arrives.", { fill: C.muted });
+    const wider = para(sOps, 60, 368, 440, "AI is wider than LLMs. Other machine learning already helps a person dig into an odd spike.", { fill: C.green });
+    const mid = line(sOps, 570, 90, 570, 470, { stroke: C.line });
+    const hR = txt(sOps, 610, 108, "once an incident is triggered", { fill: C.green, weight: 600, size: 17 });
+    const clues = ["recent commits", "other channels", "system telemetry"].map((s, i) => chip(sOps, 610, 134 + i * 46, 170, s));
+    const feeds = [0, 1, 2].map((i) => arrow(sOps, 786, 149 + i * 46, 864, 181 + i * 14));
+    const helper = box(sOps, 870, 162, 260, 66, "incident assistant", "gathers and summarises", { stroke: C.blue });
+    const down = arrow(sOps, 1000, 234, 1000, 284);
+    const human = box(sOps, 870, 290, 260, 66, "the operator decides", "can open the raw data", { stroke: C.green });
+    const draft = txt(sOps, 610, 404, "Afterwards: a postmortem timeline in minutes, not hours.", { size: 14 });
+    const access = txt(sOps, 610, 434, "The price: broad access to your telemetry and source code.", { size: 14, fill: C.yellow });
+    const also = txt(sOps, 600, 516, "Also useful: explaining unfamiliar code, and turning a plain question into an observability query.", { anchor: "middle", size: 14, fill: C.muted });
+    hide(hL, tele, toLlm, llm, noX, train, wider, mid, hR, clues, feeds, helper, down, human, draft, access, also);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["work without the model", "offer less, not nothing"], ["keep a way out", "other routes, other models"], ["notice changes early", "behaviour, latency, spend, vendors"]]
+      .map(([a, b], i) => box(sRecap, 70 + i * 367, 96, 330, 76, a, b, { size: 17, subSize: 13, stroke: i === 1 ? C.yellow : C.line }));
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to([side, staff, app, prov, d1, d2], { autoAlpha: 1, duration: 0.3, stagger: 0.08 }, "<")
+      .to(ask, { autoAlpha: 1, duration: 0.3 })
+      .to(ask, { x: 375, duration: 0.6, ease: "power1.inOut" })
+      .to(ask, { x: 810, duration: 0.7, ease: "power1.inOut" })
+      .to(prov._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 })
+      .to(dead, { autoAlpha: 1 }, "<")
+      .to(ask._rect, { stroke: C.red, duration: 0.3 }, "<")
+      .to(queue, { autoAlpha: 1, duration: 0.3, stagger: 0.3 }, "+=0.2")
+      .to(app._rect, { stroke: C.red, duration: 0.3 }, "<")
+      .to(waiting, { autoAlpha: 1 });
+
+    step();
+    tl.to(sDown, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(mode, { autoAlpha: 1 })
+      .to(why, { autoAlpha: 1, duration: 0.3, stagger: 0.3 })
+      .to(into, { autoAlpha: 1, duration: 0.3 })
+      .to([...outs, off, on1, on2], { autoAlpha: 1, duration: 0.3 }, "+=0.2")
+      .to(offStrike, { scaleX: 1, duration: 0.4 }, "+=0.2")
+      .to(off._rect, { stroke: C.red, duration: 0.3 }, "<")
+      .to(banner, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(sLess, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([me, direct, r1], { autoAlpha: 1, stagger: 0.12 })
+      .to(x1, { autoAlpha: 1 }, "+=0.3")
+      .to(direct._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "<")
+      .to([hosted, r2], { autoAlpha: 1, stagger: 0.12 }, "+=0.3")
+      .to(call, { autoAlpha: 1, duration: 0.3 })
+      .to(call, { x: 564, y: 25, duration: 1, ease: "power1.inOut" })
+      .to([call._rect, hosted._rect], { stroke: C.green, duration: 0.3 })
+      .to(via, { autoAlpha: 1 })
+      .to(lag, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(sRoute, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([altHead, q1, vA, vB, toA, toB], { autoAlpha: 1, duration: 0.3, stagger: 0.07 })
+      .to(vA._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "+=0.3")
+      .to(xA, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(vB._rect, { stroke: C.green, duration: 0.3 })
+      .to([fromB, sent], { autoAlpha: 1, stagger: 0.15 })
+      .to([chHead, ...links, ...hops], { autoAlpha: 1, duration: 0.3, stagger: 0.1 }, "+=0.4")
+      .to(links[1]._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "+=0.4")
+      .to(xB, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to([links[2], hops[1]], { autoAlpha: 0.35, duration: 0.3 })
+      .to(none, { autoAlpha: 1 }, "<");
+
+    step();
+    tl.to(sChain, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(vHead, { autoAlpha: 1 })
+      .to(rows, { autoAlpha: 1, duration: 0.35, stagger: 0.4 })
+      .to([toGate, gate], { autoAlpha: 1, stagger: 0.15 }, "+=0.3")
+      .to([toUsers, users], { autoAlpha: 1, stagger: 0.15 }, "+=0.5")
+      .to(quiet, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(sVer, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(lanes, { autoAlpha: 1, duration: 0.3 })
+      .to(short, { autoAlpha: 1, duration: 0.1, stagger: 0.08 })
+      .to(done, { autoAlpha: 1, duration: 0.2 })
+      .to(early, { autoAlpha: 1, duration: 0.1, stagger: 0.07 }, "<")
+      .to(waitC, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(lim, { autoAlpha: 1, duration: 0.3 })
+      .to(cut, { autoAlpha: 1 })
+      .to(late, { autoAlpha: 0.25, duration: 0.2 }, "<")
+      .to([cut, lim], { autoAlpha: 0, duration: 0.3 }, "+=1")
+      .to(waitC, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(late, { autoAlpha: 1, duration: 0.1, stagger: 0.06 })
+      .to(keep, { autoAlpha: 1 })
+      .to(hung, { autoAlpha: 1 }, "+=0.2")
+      .to(bySize, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sWait, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([zoneL, ...jobs], { autoAlpha: 1, duration: 0.3, stagger: 0.08 })
+      .to([...toolArrows, tools], { autoAlpha: 1, duration: 0.3 })
+      .to(keepOut, { autoAlpha: 1 }, "+=0.3")
+      .to(zoneR, { autoAlpha: 1 }, "+=0.5")
+      .to([rule, w1, code, w2, check], { autoAlpha: 1, duration: 0.3, stagger: 0.3 })
+      .to(cannot, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(sDet, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([you, dep1, cur, dep2, ant], { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to(rival, { autoAlpha: 1 })
+      .to(price, { autoAlpha: 1, duration: 0.3 }, "+=0.2")
+      .to(price, { x: -425, duration: 0.8, ease: "power1.inOut" })
+      .to(cur._rect, { stroke: C.red, duration: 0.3 })
+      .to(price, { x: -840, duration: 0.8, ease: "power1.inOut" })
+      .to(you._rect, { stroke: C.red, duration: 0.3 })
+      .to(passed, { autoAlpha: 1 }, "<")
+      .to(review, { autoAlpha: 1 }, "+=0.2")
+      .to(asks, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(gone, { autoAlpha: 1 });
+
+    step();
+    tl.to(sVend, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(gap, { autoAlpha: 1 })
+      .to([barPay, nPay], { autoAlpha: 1, duration: 0.3 })
+      .to(barCost, { autoAlpha: 1, duration: 0.05 })
+      .to(barCost, { scaleX: 1, duration: 0.9, ease: "power1.inOut" })
+      .to(nCost, { autoAlpha: 1, duration: 0.3 })
+      .to(supply, { autoAlpha: 1 }, "+=0.3")
+      .to([see, ...people.map((p) => p.o)], { autoAlpha: 1, duration: 0.3, stagger: 0.1 }, "+=0.3")
+      .to(people.map((p) => p.bar), { scaleX: 1, duration: 0.6, stagger: 0.15 })
+      .to(talk, { autoAlpha: 1 })
+      .to(runaway, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sCost, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([hL, tele, toLlm, llm], { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to(noX, { autoAlpha: 1 }, "+=0.2")
+      .to(llm._rect, { stroke: C.red, duration: 0.3 }, "<")
+      .to([train, wider], { autoAlpha: 1, stagger: 0.4 })
+      .to([mid, hR, ...clues], { autoAlpha: 1, duration: 0.3, stagger: 0.12 }, "+=0.2")
+      .to([...feeds, helper], { autoAlpha: 1, duration: 0.3 })
+      .to([down, human], { autoAlpha: 1, stagger: 0.2 })
+      .to([draft, access], { autoAlpha: 1, stagger: 0.3 })
+      .to(also, { autoAlpha: 1 });
+
+    step();
+    tl.to(sOps, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.3 });
+  },
+});
+</script>
+</body>
+</html>

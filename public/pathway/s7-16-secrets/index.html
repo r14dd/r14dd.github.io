@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Passing secrets to containers</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s7-16-secrets",
+  minutes: 6,
+  credit: "After Rice, Container Security, 2nd ed., ch. 14. The bank's report job and its database are invented.",
+  steps: [
+    { title: "A job in a box needs a password",
+      text: "A bank's platform runs model-written report code in a container. To read the ledger database it needs a password, and a container is isolated on purpose. There are only a few ways to get information in, and they are not equally safe." },
+    { title: "Encrypt it, and you still need a key",
+      text: "Keep a secret encrypted in storage and on the wire, and ideally plain only in memory. But whoever receives it needs a decryption key. That key is a secret too, so you are back to the first question: how does it get there safely?" },
+    { title: "It has to change without a rebuild",
+      text: "You must be able to <em>revoke</em> a secret that can no longer be trusted, and to <em>rotate</em> it, so a stolen copy you never noticed stops working. Its life cycle should be separate from the component that uses it, so a new value needs no new image." },
+    { title: "Few readers, human or software",
+      text: "Far fewer people need the secret than work on the code or run the deployment, and in a bank developers are unlikely to need production ones. For people it is often write-only. Expose it only to the containers that need it to work." },
+    { title: "Baked into the image: don't",
+      text: "A file in the image, or a variable in its config, fixes the password at build time. Anyone with the image's source can read it, a new value means a rebuild, and a secrets manager cannot control its life cycle. It is common, often a test shortcut nobody removed." },
+    { title: "Over the network: what opens the door?",
+      text: "The app can ask a service such as HashiCorp Vault for the password at run time. That connection must be encrypted, and setting it up takes credentials the container must already hold. A service mesh can carry the encryption, but it needs credentials too." },
+    { title: "Environment variables leak",
+      text: "A crash can dump every variable into the logs. <code>docker inspect</code> prints them. Anyone with access to the host can read <code>/proc/&lt;pid&gt;/environ</code>. The people who can do those things do not necessarily need the password." },
+    { title: "A file in memory is the better route",
+      text: "A process gets its environment once, at creation, so you cannot rotate it from outside. A file on a mounted volume, ideally held in memory, can be updated by the host. An app that rereads it, say on an <code>inotify</code> event, needs no restart." },
+    { title: "Host root reads it either way",
+      text: "A mounted file sits somewhere on the host, and a variable sits in <code>/proc</code>. Root on the host can read both, and encrypting first only moves the key problem. Rice counts root inside a container as root on the host: one step from everything." },
+    { title: "In Kubernetes: check what lands in etcd",
+      text: "Native Secrets have their own life cycle and can be write-only through RBAC, but etcd holds them unencrypted unless that is switched on. The External Secrets Operator syncs a manager's values into them. The CSI driver mounts values as files and skips etcd." },
+    { title: "What to remember",
+      text: "Pass the secret when the container runs, prefer a file held in memory, and plan how to rotate and revoke it. Whatever you choose, root on the host can read it, so keeping attackers from root is part of keeping secrets." },
+  ],
+  quiz: [
+    { q: "Rotate a password without restarting the container. Which route?",
+      options: ["Push a new environment variable", "Bake the new value into the image", "A mounted file that the app rereads"], answer: 2,
+      why: "The host can rewrite the file. A process environment is set only once." },
+    { q: "You pass a secret in encrypted form. What is still unsolved?",
+      options: ["Getting the key to the receiver", "Nothing, it can go anywhere now", "Only how often to rotate it"], answer: 0,
+      why: "The key is a secret too and needs its own safe way in." },
+    { q: "A secret is a file on an in-memory volume. Who else can read it?",
+      options: ["Nobody, it never touches disk", "Root on the host", "Anyone with the image source"], answer: 1,
+      why: "The file is still on the host, where root can reach it." },
+    { q: "Which keeps an external manager's values out of etcd?",
+      options: ["Secrets Store CSI Driver", "External Secrets Operator", "A native Secret mounted as a file"], answer: 0,
+      why: "It mounts values into pods as files. The operator syncs them into Secrets." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, tl, step }) {
+    /* a red strike that is drawn from the left */
+    const strike = (parent, x1, x2, y) => {
+      const s = line(parent, x1, y, x2, y, { stroke: C.red, sw: 2.5 });
+      gsap.set(s, { scaleX: 0, transformOrigin: "0% 50%" });
+      return s;
+    };
+    /* a dashed path that does not get through */
+    const barred = (parent, x1, y1, x2, y2) => {
+      const b = g(parent);
+      line(b, x1, y1, x2, y2, { stroke: C.red, dash: "5 5" });
+      txt(b, (x1 + x2) / 2, (y1 + y2) / 2 + 6, "✕", { anchor: "middle", fill: C.red, size: 20, weight: 700 });
+      return b;
+    };
+
+    /* ---------- scene 0: the job, the database, the ways in ---------- */
+    const s0 = g();
+    const iso = txt(s0, 690, 205, "an isolated container", { anchor: "middle", fill: C.muted, size: 13 });
+    const job = box(s0, 560, 220, 260, 140, "report job", "runs model-written code", { stroke: C.blue, size: 18, subSize: 13 });
+    const db = box(s0, 950, 255, 200, 70, "ledger database", "asks for a password");
+    const toDb = arrow(s0, 826, 290, 944, 290);
+    const noPw = txt(s0, 1050, 352, "no password, no login", { anchor: "middle", fill: C.red, size: 13 });
+    const wayHead = txt(s0, 230, 110, "the ways in", { anchor: "middle", fill: C.muted });
+    const ways = ["a file inside the image", "an environment variable in the image", "received over the network",
+                  "an environment variable set at run time", "a file on a mounted volume"].map((s, i) => {
+      const o = g(s0), y = 130 + i * 70;
+      chip(o, 60, y, 340, s, { h: 40 });
+      arrow(o, 406, y + 20, 554, 240 + i * 25);
+      return o;
+    });
+    hide(iso, job, db, toDb, noPw, wayHead, ways);
+
+    /* ---------- scene 1: encrypted everywhere, and the key problem ---------- */
+    const s1 = g();
+    const store = box(s1, 80, 150, 250, 90, "secret store", "encrypted at rest", { size: 16, subSize: 13 });
+    const wire = box(s1, 475, 150, 250, 90, "on the network", "encrypted, so no sniffing", { size: 16, subSize: 13 });
+    const mem = box(s1, 870, 150, 270, 90, "app memory", "plain text, ideally only here", { size: 16, subSize: 13, stroke: C.green });
+    const hops = [arrow(s1, 336, 195, 469, 195), arrow(s1, 731, 195, 864, 195)];
+    const noDisk = txt(s1, 1005, 130, "✕ never unencrypted on disk", { anchor: "middle", fill: C.red, size: 14 });
+    const cipher = chip(s1, 145, 260, 120, "x9#Qk2…", { stroke: C.yellow });
+    const plain = chip(s1, 945, 260, 120, "password", { stroke: C.yellow, ink: C.yellow });
+    const k1 = g(s1), k2 = g(s1), k3 = g(s1);
+    box(k1, 870, 400, 270, 62, "decryption key", "needed to open it", { stroke: C.yellow });
+    arrow(k1, 1005, 396, 1005, 296, C.yellow);
+    box(k2, 475, 400, 250, 62, "a key to protect that key", "the key is a secret too", { stroke: C.red });
+    arrow(k2, 731, 431, 864, 431, C.red);
+    box(k3, 80, 400, 250, 62, "and a key for that one", "back to the first question", { stroke: C.red });
+    arrow(k3, 336, 431, 469, 431, C.red);
+    hide(store, wire, mem, hops, noDisk, cipher, plain, k1, k2, k3);
+
+    /* ---------- scene 2: revoke, rotate, separate life cycle ---------- */
+    const s2 = g();
+    const img = box(s2, 80, 100, 300, 62, "report job image", "not rebuilt for any of this", { stroke: C.green });
+    const split = g(s2);
+    line(split, 80, 195, 1170, 195, { stroke: C.line, dash: "6 6" });
+    txt(split, 1170, 135, "the component", { anchor: "end", fill: C.muted, size: 13 });
+    txt(split, 1170, 225, "the secret, on its own clock", { anchor: "end", fill: C.muted, size: 13 });
+    const v = [200, 520, 840].map((x, i) => chip(s2, x, 250, 170, "password v" + (i + 1), { stroke: C.yellow, h: 44, size: 14 }));
+    const rot = g(s2);
+    arrow(rot, 376, 272, 514, 272);
+    txt(rot, 445, 258, "rotate", { anchor: "middle", weight: 600 });
+    txt(rot, 445, 325, "routine change", { anchor: "middle", fill: C.muted, size: 13 });
+    const rev = g(s2);
+    arrow(rev, 696, 272, 834, 272);
+    txt(rev, 765, 258, "revoke", { anchor: "middle", weight: 600 });
+    txt(rev, 765, 325, "leak suspected, or", { anchor: "middle", fill: C.muted, size: 13 });
+    txt(rev, 765, 343, "someone leaves the team", { anchor: "middle", fill: C.muted, size: 13 });
+    const cut1 = strike(s2, 214, 356, 272), cut2 = strike(s2, 534, 676, 272);
+    const thief = box(s2, 135, 390, 300, 62, "an attacker's copy of v1", "taken without anyone noticing", { stroke: C.red });
+    const dead = txt(s2, 285, 484, "✕ stops working", { anchor: "middle", fill: C.red, weight: 600 });
+    hide(img, split, v, rot, rev, thief, dead);
+
+    /* ---------- scene 3: who may read it ---------- */
+    const s3 = g();
+    const pw = box(s3, 480, 250, 240, 90, "production password", "ledger database", { stroke: C.yellow, size: 16, subSize: 13 });
+    const devs = box(s3, 80, 130, 280, 60, "developers", "write the application code");
+    const ops = box(s3, 80, 265, 280, 60, "deploy and admin staff", "run the platform");
+    const maker = box(s3, 80, 400, 280, 60, "whoever set it", "can write it, not read it back", { stroke: C.green });
+    const noDevs = barred(s3, 366, 162, 474, 268), noOps = barred(s3, 366, 295, 474, 295);
+    const write = g(s3);
+    arrow(write, 366, 428, 500, 346, C.green);
+    txt(write, 450, 412, "write only", { fill: C.green, size: 13 });
+    const yes = box(s3, 840, 170, 300, 70, "report job container", "needs it to work", { stroke: C.green });
+    const other = box(s3, 840, 360, 300, 70, "chat helper container", "does not need it");
+    const give = arrow(s3, 726, 275, 834, 210, C.green);
+    const noOther = barred(s3, 726, 315, 834, 390);
+    hide(pw, devs, ops, maker, noDevs, noOps, write, yes, other, give, noOther);
+
+    /* ---------- scene 4: baked into the image ---------- */
+    const s4 = g();
+    const image = g(s4);
+    rect(image, 420, 130, 360, 220, { rx: 12 });
+    txt(image, 440, 162, "report job image", { weight: 600 });
+    const inFile = chip(s4, 440, 190, 320, "a file in the root filesystem", { stroke: C.yellow, h: 44 });
+    const inEnv = chip(s4, 440, 260, 320, "an env variable in the image config", { stroke: C.yellow, h: 44 });
+    const reader = g(s4);
+    box(reader, 60, 200, 260, 70, "anyone with the source", "reads the password", { stroke: C.red });
+    arrow(reader, 414, 235, 326, 235, C.red);
+    const chain = [["the password changes", 130], ["rebuild the image", 225], ["redistribute it", 320]].map(([s, y], i) => {
+      const o = g(s4);
+      box(o, 880, y, 260, 56, s);
+      if (i) arrow(o, 1010, y - 37, 1010, y - 4);
+      return o;
+    });
+    const mgr = box(s4, 420, 430, 360, 62, "central secrets manager", "CyberArk, HashiCorp Vault");
+    const noMgr = g(s4);
+    barred(noMgr, 600, 426, 600, 356);
+    txt(noMgr, 620, 396, "cannot control its life cycle", { fill: C.red, size: 13 });
+    const second = g(s4);
+    txt(second, 60, 405, "Encrypt it in the image?", { weight: 600, size: 14 });
+    para(second, 60, 430, 300, "Then a second secret has to get in, to decrypt the first.", { fill: C.muted, size: 14 });
+    const scan = para(s4, 880, 440, 260, "Image scanners can help spot hardcoded secrets.", { fill: C.green, size: 14 });
+    hide(image, inFile, inEnv, reader, chain, mgr, noMgr, second, scan);
+
+    /* ---------- scene 5: over the network ---------- */
+    const s5 = g();
+    const app = box(s5, 80, 200, 260, 90, "report job", "calls an API for its password", { stroke: C.blue, size: 16 });
+    const svc = box(s5, 860, 200, 280, 90, "secret service", "Vault, AWS Secrets Manager", { size: 16 });
+    const ask = g(s5);
+    arrow(ask, 346, 225, 854, 225);
+    txt(ask, 600, 214, "request", { anchor: "middle", fill: C.muted, size: 13 });
+    const reply = g(s5);
+    arrow(reply, 854, 265, 346, 265, C.yellow);
+    txt(reply, 600, 286, "the password", { anchor: "middle", fill: C.yellow, size: 13 });
+    const must = txt(s5, 600, 160, "this connection has to be encrypted", { anchor: "middle", weight: 600 });
+    const cred = g(s5);
+    box(cred, 80, 390, 260, 62, "a credential to connect", "must already be inside", { stroke: C.red });
+    arrow(cred, 210, 386, 210, 296, C.red);
+    txt(cred, 224, 345, "how did it get in?", { fill: C.red });
+    const mesh = box(s5, 600, 390, 300, 62, "service mesh", "can take on the encryption");
+    const meshCred = g(s5);
+    chip(meshCred, 970, 399, 190, "its own credentials", { stroke: C.red, h: 44 });
+    arrow(meshCred, 966, 421, 906, 421, C.red);
+    txt(meshCred, 1065, 470, "by some other mechanism", { anchor: "middle", fill: C.muted, size: 13 });
+    hide(app, svc, ask, reply, must, cred, mesh, meshCred);
+
+    /* ---------- scene 6: environment variables leak ---------- */
+    const s6 = g();
+    const proc = g(s6);
+    rect(proc, 80, 200, 306, 160);
+    txt(proc, 233, 232, "report job process", { anchor: "middle", weight: 600 });
+    chip(proc, 103, 265, 260, "DB_PASSWORD=…", { stroke: C.yellow, ink: C.yellow });
+    txt(proc, 233, 332, "set when the process starts", { anchor: "middle", fill: C.muted, size: 13 });
+    const leaks = [["crash dump, then the logs", "anyone who can read the logs", 110],
+                   ["docker inspect", "an admin checking the container", 245],
+                   ["/proc/<pid>/environ", "anyone with access to the host", 380]].map(([a, b, y]) => {
+      const o = g(s6);
+      arrow(o, 390, 280, 754, y + 35, C.red);
+      box(o, 760, y, 380, 70, a, b, { stroke: C.red, size: 15, subSize: 13 });
+      return o;
+    });
+    const copies = [0, 1, 2].map(() => chip(s6, 390, 265, 100, "password", { stroke: C.yellow, ink: C.yellow }));
+    const fix = para(s6, 80, 440, 500, "A third-party image insists on them? Scrub the logs, or have the app or a sidecar fetch from a secure store.", { fill: C.muted, size: 14 });
+    hide(proc, leaks, copies, fix);
+
+    /* ---------- scene 7: variable against file ---------- */
+    const s7 = g();
+    const hEnv = txt(s7, 300, 110, "environment variable", { anchor: "middle", weight: 600, size: 17 });
+    const hFile = txt(s7, 870, 110, "file on a mounted volume", { anchor: "middle", weight: 600, size: 17, fill: C.green });
+    const push1 = chip(s7, 180, 140, 240, "host has password v2");
+    const push2 = chip(s7, 750, 140, 240, "host has password v2");
+    const envBox = box(s7, 150, 250, 300, 90, "process environment", "fixed when the process was created");
+    const vol = box(s7, 720, 250, 300, 90, "volume held in memory", "not written to disk", { stroke: C.green });
+    const noPush = g(s7);
+    barred(noPush, 300, 176, 300, 244);
+    txt(noPush, 320, 216, "cannot be changed from outside", { fill: C.red, size: 13 });
+    const okPush = g(s7);
+    arrow(okPush, 870, 176, 870, 244, C.green);
+    txt(okPush, 884, 216, "host updates the file", { fill: C.green, size: 13 });
+    const stuck = chip(s7, 225, 356, 150, "still v1", { stroke: C.red });
+    const file1 = chip(s7, 795, 356, 150, "file: v1", { stroke: C.yellow });
+    const file2 = chip(s7, 795, 356, 150, "file: v2", { stroke: C.green });
+    const event = g(s7);
+    arrow(event, 870, 390, 870, 424, C.green);
+    txt(event, 884, 412, "inotify: the file changed", { fill: C.muted, size: 13 });
+    const reread = box(s7, 720, 428, 300, 62, "app reads the file again", "no restart", { stroke: C.green });
+    hide(hEnv, hFile, push1, push2, envBox, vol, noPush, okPush, stuck, file1, file2, event, reread);
+
+    /* ---------- scene 8: root on the host ---------- */
+    const s8 = g();
+    const host = g(s8);
+    rect(host, 60, 100, 1090, 385, { fill: "none", rx: 14 });
+    txt(host, 80, 128, "host", { fill: C.muted, weight: 600 });
+    const ctr = g(s8);
+    rect(ctr, 670, 140, 450, 260, { fill: "none", stroke: C.blue, rx: 12 });
+    txt(ctr, 690, 166, "report job container", { fill: C.blue, size: 13 });
+    const fileS = box(s8, 700, 185, 390, 70, "secret file", "in memory, but still on the host", { stroke: C.yellow, size: 15, subSize: 13 });
+    const envS = box(s8, 700, 305, 390, 70, "environment variable", "listed in /proc/<pid>/environ", { stroke: C.yellow, size: 15, subSize: 13 });
+    const root = box(s8, 90, 235, 220, 90, "root on the host", "may read anything", { stroke: C.red, size: 16, subSize: 13 });
+    const r1 = g(s8), r2 = g(s8);
+    arrow(r1, 316, 260, 694, 220, C.red);
+    txt(r1, 480, 214, "find the mount, open the file", { anchor: "middle", size: 14 });
+    arrow(r2, 316, 300, 694, 340, C.red);
+    txt(r2, 480, 356, "read the process's environ", { anchor: "middle", size: 14 });
+    const enc = txt(s8, 605, 450, "Encrypt it first? The decryption key still has to get into the container.", { anchor: "middle", fill: C.muted });
+    const oneStep = txt(s8, 605, 522, "root in the container counts as root on the host", { anchor: "middle", fill: C.red, weight: 600 });
+    hide(host, ctr, fileS, envS, root, r1, r2, enc, oneStep);
+
+    /* ---------- scene 9: Kubernetes ---------- */
+    const s9 = g();
+    const ext = box(s9, 60, 230, 230, 90, "external manager", "Vault, cloud services", { size: 16, subSize: 13 });
+    const nat = box(s9, 680, 130, 240, 70, "Kubernetes Secret", "base64 values in etcd", { stroke: C.yellow });
+    const pod = box(s9, 970, 230, 180, 90, "pod", "the application", { size: 16, subSize: 13 });
+    const natOut = g(s9);
+    arrow(natOut, 926, 165, 1030, 224);
+    txt(natOut, 992, 180, "file or env var", { size: 13 });
+    const plainEtcd = txt(s9, 800, 224, "not encrypted at rest by default", { anchor: "middle", fill: C.red, size: 13 });
+    const eso = g(s9);
+    arrow(eso, 296, 250, 354, 172);
+    box(eso, 360, 130, 250, 70, "External Secrets Operator", "syncs values in");
+    arrow(eso, 616, 165, 674, 165);
+    const csi = g(s9);
+    arrow(csi, 296, 300, 354, 380);
+    box(csi, 360, 350, 250, 70, "Secrets Store CSI Driver", "pulls at run time", { stroke: C.green });
+    arrow(csi, 616, 385, 966, 305, C.green);
+    txt(csi, 800, 390, "mounted as files, never in etcd", { size: 13, fill: C.green });
+    const rotVal = txt(s9, 60, 476, "New value: pods usually need a restart, unless the app watches for changes.", { fill: C.muted });
+    const rotKey = txt(s9, 60, 506, "New key for etcd encryption: several steps, at least two API server restarts.", { fill: C.muted });
+    hide(ext, nat, pod, natOut, plainEtcd, eso, csi, rotVal, rotKey);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["pass it at run time", "never bake it into the image", C.line],
+                   ["prefer a file in memory", "can rotate with no restart", C.green],
+                   ["host root can read it", "file or variable alike", C.red]].map(([a, b, c], i) =>
+      box(sRecap, 60 + i * 375, 96, 330, 80, a, b, { stroke: c, size: 17, subSize: 13 }));
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to([iso, job], { autoAlpha: 1 }, "<")
+      .to([db, toDb], { autoAlpha: 1, stagger: 0.15 })
+      .to(noPw, { autoAlpha: 1 })
+      .to(wayHead, { autoAlpha: 1 }, "+=0.3")
+      .to(ways, { autoAlpha: 1, duration: 0.35, stagger: 0.35 });
+
+    step();
+    tl.to(s0, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([store, cipher], { autoAlpha: 1 })
+      .to([hops[0], wire], { autoAlpha: 1, duration: 0.3 })
+      .to(cipher, { x: 395, duration: 0.6, ease: "power2.inOut" })
+      .to([hops[1], mem], { autoAlpha: 1, duration: 0.3 })
+      .to(cipher, { x: 800, duration: 0.6, ease: "power2.inOut" })
+      .to(cipher, { autoAlpha: 0, duration: 0.25 })
+      .to(plain, { autoAlpha: 1, duration: 0.25 }, "<")
+      .to(noDisk, { autoAlpha: 1 })
+      .to(k1, { autoAlpha: 1 }, "+=0.3")
+      .to(k2, { autoAlpha: 1 }, "+=0.4")
+      .to(k3, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(s1, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([img, split, v[0]], { autoAlpha: 1, stagger: 0.12 })
+      .to(thief, { autoAlpha: 1 }, "+=0.2")
+      .to([rot, v[1]], { autoAlpha: 1, stagger: 0.2 }, "+=0.3")
+      .to(cut1, { scaleX: 1, duration: 0.35 })
+      .to(dead, { autoAlpha: 1 })
+      .to([rev, v[2]], { autoAlpha: 1, stagger: 0.2 }, "+=0.5")
+      .to(cut2, { scaleX: 1, duration: 0.35 });
+
+    step();
+    tl.to(s2, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(pw, { autoAlpha: 1 })
+      .to([devs, noDevs], { autoAlpha: 1, stagger: 0.2 }, "+=0.2")
+      .to([ops, noOps], { autoAlpha: 1, stagger: 0.2 }, "+=0.2")
+      .to([maker, write], { autoAlpha: 1, stagger: 0.2 }, "+=0.3")
+      .to([yes, give], { autoAlpha: 1, stagger: 0.2 }, "+=0.4")
+      .to([other, noOther], { autoAlpha: 1, stagger: 0.2 }, "+=0.2");
+
+    step();
+    tl.to(s3, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([image, inFile, inEnv], { autoAlpha: 1, stagger: 0.3 })
+      .to(reader, { autoAlpha: 1 }, "+=0.3")
+      .to(chain, { autoAlpha: 1, duration: 0.35, stagger: 0.3 }, "+=0.3")
+      .to([mgr, noMgr], { autoAlpha: 1, stagger: 0.25 }, "+=0.3")
+      .to(second, { autoAlpha: 1 }, "+=0.3")
+      .to(scan, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(s4, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([app, svc], { autoAlpha: 1, stagger: 0.15 })
+      .to(ask, { autoAlpha: 1 })
+      .to(reply, { autoAlpha: 1 }, "+=0.2")
+      .to(must, { autoAlpha: 1 }, "+=0.3")
+      .to(cred, { autoAlpha: 1 }, "+=0.4")
+      .to(mesh, { autoAlpha: 1 }, "+=0.7")
+      .to(meshCred, { autoAlpha: 1 }, "+=0.5");
+
+    step();
+    tl.to(s5, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(proc, { autoAlpha: 1 });
+    [-112, 0, 112].forEach((dy, i) => {
+      tl.to(leaks[i], { autoAlpha: 1, duration: 0.35 }, "+=0.35")
+        .to(copies[i], { autoAlpha: 1, duration: 0.15 }, "<")
+        .to(copies[i], { x: 250, y: dy, duration: 0.7, ease: "power2.inOut" });
+    });
+    tl.to(fix, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(s6, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([hEnv, envBox, stuck], { autoAlpha: 1, stagger: 0.12 })
+      .to(push1, { autoAlpha: 1 })
+      .to(noPush, { autoAlpha: 1 }, "+=0.2")
+      .to([hFile, vol, file1], { autoAlpha: 1, stagger: 0.12 }, "+=0.6")
+      .to(push2, { autoAlpha: 1 })
+      .to(okPush, { autoAlpha: 1 })
+      .to(file1, { autoAlpha: 0, duration: 0.25 })
+      .to(file2, { autoAlpha: 1, duration: 0.25 }, "<")
+      .to(event, { autoAlpha: 1 }, "+=0.3")
+      .to(reread, { autoAlpha: 1 });
+
+    step();
+    tl.to(s7, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([host, ctr], { autoAlpha: 1, stagger: 0.15 })
+      .to([fileS, envS], { autoAlpha: 1, stagger: 0.2 })
+      .to(root, { autoAlpha: 1 }, "+=0.3")
+      .to(r1, { autoAlpha: 1 }, "+=0.2")
+      .to(fileS._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 })
+      .to(r2, { autoAlpha: 1 }, "+=0.3")
+      .to(envS._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 })
+      .to(enc, { autoAlpha: 1 }, "+=0.5")
+      .to(oneStep, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(s8, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([nat, natOut, pod], { autoAlpha: 1, stagger: 0.15 })
+      .to(plainEtcd, { autoAlpha: 1 }, "+=0.2")
+      .to([ext, eso], { autoAlpha: 1, stagger: 0.2 }, "+=0.5")
+      .to(csi, { autoAlpha: 1 }, "+=0.8")
+      .to([rotVal, rotKey], { autoAlpha: 1, stagger: 0.4 }, "+=0.6");
+
+    step();
+    tl.to(s9, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 });
+  },
+});
+</script>
+</body>
+</html>

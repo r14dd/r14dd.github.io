@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Modularity: cohesion and coupling</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s4-03-modularity",
+  minutes: 6,
+  credit: "After Richards & Ford, Fundamentals of Software Architecture, 2nd ed., ch. 3. The IT helpdesk example is invented.",
+  steps: [
+    { title: "One small edit, three things break",
+      text: "In a bank's IT helpdesk service, someone changes what priority 1 means in one file. Paging, reports and the chat assistant all go wrong. No requirement ever asked for clean modules, yet code stays orderly only if someone keeps spending effort on it." },
+    { title: "A module is a group of related code",
+      text: "A <em>module</em> is a logical grouping: functions, classes and the like, often a package or namespace. Logical means it need not be stored or deployed apart. These nine functions ship as one application and are still three modules." },
+    { title: "Splitting is one question, size is another",
+      text: "<em>Modularity</em> is breaking a system into smaller pieces, say a monolith into services. <em>Granularity</em> is how big each piece is. Get the size wrong and the pieces become tied to each other, giving hard-to-maintain shapes such as the distributed monolith." },
+    { title: "Cohesion: do these parts belong together?",
+      text: "<em>Cohesion</em> is how related the parts of a module are. There are seven named kinds, ranked here from best to worst. At the top, the module holds all it needs for one job. At the bottom, the parts merely share a file." },
+    { title: "Keep it or split it? It depends",
+      text: "Do the laptop functions leave Tickets? Ask whether there will ever be more than two, whether Tickets will grow much larger, and how much ticket data a new module would need. Splitting cohesive code mostly adds coupling. It is a trade-off, as before." },
+    { title: "Coupling counts ties, you read them",
+      text: "<em>Coupling</em> is the connections coming into a piece of code and going out of it. Tools can measure cohesion and coupling, but bluntly. A high complexity score cannot say if the problem is hard or the code is just poor. Set a baseline, then judge." },
+    { title: "Static connascence: agreed in the source",
+      text: "<em>Connascence</em> is a vocabulary for coupling: two parts are connascent if changing one forces a change in the other to keep the system correct. The <em>static</em> kinds sit in the source code. Each of these five is something both sides must agree on." },
+    { title: "Dynamic connascence: agreed at run time",
+      text: "The <em>dynamic</em> kinds concern what happens while the system runs: which call comes first, what happens at the same moment, which values change together, and whether two parts use the very same thing. These are harder to see by reading code." },
+    { title: "Strength: move toward the weaker kind",
+      text: "<em>Strength</em> follows how hard a tie is to refactor. Prefer static to dynamic: source analysis finds it and tools can improve it. Here a bare 1 becomes a named constant, so connascence of meaning turns into connascence of name, the most desirable kind." },
+    { title: "Locality and degree: how near, how many",
+      text: "<em>Locality</em> is how close the tied code sits. A strong tie inside one module hurts far less than across two. <em>Degree</em> is how much one change touches. So encapsulate, keep the ties that cross a boundary few and weak, and let close code stay close." },
+    { title: "What to remember",
+      text: "Group what belongs together, and weaken whatever crosses a boundary. Architects mostly call these modules <em>components</em>, the basic building blocks. Deriving them from a problem domain comes later in this stage, in component-based thinking." },
+  ],
+  quiz: [
+    { q: "A file holds a VPN check, a date formatter and a lunch menu. Which cohesion?",
+      options: ["Temporal", "Coincidental", "Logical"], answer: 1,
+      why: "Only the file relates them. That is the worst kind." },
+    { q: "You split a module and the halves now call each other all the time. Likely meaning?",
+      options: ["The pieces are still too big", "Coupling no longer matters here", "They were cohesive and may belong together"], answer: 2,
+      why: "Dividing a cohesive module mostly adds coupling." },
+    { q: "Two services both read status 3 as \"closed\". What is the better form?",
+      options: ["A shared named constant", "A comment next to each 3", "Starting one service before the other"], answer: 0,
+      why: "Connascence of meaning becomes name, the most desirable kind." },
+    { q: "Where does a strong form of connascence do the least harm?",
+      options: ["Across two separate services", "Between two functions in one module", "In a class that many modules depend on"], answer: 1,
+      why: "Locality: code that sits close can carry stronger ties." },
+  ],
+  build({ C, el, g, txt, rect, line, arrow, box, chip, hide, tl, step }) {
+    const link = (parent, x1, y1, x2, y2, color, dash) => line(parent, x1, y1, x2, y2, { stroke: color, sw: 2, dash });
+
+    /* ---------- scene 0: one edit, three failures ---------- */
+    const sBreak = g();
+    const intake = g(sBreak);
+    rect(intake, 70, 240, 320, 100);
+    txt(intake, 230, 278, "ticket intake", { anchor: "middle", weight: 600, size: 17 });
+    const was = txt(sBreak, 230, 312, "priority 1 = urgent", { anchor: "middle", fill: C.muted });
+    const now = txt(sBreak, 230, 312, "priority 1 = low", { anchor: "middle", fill: C.yellow, weight: 600 });
+    const edit = chip(sBreak, 140, 366, 180, "one edit, one file", { stroke: C.yellow });
+    const users = [["pager", "pages when priority is 1", "pages for trivia"], ["weekly report", "counts the 1s as urgent", "reports the wrong totals"],
+                   ["chat assistant", "tells staff how long to wait", "tells the urgent to wait"]].map(([a, b, bad], i) => {
+      const y = 110 + i * 140;
+      const node = box(sBreak, 700, y, 280, 80, a, b, { size: 16, subSize: 13 });
+      const wire = arrow(sBreak, 396, 265 + i * 25, 694, y + 40);
+      const red = arrow(sBreak, 396, 265 + i * 25, 694, y + 40, C.red);
+      const msg = txt(sBreak, 840, y + 104, bad, { anchor: "middle", fill: C.red });
+      return { node, wire, red, msg };
+    });
+    const unasked = txt(sBreak, 230, 470, "no requirement said “keep modules clean”", { anchor: "middle", fill: C.muted, size: 14 });
+    hide(intake, was, now, edit, users.map((u) => [u.node, u.wire, u.red, u.msg]), unasked);
+
+    /* ---------- scene 1: nine functions become three modules ---------- */
+    const sMod = g();
+    const groups = [["Tickets", ["open ticket", "update ticket", "close ticket"]],
+                    ["Devices", ["assign laptop", "return laptop", "order laptop"]],
+                    ["Notices", ["send email", "page on-call", "send reminder"]]];
+    const scatter = [[[260, -70], [520, 110], [40, 190]], [[-300, 140], [300, -60], [-60, -90]], [[-520, -40], [-130, 40], [-560, 120]]];
+    const outlines = [], fns = [];
+    groups.forEach(([name, list], i) => {
+      const x = 190 + i * 300;
+      const o = g(sMod);
+      rect(o, x, 170, 220, 190, { fill: "none", stroke: C.yellow, rx: 12 }).setAttribute("stroke-dasharray", "7 5");
+      txt(o, x + 110, 196, name, { anchor: "middle", fill: C.yellow, weight: 600 });
+      outlines.push(o);
+      list.forEach((s, j) => {
+        const c = chip(sMod, x + 20, 214 + j * 46, 180, s);
+        gsap.set(c, { x: scatter[i][j][0], y: scatter[i][j][1] });
+        fns.push(c);
+      });
+    });
+    const app = g(sMod);
+    rect(app, 150, 115, 900, 305, { fill: "none", stroke: C.blue, rx: 16 });
+    txt(app, 170, 145, "one application, deployed once", { fill: C.blue, weight: 600 });
+    const logical = txt(sMod, 600, 470, "the dashed lines are logical: nothing is physically apart", { anchor: "middle", fill: C.muted });
+    hide(outlines, fns, app, logical);
+
+    /* ---------- scene 2: modularity versus granularity ---------- */
+    const sGrain = g();
+    const mono = g(sGrain);
+    rect(mono, 60, 170, 260, 280);
+    txt(mono, 190, 316, "one monolith", { anchor: "middle", weight: 600, size: 17 });
+    const cut = g(sGrain);
+    arrow(cut, 334, 310, 456, 310, C.yellow);
+    txt(cut, 395, 294, "split it", { anchor: "middle", fill: C.yellow });
+    const q1 = txt(sGrain, 190, 105, "modularity: break it apart?", { anchor: "middle", weight: 600, size: 17 });
+    const q2 = txt(sGrain, 810, 105, "granularity: how big is each piece?", { anchor: "middle", weight: 600, size: 17 });
+    const fit = g(sGrain);
+    ["tickets", "devices", "notices"].forEach((s, i) => box(fit, 470, 170 + i * 106, 200, 68, s, "service"));
+    arrow(fit, 570, 240, 570, 272);
+    arrow(fit, 570, 346, 570, 378);
+    const fitFoot = txt(sGrain, 570, 490, "few ties between them", { anchor: "middle", fill: C.green });
+    const fine = g(sGrain);
+    const pts = [];
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) pts.push([790 + c * 140 + (r === 1 ? 16 : 0), 195 + r * 115]);
+    const ties = g(fine);
+    [[0, 1], [1, 2], [3, 4], [4, 5], [6, 7], [7, 8], [0, 3], [1, 4], [2, 5], [3, 6], [4, 7], [5, 8], [0, 4], [2, 4], [4, 6], [4, 8], [1, 3], [5, 7]]
+      .forEach(([a, b]) => link(ties, ...pts[a], ...pts[b], C.red));
+    const bits = g(fine);
+    ["open", "update", "close", "assign", "return", "order", "email", "page", "remind"].forEach((s, i) => chip(bits, pts[i][0] - 40, pts[i][1] - 15, 80, s));
+    const fineFoot = txt(sGrain, 930, 490, "wrong size: a distributed monolith", { anchor: "middle", fill: C.red, weight: 600 });
+    hide(mono, cut, q1, q2, fit, fitFoot, bits, ties, fineFoot);
+
+    /* ---------- scene 3: the seven kinds of cohesion ---------- */
+    const sCoh = g();
+    const cohHead = [["kind", 100], ["what ties the parts together", 370], ["in the helpdesk", 740]].map(([s, x]) => txt(sCoh, x, 88, s, { fill: C.muted, size: 13 }));
+    const kinds = [["functional", "all of it serves one job, nothing missing", "reset a password: verify, set, record", C.green],
+                   ["sequential", "one part's output is the next one's input", "parse an email, open a ticket from it", C.teal],
+                   ["communicational", "a chain working on the same information", "log a laptop handover, print the receipt", C.teal],
+                   ["procedural", "they must run in a set order", "check permission, then unlock the share", C.yellow],
+                   ["temporal", "only their timing ties them together", "at startup: load config, open the log", C.yellow],
+                   ["logical", "the same sort of thing, doing different jobs", "export to CSV, to PDF, to a chat card", C.orange],
+                   ["coincidental", "they happen to sit in one file", "helpers: VPN check, lunch menu", C.red]].map(([k, why, ex, col], i) => {
+      const o = g(sCoh), y = 100 + i * 62;
+      rect(o, 80, y, 1070, 52, { stroke: col });
+      txt(o, 100, y + 32, k, { weight: 600, size: 17, fill: col });
+      txt(o, 370, y + 31, why);
+      txt(o, 740, y + 31, ex, { fill: C.muted });
+      return o;
+    });
+    const rank = g(sCoh);
+    arrow(rank, 56, 130, 56, 500);
+    txt(rank, 56, 116, "best", { anchor: "middle", fill: C.green, size: 13, weight: 600 });
+    txt(rank, 56, 522, "worst", { anchor: "middle", fill: C.red, size: 13, weight: 600 });
+    hide(cohHead, kinds, rank);
+
+    /* ---------- scene 4: split or keep ---------- */
+    const sSplit = g();
+    const tk = g(sSplit);
+    rect(tk, 80, 100, 280, 330, { rx: 12 });
+    txt(tk, 220, 130, "Tickets", { anchor: "middle", weight: 600, size: 17 });
+    ["open ticket", "update ticket", "get ticket", "notify requester"].forEach((s, i) => chip(tk, 105, 148 + i * 44, 230, s));
+    const movers = ["get requester's laptops", "order a laptop"].map((s, i) => chip(sSplit, 105, 324 + i * 44, 230, s, { stroke: C.yellow }));
+    const dv = g(sSplit);
+    rect(dv, 620, 290, 280, 140, { rx: 12, fill: "none", stroke: C.yellow }).setAttribute("stroke-dasharray", "7 5");
+    txt(dv, 760, 314, "Devices?", { anchor: "middle", weight: 600, fill: C.yellow });
+    const chatter = g(sSplit);
+    arrow(chatter, 614, 350, 366, 350, C.red);
+    arrow(chatter, 366, 388, 614, 388, C.red);
+    txt(chatter, 490, 340, "who is the requester?", { anchor: "middle", fill: C.red, size: 13 });
+    txt(chatter, 490, 410, "which ticket is this for?", { anchor: "middle", fill: C.red, size: 13 });
+    const asks = [["Only ever two laptop functions?", "then fold them back in"], ["Will Tickets grow much larger?", "then look for something to move out"],
+                  ["How much must Devices know?", "a lot means heavy coupling"]].map(([a, b], i) => box(sSplit, 80 + i * 365, 460, 340, 68, a, b, { size: 15, subSize: 13 }));
+    hide(tk, movers, dv, chatter, asks);
+
+    /* ---------- scene 5: coupling, and what a score cannot say ---------- */
+    const sCoup = g();
+    const core = box(sCoup, 460, 240, 280, 100, "Tickets", "module", { size: 18, subSize: 13, stroke: C.yellow });
+    const incoming = ["staff portal", "chat assistant", "email intake"].map((s, i) => {
+      const o = g(sCoup);
+      box(o, 80, 150 + i * 110, 220, 60, s);
+      arrow(o, 306, 180 + i * 110, 454, 266 + i * 24, C.blue);
+      return o;
+    });
+    const outgoing = ["pager", "staff directory", "device inventory"].map((s, i) => {
+      const o = g(sCoup);
+      box(o, 900, 150 + i * 110, 220, 60, s);
+      arrow(o, 746, 266 + i * 24, 894, 180 + i * 110, C.teal);
+      return o;
+    });
+    const inL = txt(sCoup, 190, 125, "3 connections coming in", { anchor: "middle", fill: C.blue, weight: 600 });
+    const outL = txt(sCoup, 1010, 125, "3 going out", { anchor: "middle", fill: C.teal, weight: 600 });
+    const score = chip(sCoup, 490, 175, 220, "complexity score: high", { stroke: C.yellow, h: 34, size: 14 });
+    const which = txt(sCoup, 600, 440, "the score cannot say which of these it is", { anchor: "middle", fill: C.yellow, weight: 600 });
+    const reads = [["the rules really are intricate", "hard problem"], ["the code is more tangled than needed", "poor code"]]
+      .map(([a, b], i) => box(sCoup, 270 + i * 340, 460, 320, 66, a, b, { subSize: 13 }));
+    hide(core, incoming, outgoing, inL, outL, score, which, reads);
+
+    /* ---------- scene 6: static connascence ---------- */
+    const sStatic = g();
+    const rows = [["name", "what it is called", "assistant calls close_ticket", "Tickets defines close_ticket"],
+                  ["type", "what sort of value", "portal sends the ticket id as text", "Tickets expects text, not a number"],
+                  ["meaning", "what a value stands for", "intake writes priority 1", "pager reads 1 as urgent"],
+                  ["position", "which value comes first", "caller passes: vpn, then dana", "grant() reads: user, then system"],
+                  ["algorithm", "how a result is computed", "portal hashes the reset code", "server must hash it the same way"]].map(([k, sub, a, b], i) => {
+      const o = g(sStatic), y = 84 + i * 90;
+      txt(o, 60, y + 28, k, { weight: 600, size: 18, fill: C.yellow });
+      txt(o, 60, y + 50, sub, { fill: C.muted, size: 13 });
+      box(o, 290, y + 6, 340, 62, a, null, { weight: 400 });
+      box(o, 800, y + 6, 340, 62, b, null, { weight: 400 });
+      link(o, 630, y + 37, 800, y + 37, i === 3 ? C.red : C.muted);
+      txt(o, 715, y + 29, i === 3 ? "swapped" : "must match", { anchor: "middle", size: 13, fill: i === 3 ? C.red : C.muted });
+      return o;
+    });
+    hide(rows);
+
+    /* ---------- scene 7: dynamic connascence ---------- */
+    const sDyn = g();
+    function panel(x, y, name, sub) {
+      const o = g(sDyn);
+      rect(o, x, y, 540, 222, { rx: 12 });
+      txt(o, x + 18, y + 30, name, { weight: 600, size: 18, fill: C.yellow });
+      txt(o, x + 522, y + 30, sub, { anchor: "end", fill: C.muted, size: 13 });
+      return o;
+    }
+    const pExec = panel(50, 78, "execution", "the order of calls");
+    const calls = [["set recipient", 70, C.line], ["send", 250, C.line], ["set subject", 430, C.red]].map(([s, x, col]) => chip(pExec, x, 160, 140, s, { stroke: col, h: 36 }));
+    arrow(pExec, 214, 178, 246, 178);
+    arrow(pExec, 394, 178, 426, 178);
+    txt(pExec, 500, 236, "too late: the mail has gone", { anchor: "end", fill: C.red });
+    const pTime = panel(610, 78, "timing", "things at the same moment");
+    box(pTime, 630, 128, 170, 46, "chat assistant");
+    box(pTime, 630, 208, 170, 46, "technician");
+    box(pTime, 950, 164, 180, 54, "ticket 88", "unclaimed");
+    arrow(pTime, 806, 151, 944, 182, C.red);
+    arrow(pTime, 806, 231, 944, 200, C.red);
+    txt(pTime, 875, 282, "both claim it at once: a race", { anchor: "middle", fill: C.red });
+    const pVal = panel(50, 310, "values", "data that changes together");
+    box(pVal, 70, 368, 200, 76, "helpdesk database", null);
+    box(pVal, 370, 368, 200, 76, "inventory database", null);
+    txt(pVal, 170, 474, "laptop owner: Sam", { anchor: "middle", fill: C.green });
+    txt(pVal, 470, 474, "laptop owner: Dana", { anchor: "middle", fill: C.red });
+    txt(pVal, 320, 413, "≠", { anchor: "middle", size: 26, fill: C.red, weight: 700 });
+    txt(pVal, 320, 512, "both must change, or neither", { anchor: "middle", fill: C.muted });
+    const pId = panel(610, 310, "identity", "the very same thing");
+    box(pId, 630, 368, 170, 46, "email intake");
+    box(pId, 630, 448, 170, 46, "chat assistant");
+    box(pId, 940, 396, 190, 70, "one ticket queue", "shared", { stroke: C.yellow });
+    arrow(pId, 806, 391, 934, 420);
+    arrow(pId, 806, 471, 934, 442);
+    txt(pId, 1035, 500, "both update this one", { anchor: "middle", fill: C.muted });
+    hide(pExec, pTime, pVal, pId);
+
+    /* ---------- scene 8: strength ---------- */
+    const sStr = g();
+    const left = g(sStr), right = g(sStr);
+    rect(left, 90, 160, 320, 80);
+    txt(left, 250, 190, "ticket intake", { anchor: "middle", weight: 600 });
+    rect(right, 790, 160, 320, 80);
+    txt(right, 950, 190, "pager", { anchor: "middle", weight: 600 });
+    const bare = [txt(sStr, 250, 220, "sets priority = 1", { anchor: "middle", fill: C.red }),
+                  txt(sStr, 950, 220, "checks priority == 1", { anchor: "middle", fill: C.red })];
+    const named = [txt(sStr, 250, 220, "sets priority = URGENT", { anchor: "middle", fill: C.green }),
+                   txt(sStr, 950, 220, "checks priority == URGENT", { anchor: "middle", fill: C.green })];
+    const before = g(sStr);
+    link(before, 410, 200, 790, 200, C.red, "7 6");
+    txt(before, 600, 185, "meaning: both must know what 1 is", { anchor: "middle", fill: C.red });
+    const konst = g(sStr);
+    box(konst, 500, 95, 200, 60, "URGENT", "named once", { stroke: C.green });
+    arrow(konst, 414, 180, 494, 138, C.green);
+    arrow(konst, 786, 180, 706, 138, C.green);
+    txt(konst, 600, 214, "name: the weaker tie", { anchor: "middle", fill: C.green, weight: 600 });
+    const sides = [box(sStr, 90, 360, 420, 90, "static", "found by analysing the source; tools refactor it", { stroke: C.green, size: 17, subSize: 13 }),
+                   box(sStr, 690, 360, 420, 90, "dynamic", "depends on what happens while running", { stroke: C.orange, size: 17, subSize: 13 })];
+    const prefer = g(sStr);
+    arrow(prefer, 676, 405, 524, 405, C.yellow);
+    txt(prefer, 600, 390, "prefer", { anchor: "middle", fill: C.yellow, weight: 600 });
+    txt(prefer, 600, 495, "weaker and easier to refactor on the left, stronger and harder on the right", { anchor: "middle", fill: C.muted });
+    hide(left, right, bare, named, before, konst, sides, prefer);
+
+    /* ---------- scene 9: locality and degree ---------- */
+    const sLoc = g();
+    const locHead = txt(sLoc, 60, 92, "locality: how close is the tied code?", { weight: 600, size: 17 });
+    function moduleBox(parent, x, w, name) {
+      rect(parent, x, 108, w, 112, { fill: "none", stroke: C.yellow, rx: 12 }).setAttribute("stroke-dasharray", "7 5");
+      txt(parent, x + 14, 130, name, { fill: C.yellow, size: 13 });
+    }
+    const near = g(sLoc);
+    moduleBox(near, 60, 420, "one module");
+    chip(near, 80, 155, 130, "writes 1");
+    chip(near, 330, 155, 130, "reads 1");
+    link(near, 210, 170, 330, 170, C.green);
+    txt(near, 270, 160, "meaning", { anchor: "middle", size: 13, fill: C.green });
+    const nearFoot = txt(sLoc, 270, 250, "close together: tolerable", { anchor: "middle", fill: C.green });
+    const far = g(sLoc);
+    moduleBox(far, 640, 170, "module A");
+    moduleBox(far, 970, 170, "module B");
+    chip(far, 660, 155, 130, "writes 1");
+    chip(far, 990, 155, 130, "reads 1");
+    link(far, 790, 170, 990, 170, C.red);
+    txt(far, 890, 160, "meaning", { anchor: "middle", size: 13, fill: C.red });
+    const farFoot = txt(sLoc, 890, 250, "far apart: a problem", { anchor: "middle", fill: C.red });
+    const split = line(sLoc, 60, 282, 1140, 282, { stroke: C.line });
+    const degHead = txt(sLoc, 60, 318, "degree: how much does one change touch?", { weight: 600, size: 17 });
+    function fan(x, n, color, foot) {
+      const o = g(sLoc);
+      const ys = Array.from({ length: n }, (_, i) => 420 + (i - (n - 1) / 2) * (n > 2 ? 17 : 44));
+      ys.forEach((y) => { link(o, x + 130, 420, x + 300, y, color); el("circle", { cx: x + 300, cy: y, r: 6, fill: color }, o); });
+      chip(o, x, 405, 130, "one change", { stroke: C.yellow });
+      txt(o, x + 165, 525, foot, { anchor: "middle", fill: color });
+      return o;
+    }
+    const few = fan(110, 2, C.green, "2 places to fix");
+    const many = fan(690, 10, C.red, "10 places to fix");
+    hide(locHead, near, nearFoot, far, farFoot, split, degHead, few, many);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["cohesion inside", "related parts together", C.line], ["coupling across", "few ties, weak forms", C.line], ["next: components", "found from the problem domain", C.yellow]]
+      .map(([a, b, col], i) => {
+        const o = g(sRecap), x = 100 + i * 345;
+        box(o, x, 90, 310, 80, a, b, { stroke: col, size: 17, subSize: 13 });
+        if (i) arrow(o, x - 31, 130, x - 5, 130);
+        return o;
+      });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to([intake, was], { autoAlpha: 1 }, "<")
+      .to(users.map((u) => u.node), { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(users.map((u) => u.wire), { autoAlpha: 1, duration: 0.3 })
+      .to(edit, { autoAlpha: 1 }, "+=0.5")
+      .to(was, { autoAlpha: 0, duration: 0.3 })
+      .to(now, { autoAlpha: 1, duration: 0.3 });
+    users.forEach((u) => tl.to([u.red, u.msg], { autoAlpha: 1, duration: 0.35 }).to(u.node._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "<"));
+    tl.to(unasked, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sBreak, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(fns, { autoAlpha: 1, duration: 0.3, stagger: 0.06 })
+      .to(fns, { x: 0, y: 0, duration: 1.3, ease: "power2.inOut" }, "+=0.6")
+      .to(outlines, { autoAlpha: 1, stagger: 0.2 })
+      .to(app, { autoAlpha: 1 }, "+=0.4")
+      .to(logical, { autoAlpha: 1 });
+
+    step();
+    tl.to(sMod, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([q1, mono], { autoAlpha: 1 })
+      .to(cut, { autoAlpha: 1 }, "+=0.2")
+      .to(fit, { autoAlpha: 1 })
+      .to(q2, { autoAlpha: 1 }, "+=0.5")
+      .to(fitFoot, { autoAlpha: 1 })
+      .to(bits, { autoAlpha: 1 }, "+=0.3")
+      .to(ties, { autoAlpha: 1, duration: 0.8 })
+      .to(fineFoot, { autoAlpha: 1 });
+
+    step();
+    tl.to(sGrain, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(cohHead, { autoAlpha: 1, duration: 0.3 })
+      .to(rank, { autoAlpha: 1, duration: 0.3 })
+      .to(kinds, { autoAlpha: 1, duration: 0.35, stagger: 0.55 });
+
+    step();
+    tl.to(sCoh, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([tk, ...movers], { autoAlpha: 1 })
+      .to(dv, { autoAlpha: 1 }, "+=0.4")
+      .to(movers, { x: 540, duration: 0.9, ease: "power2.inOut", stagger: 0.15 })
+      .to(chatter, { autoAlpha: 1 }, "+=0.3")
+      .to(asks, { autoAlpha: 1, duration: 0.4, stagger: 0.6 }, "+=0.3");
+
+    step();
+    tl.to(sSplit, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(core, { autoAlpha: 1 })
+      .to([...incoming, inL], { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to([...outgoing, outL], { autoAlpha: 1, duration: 0.3, stagger: 0.15 }, "+=0.2")
+      .to(score, { autoAlpha: 1 }, "+=0.6")
+      .to(which, { autoAlpha: 1 }, "+=0.4")
+      .to(reads, { autoAlpha: 1, stagger: 0.3 });
+
+    step();
+    tl.to(sCoup, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(rows, { autoAlpha: 1, duration: 0.4, stagger: 0.7 });
+
+    step();
+    tl.to(sStatic, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(pExec, { autoAlpha: 1 })
+      .to(pTime, { autoAlpha: 1 }, "+=0.7")
+      .to(pVal, { autoAlpha: 1 }, "+=0.7")
+      .to(pId, { autoAlpha: 1 }, "+=0.7");
+
+    step();
+    tl.to(sDyn, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([left, right, ...bare], { autoAlpha: 1 })
+      .to(before, { autoAlpha: 1 })
+      .to([before, ...bare], { autoAlpha: 0, duration: 0.3 }, "+=1")
+      .to([konst, ...named], { autoAlpha: 1 })
+      .to(sides, { autoAlpha: 1, stagger: 0.25 }, "+=0.6")
+      .to(prefer, { autoAlpha: 1 });
+
+    step();
+    tl.to(sStr, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([locHead, near], { autoAlpha: 1 })
+      .to(nearFoot, { autoAlpha: 1 })
+      .to(far, { autoAlpha: 1 }, "+=0.4")
+      .to(farFoot, { autoAlpha: 1 })
+      .to([split, degHead, few], { autoAlpha: 1 }, "+=0.7")
+      .to(many, { autoAlpha: 1 }, "+=0.5");
+
+    step();
+    tl.to(sLoc, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.3 });
+  },
+});
+</script>
+</body>
+</html>

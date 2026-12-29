@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Long-running agents</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s2-03-long-running-agents",
+  minutes: 7,
+  credit: "After Osmani, Agentic Engineering, ch. 9, and Koenigstein, Harness Engineering, ch. 4. The secrets-client migration is invented.",
+  steps: [
+    { title: "The run that dies in the night",
+      text: "An agent is moving 30 internal services to a new secrets client. Its sandbox dies on service 19. If nothing was written outside that process, 18 finished services go with it. Over hours, a failure is likely, so the aim is to lose one step, not the night." },
+    { title: "Brain, hands and session",
+      text: "The <em>brain</em> is the model and its loop. The <em>hands</em> are a throwaway sandbox. The <em>session</em> is an append-only log kept outside both, so a new brain can read it and carry on. Keep keys out of the sandbox and the log: a logged key is readable by anything that reads it." },
+    { title: "One task, written down, then reset",
+      text: "The plainest version, the <em>Ralph loop</em>, gives each pass a fresh context and one task. Check it, commit, record, reset. Writing to disk protects progress. Reading it back restores context. Size a task so the next pass can pick it up half done." },
+    { title: "Carry state, not the transcript",
+      text: "A transcript keeps stale plans too. Instead, send three things: the fixed steps to follow, where the run stands (its <em>state</em>) and the newest result. The model proposes a patch, the runtime checks it, then merges. History stays outside. A valid patch can still be false, so claims need checks." },
+    { title: "Interrupts fire at the boundaries",
+      text: "A <em>semantic interrupt</em> is a typed stop signal: category, message, where it fired, details. Recovery acts on a known reason instead of guessing from an error string. Approvals are checked against the harness's own records, never the model's state." },
+    { title: "Mechanical stops for a stuck run",
+      text: "Three tries failing the same way: mark the task blocked, log why, queue it for a person and keep going. Pause at 85% of the token budget. Cap passes and hours. A stretch with no commit usually means output that nobody is validating." },
+    { title: "A restored checkpoint undoes nothing outside",
+      text: "Here <em>committed</em> means recorded as the next action, <em>completed</em> means its outcome is recorded too. Die in between and restoring rewinds your state, not the ticket system. What happens next depends on the action's effect." },
+    { title: "Fork, and redo only what changed",
+      text: "A new assumption need not wipe the run. Fork from an earlier checkpoint. Work that used the changed input is redone, the rest is reused, and an old approval does not cover a changed payload. The first run stays as it was." },
+    { title: "A few signals instead of the whole log",
+      text: "Watch these per agent. Spend and <em>stuck count</em> (failed tries in a row) expose a loop that will not converge. A quiet commit stream is an early worry. Many evaluator rejections point upstream, and a huge diff suggests the agent wandered off." },
+    { title: "Cost follows the number of turns",
+      text: "Each turn resends the conversation so far. When the author costed one model, nearly every token saving (lower effort, smaller model, less context) also raised the odds of not finishing, and a retry costs more. The surest way to fewer turns: a check the agent can run itself." },
+    { title: "What to remember",
+      text: "Design the record before the run. Stop on clear reasons. Before repeating any action, find out what already happened. Then judge the evidence, not the agent's account of its night." },
+  ],
+  quiz: [
+    { q: "The container dies mid-run. Where does the replacement brain start?",
+      options: ["The session log and files kept outside it", "The original prompt, from the top", "A snapshot of the dead container"], answer: 0,
+      why: "Only what was written outside the process is guaranteed to survive." },
+    { q: "Change request sent, crash before the result was saved. What now?",
+      options: ["Send it again from the checkpoint", "Ask the ticket system whether it exists", "Assume it arrived and move on"], answer: 1,
+      why: "External effects are reconciled before any replay." },
+    { q: "A state patch passes validation. What do you know?",
+      options: ["The facts in it are true", "The action in it is authorised", "Its shape and rules are acceptable"], answer: 2,
+      why: "Validation is not a fact check, and it grants no permission." },
+    { q: "One service has failed the same test three times. What should happen?",
+      options: ["Stop the whole run until morning", "Park it for a person and continue the rest", "Raise the token budget and retry"], answer: 1,
+      why: "A quarantine queue keeps one blocked task from stalling the line." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, tl, step }) {
+    /* A connector with corners, ending in an arrowhead. */
+    function bend(parent, pts, color = C.muted) {
+      const a = g(parent);
+      el("polyline", { points: pts.map((p) => p.join(",")).join(" "), fill: "none", stroke: color, "stroke-width": 2 }, a);
+      const [x1, y1] = pts[pts.length - 2], [x2, y2] = pts[pts.length - 1];
+      const ang = Math.atan2(y2 - y1, x2 - x1), s = 7;
+      const p = (d) => `${x2 - s * Math.cos(ang - d)},${y2 - s * Math.sin(ang - d)}`;
+      el("polygon", { points: `${x2},${y2} ${p(0.45)} ${p(-0.45)}`, fill: color }, a);
+      return a;
+    }
+
+    /* ---------- scene 0: the run dies ---------- */
+    const s0 = g();
+    const job = txt(s0, 77, 102, "overnight job: 30 internal services, one new secrets client", { fill: C.muted });
+    const tiles = Array.from({ length: 30 }, (_, i) => {
+      const x = 77 + (i % 10) * 106, y = 120 + Math.floor(i / 10) * 66;
+      return box(s0, x, y, 92, 52, `svc ${i + 1}`, "", { weight: 400 });
+    });
+    const tileRects = tiles.map((t) => t._rect);
+    const died = txt(s0, 77, 338, "✕ the sandbox dies on service 19", { fill: C.red, weight: 600 });
+    const lost = txt(s0, 1123, 338, "nothing saved outside: start again from service 1", { anchor: "end", fill: C.red });
+    const odds = [["1%", "chance a step fails badly"], ["200", "steps in the run"], ["about 87%", "chance at least one does"]].map(([a, b], i) => {
+      const gg = g(s0), x = 120 + i * 350;
+      box(gg, x, 390, 260, 76, a, b, { size: 24, subSize: 13, stroke: i === 2 ? C.yellow : C.line });
+      if (i) arrow(gg, x - 84, 428, x - 8, 428);
+      return gg;
+    });
+    hide(job, tiles, died, lost, odds);
+
+    /* ---------- scene 1: brain, hands, session ---------- */
+    const s1 = g();
+    const brain = box(s1, 70, 150, 300, 90, "brain", "model + harness loop", { stroke: C.blue, size: 18, subSize: 13 });
+    const hands = box(s1, 830, 150, 300, 90, "hands", "sandbox where tools and code run", { size: 18, subSize: 13 });
+    hands._rect.setAttribute("stroke-dasharray", "8 6");
+    const call = arrow(s1, 376, 195, 824, 195);
+    const callLabel = txt(s1, 600, 182, "tool calls and results", { anchor: "middle", size: 13, fill: C.muted });
+    const log = g(s1);
+    rect(log, 390, 300, 420, 190, { stroke: C.yellow });
+    txt(log, 410, 326, "session: append-only event log", { fill: C.yellow, weight: 600 });
+    const events = ["thought: start with billing-api", "tool call: run its tests", "observation: 2 tests fail", "tool call: edit the client setup"]
+      .map((s, i) => chip(s1, 410, 340 + i * 36, 380, s, { h: 28 }));
+    const append = bend(s1, [[300, 244], [300, 372], [384, 372]]);
+    const appendLabel = txt(s1, 312, 290, "appends", { size: 13, fill: C.muted });
+    const dead = txt(s1, 220, 270, "✕ crashes", { anchor: "middle", fill: C.red, weight: 600 });
+    const wake = bend(s1, [[386, 450], [140, 450], [140, 246]], C.green);
+    const wakeLabel = txt(s1, 152, 438, "a new brain reads it", { size: 13, fill: C.green });
+    const keyOk = chip(s1, 60, 98, 320, "vault token: for harness use, never in context", { stroke: C.green });
+    const noBox = txt(s1, 980, 130, "✕ no vault token in here", { anchor: "middle", fill: C.red });
+    const noLog = txt(s1, 600, 520, "✕ no vault token written into the log", { anchor: "middle", fill: C.red });
+    hide(brain, hands, call, callLabel, log, events, append, appendLabel, dead, wake, wakeLabel, keyOk, noBox, noLog);
+
+    /* ---------- scene 2: the loop and the four files ---------- */
+    const s2 = g();
+    const passes = [["pick next task", "from the list"], ["do it", "one service"], ["validate", "tests, types, lint"],
+      ["commit + record", "only if green"], ["reset", "fresh context"]]
+      .map(([a, b], i) => box(s2, 65 + i * 220, 130, 190, 62, a, b));
+    const hops = [0, 1, 2, 3].map((i) => arrow(s2, 259 + i * 220, 161, 281 + i * 220, 161));
+    const again = bend(s2, [[1040, 126], [1040, 92], [160, 92], [160, 126]]);
+    const ctxLabel = txt(s2, 285, 222, "context", { size: 13, fill: C.muted });
+    const ctxBack = rect(s2, 345, 211, 130, 14, { rx: 3 });
+    const ctxFill = el("rect", { x: 347, y: 213, width: 126, height: 10, rx: 2, fill: C.blue }, s2);
+    gsap.set(ctxFill, { scaleX: 0.08, transformOrigin: "0% 50%" });
+    const disk = g(s2);
+    rect(disk, 65, 320, 1070, 130, { fill: "none", stroke: C.yellow, rx: 14 });
+    txt(disk, 85, 344, "on disk, outlives every pass", { fill: C.yellow, weight: 600 });
+    const files = [["git history", "what changed"], ["progress log", "what was tried, what failed"],
+      ["task list", "done, blocked, left to do"], ["rulebook (AGENTS.md)", "conventions and gotchas"]]
+      .map(([a, b], i) => box(s2, 85 + i * 260, 362, 250, 66, a, b));
+    const write = arrow(s2, 820, 196, 820, 314, C.green);
+    const writeLabel = txt(s2, 834, 262, "write: progress survives", { fill: C.green });
+    const read = arrow(s2, 160, 316, 160, 198, C.blue);
+    const readLabel = txt(s2, 174, 272, "read: context comes back", { fill: C.blue });
+    const grain = txt(s2, 600, 500, "a task: big enough to mean something, small enough to resume half done", { anchor: "middle", fill: C.muted });
+    hide(passes, hops, again, ctxLabel, ctxBack, ctxFill, disk, files, write, writeLabel, read, readLabel, grain);
+
+    /* ---------- scene 3: explicit state ---------- */
+    const s3 = g();
+    const hist = g(s3);
+    rect(hist, 50, 100, 300, 300);
+    txt(hist, 70, 128, "full history", { weight: 600 });
+    txt(hist, 70, 148, "kept for audit, not sent", { size: 13, fill: C.muted });
+    const histRows = ["plan: patch the old loader", "ledger-api tests: 3 fail", "that plan was dropped", "same test output again", "new plan: swap the client", "ledger-api tests: 1 fails"]
+      .map((s, i) => txt(s3, 70, 184 + i * 34, s, { size: 14, fill: C.muted }));
+    const staleStrikes = [0, 1, 3].map((row) => {
+      const s = line(s3, 70, 179 + row * 34, 70 + histRows[row].getComputedTextLength(), 179 + row * 34, { stroke: C.red, sw: 2 });
+      gsap.set(s, { scaleX: 0, transformOrigin: "0% 50%" });
+      return s;
+    });
+    const proc = box(s3, 420, 100, 270, 56, "procedure", "reviewed, fixed for this run");
+    const state = g(s3);
+    rect(state, 420, 174, 270, 124, { stroke: C.yellow });
+    txt(state, 440, 200, "current state", { weight: 600, fill: C.yellow });
+    txt(state, 440, 232, "billing-api: committed", { size: 14 });
+    const before = txt(state, 440, 260, "ledger-api: failing", { size: 14 });
+    const after = txt(state, 440, 260, "ledger-api: passing", { size: 14, fill: C.green });
+    const obsBox = box(s3, 420, 330, 270, 56, "latest result", "the last tool output");
+    const model = box(s3, 750, 200, 130, 72, "model", "", { stroke: C.blue, size: 17 });
+    const toModel = [bend(s3, [[694, 128], [722, 128], [722, 220], [744, 220]]), arrow(s3, 694, 236, 744, 236), bend(s3, [[694, 358], [722, 358], [722, 252], [744, 252]])];
+    const runtime = box(s3, 940, 200, 210, 72, "runtime", "checks values and rules", { size: 16 });
+    const toRun = arrow(s3, 886, 236, 934, 236);
+    const bad = chip(s3, 900, 120, 250, "patch: ledger-api = shipped", { stroke: C.red, fill: C.redBg });
+    const badWhy = txt(s3, 1025, 174, "rejected: not an allowed value", { anchor: "middle", size: 13, fill: C.red });
+    const good = chip(s3, 900, 120, 250, "patch: ledger-api = passing", { stroke: C.green, fill: C.greenBg });
+    const merge = bend(s3, [[1045, 278], [1045, 314], [712, 314], [712, 274], [696, 274]], C.green);
+    const claim = g(s3);
+    chip(claim, 420, 440, 250, "valid patch: “passing”", { stroke: C.yellow });
+    arrow(claim, 676, 455, 724, 455);
+    chip(claim, 730, 440, 420, "a separate evaluator reruns the tests, clean checkout", { stroke: C.yellow });
+    const trade = txt(s3, 600, 520, "not always fewer tokens: what you gain is control over which facts stay", { anchor: "middle", fill: C.muted });
+    hide(hist, histRows, proc, state, after, obsBox, model, toModel, runtime, toRun, bad, badWhy, good, merge, claim, trade);
+
+    /* ---------- scene 4: interrupts ---------- */
+    const s4 = g();
+    const hookHead = txt(s4, 70, 100, "one execution step, with a check at each boundary", { fill: C.muted });
+    const hooks = [["before the call", "budget left?"], ["while it streams", "runaway or repeating?"], ["before saving state", "schema and rules hold?"],
+      ["before the action", "permitted and approved?"], ["before “done”", "required output exists?"]]
+      .map(([a, b], i) => box(s4, 65 + i * 220, 118, 190, 66, a, b));
+    const links = [0, 1, 2, 3].map((i) => arrow(s4, 259 + i * 220, 151, 281 + i * 220, 151));
+    const dot = g(s4);
+    el("circle", { cx: 160, cy: 205, r: 9, fill: C.blue }, dot);
+    const stop = txt(s4, 820, 236, "✕ interrupted", { anchor: "middle", fill: C.red, weight: 600 });
+    const card = g(s4);
+    rect(card, 65, 260, 520, 170, { stroke: C.red });
+    const fields = [["category", "approval missing"], ["message", "no change approval for ledger-api"], ["fired at", "before the action"], ["details", "service, target, request id"]]
+      .map(([k, v], i) => {
+        const gg = g(s4), y = 298 + i * 36;
+        txt(gg, 90, y, k, { fill: C.muted });
+        txt(gg, 200, y, v);
+        return gg;
+      });
+    const ways = g(s4);
+    txt(ways, 640, 284, "the harness chooses what happens next", { weight: 600 });
+    const waysChips = ["redirect", "retry", "suspend", "escalate", "fail"].map((s, i) => chip(ways, 640 + i * 102, 300, 92, s));
+    txt(ways, 640, 356, "redirects and retries have limits", { size: 13, fill: C.muted });
+    const ledger = g(s4);
+    box(ledger, 640, 380, 500, 50, "approval records live with the harness", "", { stroke: C.green });
+    const own = txt(s4, 640, 460, "a state field saying “approved” opens nothing", { fill: C.green });
+    hide(hookHead, hooks, links, dot, stop, card, fields, ways, ledger, own);
+
+    /* ---------- scene 5: stops for a stuck run ---------- */
+    const s5 = g();
+    const qLabel = txt(s5, 70, 100, "tonight's queue", { fill: C.muted });
+    const names = ["cards-api", "fx-rates", "auth-gateway", "payroll", "statements", "audit-feed"];
+    const queue = names.map((n, i) => box(s5, 70 + i * 180, 116, 160, 46, n, "", { weight: 400 }));
+    const tries = [0, 1, 2].map((i) => txt(s5, 470 + i * 40, 190, "✕", { anchor: "middle", fill: C.red, size: 18, weight: 700 }));
+    const park = g(s5);
+    rect(park, 930, 200, 210, 100, { fill: "none", stroke: C.orange, rx: 12 });
+    txt(park, 1035, 224, "needs a person", { anchor: "middle", fill: C.orange, weight: 600 });
+    const parkWhy = txt(s5, 1035, 322, "failure pattern logged", { anchor: "middle", size: 13, fill: C.muted });
+    const budget = g(s5);
+    txt(budget, 70, 358, "token budget for this agent", { fill: C.muted });
+    rect(budget, 70, 372, 800, 34, { rx: 4 });
+    const spent = el("rect", { x: 72, y: 374, width: 678, height: 30, rx: 3, fill: C.blue }, budget);
+    gsap.set(spent, { scaleX: 0, transformOrigin: "0% 50%" });
+    line(budget, 750, 364, 750, 414, { stroke: C.yellow, sw: 3 });
+    const pause = txt(s5, 750, 434, "85%: pause, is this approach still sound?", { anchor: "middle", fill: C.yellow });
+    const caps = [["cap on passes", "then someone re-authorises"], ["cap on hours", "then someone re-authorises"], ["no new commits", "look, or abort"]]
+      .map(([a, b], i) => box(s5, 70 + i * 370, 468, 330, 56, a, b));
+    hide(qLabel, queue, tries, park, parkWhy, budget, pause, caps);
+
+    /* ---------- scene 6: restore does not undo ---------- */
+    const s6 = g();
+    const track = arrow(s6, 70, 190, 760, 190);
+    const cp = g(s6);
+    el("circle", { cx: 150, cy: 190, r: 10, fill: C.yellow }, cp);
+    txt(cp, 150, 222, "checkpoint", { anchor: "middle", fill: C.yellow });
+    const sent = g(s6);
+    el("circle", { cx: 410, cy: 190, r: 10, fill: C.blue }, sent);
+    txt(sent, 410, 222, "committed: file the change request", { anchor: "middle", size: 13 });
+    const crash = g(s6);
+    txt(crash, 670, 198, "✕", { anchor: "middle", fill: C.red, size: 26, weight: 700 });
+    txt(crash, 670, 222, "crash, no result saved", { anchor: "middle", size: 13, fill: C.red });
+    const tickets = g(s6);
+    rect(tickets, 840, 90, 300, 130);
+    txt(tickets, 990, 116, "bank's ticket system", { anchor: "middle", weight: 600 });
+    const toTickets = bend(s6, [[410, 178], [410, 140], [834, 140]], C.blue);
+    const ticket = chip(s6, 870, 136, 240, "change request: ledger-api", { stroke: C.blue });
+    const still = txt(s6, 990, 196, "still there after the restore", { anchor: "middle", size: 13, fill: C.yellow });
+    const back = bend(s6, [[670, 232], [670, 254], [150, 254], [150, 234]], C.yellow);
+    const backLabel = txt(s6, 410, 274, "restore: your state rewinds", { anchor: "middle", size: 13, fill: C.yellow });
+    const cols = [["replay", C.green, "reads, control actions, and writes the harness deduplicates"],
+      ["reconcile", C.yellow, "external effects: find out what the other system did, then decide"],
+      ["escalate", C.red, "unknown effects, or an outcome nobody can check: a person looks"]]
+      .map(([a, c, b], i) => {
+        const gg = g(s6), x = 70 + i * 362;
+        gg._rect = rect(gg, x, 372, 346, 130, { stroke: c });
+        txt(gg, x + 18, 402, a, { size: 18, weight: 600, fill: c });
+        para(gg, x + 18, 430, 312, b, { size: 14 });
+        return gg;
+      });
+    const act = chip(s6, 140, 322, 210, "file the change request", { stroke: C.blue });
+    hide(track, cp, sent, crash, tickets, toTickets, ticket, still, back, backLabel, cols, act);
+
+    /* ---------- scene 7: fork ---------- */
+    const s7 = g();
+    const mainLine = g(s7);
+    txt(mainLine, 70, 102, "first run: left exactly as it was", { fill: C.muted });
+    line(mainLine, 90, 140, 760, 140, { sw: 3 });
+    [110, 330, 550, 740].forEach((x) => el("circle", { cx: x, cy: 140, r: 9, fill: C.muted }, mainLine));
+    const change = chip(s7, 790, 125, 360, "new rule: tokens last 1 hour, not 24", { stroke: C.yellow });
+    const fork = bend(s7, [[330, 150], [330, 222], [430, 222]], C.yellow);
+    const forkLabel = txt(s7, 344, 198, "fork from this checkpoint", { size: 13, fill: C.yellow });
+    const branchName = txt(s7, 440, 227, "new branch: records its parent, checkpoint and new assumption", { fill: C.yellow, weight: 600 });
+    const items = [["service inventory", "never used the lifetime", "reuse", C.green],
+      ["client refresh code", "built on 24 hours", "redo", C.yellow],
+      ["change approval", "given for the old payload", "ask again", C.red]]
+      .map(([a, b, v, c], i) => {
+        const gg = g(s7), x = 90 + i * 360;
+        gg._box = box(gg, x, 270, 300, 70, a, b, { size: 16, subSize: 13 });
+        gg._verdict = g(gg);
+        chip(gg._verdict, x + 80, 356, 140, v, { stroke: c, ink: c });
+        return gg;
+      });
+    const flight = g(s7);
+    box(flight, 270, 430, 660, 60, "tasks that were still running start over as pending", "half-finished work does not carry across", { weight: 400 });
+    hide(mainLine, change, fork, forkLabel, branchName, items, items.map((i) => i._verdict), flight);
+
+    /* ---------- scene 8: signals ---------- */
+    const s8 = g();
+    const rows = [["token spend", "alert before the budget line"], ["stuck count", "usually the first sign it needs you"],
+      ["commit rate", "gone quiet: worry early"], ["evaluator rejections", "over about 30%: problem upstream"], ["diff size", "about 10x the usual: wandered off"]]
+      .map(([a, b], i) => {
+        const gg = g(s8), y = 90 + i * 78;
+        rect(gg, 60, y, 1090, 66);
+        txt(gg, 84, y + 39, a, { weight: 600 });
+        txt(gg, 760, y + 39, b, { fill: C.muted });
+        return gg;
+      });
+    const marks = g(s8);
+    const spendBar = el("rect", { x: 380, y: 113, width: 250, height: 20, rx: 3, fill: C.blue }, marks);
+    gsap.set(spendBar, { scaleX: 0, transformOrigin: "0% 50%" });
+    line(marks, 610, 102, 610, 144, { stroke: C.yellow, sw: 3 });
+    const stuck = [0, 1, 2].map((i) => el("rect", { x: 380 + i * 36, y: 189, width: 26, height: 24, rx: 3, fill: C.red }, marks));
+    line(marks, 380, 279, 680, 279, { stroke: C.line });
+    const commits = [380, 402, 430, 452, 478, 500].map((x) => el("circle", { cx: x, cy: 279, r: 6, fill: C.green }, marks));
+    const quiet = txt(marks, 600, 270, "nothing since", { anchor: "middle", size: 13, fill: C.red });
+    rect(marks, 380, 347, 300, 20, { rx: 3 });
+    const rejected = el("rect", { x: 382, y: 349, width: 150, height: 16, rx: 2, fill: C.red }, marks);
+    gsap.set(rejected, { scaleX: 0, transformOrigin: "0% 50%" });
+    line(marks, 470, 336, 470, 378, { stroke: C.yellow, sw: 3 });
+    const diffs = [5, 6, 4, 5, 50].map((h, i) => el("rect", { x: 380 + i * 40, y: 458 - h, width: 26, height: h, fill: i === 4 ? C.red : C.muted }, marks));
+    const goal = txt(s8, 600, 512, "also compare the agent's current goal with the written spec; if they differ, stop", { anchor: "middle", fill: C.yellow });
+    hide(rows, marks, stuck, commits, quiet, diffs, goal);
+
+    /* ---------- scene 9: cost ---------- */
+    const s9 = g();
+    const costHead = txt(s9, 70, 100, "one bar per turn: what gets sent keeps growing", { fill: C.muted });
+    const bars = Array.from({ length: 40 }, (_, i) => {
+      const h = 24 + i * 5.6;
+      return el("rect", { x: 72 + i * 26.6, y: 410 - h, width: 18, height: h, rx: 2, fill: C.muted }, s9);
+    });
+    const base = line(s9, 70, 411, 1132, 411, { stroke: C.line });
+    const early = g(s9);
+    line(early, 214, 182, 214, 352, { stroke: C.green, dash: "4 4" });
+    txt(early, 214, 150, "turn 6: its own check", { anchor: "middle", fill: C.green, weight: 600 });
+    txt(early, 214, 170, "finds the mistake", { anchor: "middle", fill: C.green });
+    const late = g(s9);
+    txt(late, 1130, 132, "turn 40: you find it", { anchor: "end", fill: C.red, weight: 600 });
+    line(late, 1119, 140, 1119, 164, { stroke: C.red, dash: "4 4" });
+    const wasted = txt(s9, 660, 436, "without the check, every turn here builds on the mistake", { anchor: "middle", fill: C.red });
+    const price = txt(s9, 600, 480, "resent text is mostly cache reads, cheap per token; output, thinking included, costs 5x the input price", { anchor: "middle", fill: C.muted });
+    const hourly = txt(s9, 600, 514, "one published overnight loop: about $10.42 an hour, multiplied by every parallel branch", { anchor: "middle", fill: C.muted });
+    hide(costHead, bars, base, early, late, wasted, price, hourly);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const s10 = g();
+    const recap = [["record outside", "log, files, state"], ["clear stops", "interrupts, caps, queue"], ["reconcile first", "restore undoes nothing"], ["watch the run", "turns and signals"]]
+      .map(([a, b], i) => {
+        const o = g(s10), x = 58 + i * 278;
+        box(o, x, 94, 250, 70, a, b, { size: 17, subSize: 13, stroke: i === 2 ? C.yellow : C.line });
+        if (i) arrow(o, x - 25, 129, x - 4, 129);
+        return o;
+      });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to([job, ...tiles], { autoAlpha: 1, duration: 0.3, stagger: 0.01 }, "<")
+      .to(tileRects.slice(0, 18), { fill: C.greenBg, stroke: C.green, duration: 0.15, stagger: 0.08 })
+      .to(tileRects[18], { fill: C.redBg, stroke: C.red, duration: 0.3 })
+      .to(died, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(tileRects.slice(0, 18), { fill: C.panel, stroke: C.dimRed, duration: 0.6 }, "+=0.7")
+      .to(lost, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(odds, { autoAlpha: 1, duration: 0.3, stagger: 0.35 }, "+=0.3");
+
+    step();
+    tl.to(s0, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([brain, hands, call, callLabel], { autoAlpha: 1, duration: 0.3, stagger: 0.08 })
+      .to([log, append, appendLabel], { autoAlpha: 1, duration: 0.3 })
+      .to(events, { autoAlpha: 1, duration: 0.25, stagger: 0.25 })
+      .to(brain._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "+=0.3")
+      .to(dead, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to([append, appendLabel], { autoAlpha: 0, duration: 0.2 }, "<")
+      .to([wake, wakeLabel], { autoAlpha: 1 }, "+=0.5")
+      .to(brain._rect, { stroke: C.blue, fill: C.panel, duration: 0.3 })
+      .to(dead, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([keyOk, noBox, noLog], { autoAlpha: 1, duration: 0.35, stagger: 0.3 }, "+=0.2");
+
+    step();
+    tl.to(s1, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([...passes, ...hops, again, ctxLabel, ctxBack, ctxFill], { autoAlpha: 1, duration: 0.25, stagger: 0.04 })
+      .to(passes[0]._rect, { stroke: C.yellow, duration: 0.2 })
+      .to(passes[1]._rect, { stroke: C.yellow, duration: 0.2 }, "+=0.1")
+      .to(ctxFill, { scaleX: 0.9, duration: 0.8, ease: "none" }, "<")
+      .to(passes[2]._rect, { stroke: C.yellow, duration: 0.2 })
+      .to(passes[3]._rect, { stroke: C.green, duration: 0.2 }, "+=0.2")
+      .to([disk, ...files], { autoAlpha: 1, duration: 0.25, stagger: 0.08 })
+      .to([write, writeLabel], { autoAlpha: 1, duration: 0.3 })
+      .to(passes[4]._rect, { stroke: C.yellow, duration: 0.2 }, "+=0.2")
+      .to(ctxFill, { scaleX: 0.02, duration: 0.3 }, "<")
+      .to([read, readLabel], { autoAlpha: 1, duration: 0.3 }, "+=0.2")
+      .to(ctxFill, { scaleX: 0.2, duration: 0.4 })
+      .to(grain, { autoAlpha: 1, duration: 0.3 });
+
+    step();
+    tl.to(s2, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(hist, { autoAlpha: 1, duration: 0.3 })
+      .to(histRows, { autoAlpha: 1, duration: 0.15, stagger: 0.1 })
+      .to(staleStrikes, { scaleX: 1, duration: 0.25, stagger: 0.1 })
+      .to([proc, state, obsBox], { autoAlpha: 1, duration: 0.25, stagger: 0.1 })
+      .to([...toModel, model, toRun, runtime], { autoAlpha: 1, duration: 0.25, stagger: 0.04 })
+      .to(bad, { autoAlpha: 1, duration: 0.3 })
+      .to(badWhy, { autoAlpha: 1, duration: 0.3 }, "+=0.2")
+      .to([bad, badWhy], { autoAlpha: 0, duration: 0.3 }, "+=0.6")
+      .to(good, { autoAlpha: 1, duration: 0.3 })
+      .to(merge, { autoAlpha: 1, duration: 0.3 })
+      .to(before, { autoAlpha: 0, duration: 0.2 })
+      .to(after, { autoAlpha: 1, duration: 0.3 })
+      .to(claim, { autoAlpha: 1 }, "+=0.2")
+      .to(trade, { autoAlpha: 1, duration: 0.3 });
+
+    step();
+    tl.to(s3, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([hookHead, ...hooks, ...links], { autoAlpha: 1, duration: 0.25, stagger: 0.04 })
+      .to(dot, { autoAlpha: 1, duration: 0.2 })
+      .to(dot, { x: 660, duration: 1.4, ease: "none" })
+      .to(hooks[3]._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 })
+      .to(stop, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(card, { autoAlpha: 1, duration: 0.3 }, "+=0.2")
+      .to(fields, { autoAlpha: 1, duration: 0.25, stagger: 0.2 })
+      .to(ways, { autoAlpha: 1 })
+      .to(waysChips[2]._rect, { stroke: C.yellow, fill: C.yellowBg, duration: 0.3 })
+      .to([ledger, own], { autoAlpha: 1, duration: 0.35, stagger: 0.2 }, "+=0.2");
+
+    step();
+    tl.to(s4, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([qLabel, ...queue], { autoAlpha: 1, duration: 0.25, stagger: 0.05 })
+      .to([queue[0]._rect, queue[1]._rect], { stroke: C.green, fill: C.greenBg, duration: 0.25, stagger: 0.15 })
+      .to(tries, { autoAlpha: 1, duration: 0.2, stagger: 0.35 })
+      .to(park, { autoAlpha: 1, duration: 0.3 })
+      .to(tries, { autoAlpha: 0, duration: 0.2 })
+      .to(queue[2]._rect, { stroke: C.orange, duration: 0.2 }, "<")
+      .to(queue[2], { x: 525, y: 124, duration: 0.8, ease: "power2.inOut" })
+      .to(parkWhy, { autoAlpha: 1, duration: 0.3 })
+      .to([queue[3]._rect, queue[4]._rect, queue[5]._rect], { stroke: C.green, fill: C.greenBg, duration: 0.25, stagger: 0.15 })
+      .to(budget, { autoAlpha: 1, duration: 0.3 })
+      .to(spent, { scaleX: 1, duration: 1, ease: "none" })
+      .to(pause, { autoAlpha: 1, duration: 0.3 })
+      .to(caps, { autoAlpha: 1, duration: 0.3, stagger: 0.15 }, "+=0.1");
+
+    step();
+    tl.to(s5, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([track, cp], { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to([sent, tickets], { autoAlpha: 1, duration: 0.3 })
+      .to([toTickets, ticket], { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(crash, { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to([back, backLabel], { autoAlpha: 1, duration: 0.4 }, "+=0.4")
+      .to(ticket._rect, { stroke: C.yellow, fill: C.yellowBg, duration: 0.3 }, "+=0.3")
+      .to(still, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(cols, { autoAlpha: 1, duration: 0.3, stagger: 0.25 }, "+=0.4")
+      .to(act, { autoAlpha: 1, duration: 0.3 })
+      .to(act, { x: 362, duration: 0.7, ease: "power2.inOut" }, "+=0.2")
+      .to([act._rect, cols[1]._rect], { stroke: C.yellow, fill: C.yellowBg, duration: 0.3 });
+
+    step();
+    tl.to(s6, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(mainLine, { autoAlpha: 1 })
+      .to(change, { autoAlpha: 1 }, "+=0.3")
+      .to([fork, forkLabel, branchName], { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "+=0.2")
+      .to(items, { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(items[0]._verdict, { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(items[0]._box._rect, { stroke: C.green, duration: 0.3 }, "<")
+      .to(items[1]._verdict, { autoAlpha: 1, duration: 0.3 }, "+=0.4")
+      .to(items[1]._box._rect, { stroke: C.yellow, duration: 0.3 }, "<")
+      .to(items[2]._verdict, { autoAlpha: 1, duration: 0.3 }, "+=0.4")
+      .to(items[2]._box._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "<")
+      .to(flight, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(s7, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(rows, { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(marks, { autoAlpha: 1, duration: 0.3 })
+      .to(spendBar, { scaleX: 1, duration: 0.6, ease: "none" })
+      .to(stuck, { autoAlpha: 1, duration: 0.15, stagger: 0.25 })
+      .to(commits, { autoAlpha: 1, duration: 0.1, stagger: 0.12 })
+      .to(quiet, { autoAlpha: 1, duration: 0.3 })
+      .to(rejected, { scaleX: 1, duration: 0.5, ease: "none" })
+      .to(diffs, { autoAlpha: 1, duration: 0.15, stagger: 0.15 })
+      .to(goal, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(s8, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([costHead, base], { autoAlpha: 1, duration: 0.3 })
+      .to(bars, { autoAlpha: 1, duration: 0.1, stagger: 0.05 })
+      .to(early, { autoAlpha: 1 }, "+=0.2")
+      .to(bars[5], { fill: C.green, duration: 0.3 }, "<")
+      .to(late, { autoAlpha: 1 }, "+=0.5")
+      .to(bars.slice(6), { fill: C.dimRed, duration: 0.2, stagger: 0.02 })
+      .to(wasted, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to([price, hourly], { autoAlpha: 1, duration: 0.4, stagger: 0.3 }, "+=0.3");
+
+    step();
+    tl.to(s9, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.3 });
+  },
+});
+</script>
+</body>
+</html>

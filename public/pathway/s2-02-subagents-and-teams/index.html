@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Subagents and agent teams</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s2-02-subagents-and-teams",
+  minutes: 7,
+  credit: "After Osmani, Agentic Engineering, ch. 8. The helpdesk access-request example is invented.",
+  steps: [
+    { title: "One ticket, one long window",
+      text: "Your helpdesk assistant needs temporary access requests. One agent writes storage, rules and API in one session, and by the tests the storage details are far back in its window. For a small ticket that is still fine. For bigger ones you can split the work." },
+    { title: "Report and vanish, or stay and talk",
+      text: "Subagents are short-lived: a parent spawns them, they report back to it and are gone. Teammates persist and message each other. Stop a parent mid-turn and its running subagents are lost; a team keeps working while you correct course." },
+    { title: "With subagents, the parent owns the order",
+      text: "The parent plans, dispatches and integrates, but writes no app code. Two subagents run at once because their files never overlap; the brief keeps each to its own file. The API one waits for both reports. Order them wrong and it reads half-written ones." },
+    { title: "Only the conclusion comes back",
+      text: "Ask: will I need the raw output, or only the conclusion? For a conclusion, a subagent does the digging. It writes the detail to a file and returns a short pointer with files changed and decisions made. A long essay only moves the bloat." },
+    { title: "A team adds a coordination layer",
+      text: "Subagents that must negotiate turn the parent into a switchboard. A team shares a task list and a mailbox: a claim locks a task, finishing one unblocks the next, and teammates message directly. A separate agent still does the grading." },
+    { title: "What a teammate gets from the lead",
+      text: "Not the conversation. It starts from the rules file, MCP servers (tool connections), skills and a spawn prompt written for it by the lead. It also gets the lead's permissions, all of them, on several agents at once. So start the lead stricter than you think." },
+    { title: "Keep the lead out of the editor",
+      text: "The most common failure: the lead takes a small task and writes code while teammates wait on details only it holds. Say in the spawn prompt that it only coordinates, then remove its edit tools if your harness allows it." },
+    { title: "Nest the work, or split the roles",
+      text: "Subagents can spawn their own where the harness allows it, so each layer holds only what it decides on. Claude Code does not nest teams. When pieces must land in a fixed order, split by role instead: plan, implement, review, test." },
+    { title: "Who designs the team?",
+      text: "Increasingly the harness does. In Claude Code's dynamic workflows, Claude writes a script that picks the subagents, models and checks. Your job: state the goal precisely and spot a wrong team. Build by hand for stable roles or new, high-stakes work." },
+    { title: "Pick the cheapest setup that fits",
+      text: "A team buys wall-clock time with tokens. Under about 20 minutes, stay in one session. A team starts to pay off on long work across layers, say two hours. With no spec, launch nothing; if a script or one tool call does the job, skip the agent." },
+    { title: "What to remember",
+      text: "Default to one session. Use subagents when pieces split cleanly and you need conclusions, a team only when agents must talk mid-task. Ask every agent for evidence you can check, and give each file one owner." },
+  ],
+  quiz: [
+    { q: "A huge log search, and you only need the verdict. Where does it run?",
+      options: ["In the main session", "In a subagent", "In a three-agent team"], answer: 1,
+      why: "The noise stays in the subagent's window; only the answer returns." },
+    { q: "Backend and UI must agree on a data shape mid-task. What fits?",
+      options: ["Two isolated subagents", "A faster model for the parent", "An agent team"], answer: 2,
+      why: "Teammates message each other, with no parent in the middle." },
+    { q: "Your team lead starts writing features itself. What do you do?",
+      options: ["Make it coordinate only and drop its edit tools", "Let it take only the easy tasks", "Have it review every peer message"], answer: 0,
+      why: "A coding lead leaves teammates waiting on what only it knows." },
+    { q: "The lead may run any shell command. What may its teammates run?",
+      options: ["Nothing until you approve each one", "The same: any command", "Only what their spawn prompt names"], answer: 1,
+      why: "Permissions propagate from the lead to every teammate." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, tl, step }) {
+    const mid = { anchor: "middle" };
+    const small = (parent, x, y, s, fill = C.muted, anchor = "middle") => txt(parent, x, y, s, { anchor, size: 13, fill });
+    /* A bar that fills from the left. */
+    const bar = (parent, x, y, w, h, fill) => {
+      const r = rect(parent, x, y, w, h, { fill, stroke: fill, rx: 3, sw: 0 });
+      gsap.set(r, { scaleX: 0, transformOrigin: "0% 50%" });
+      return r;
+    };
+
+    /* ---------- scene 0: one session fills one window ---------- */
+    const s0 = g();
+    const ticket = chip(s0, 390, 90, 420, "ticket: temporary access requests", { stroke: C.yellow, h: 38, size: 15 });
+    const winLabel = txt(s0, 90, 196, "one agent, one context window", { fill: C.blue, weight: 600 });
+    const win = rect(s0, 90, 210, 1020, 110, { fill: "none", stroke: C.blue, rx: 12 });
+    const blocks = [["storage code", 104, 180], ["access rules", 294, 180], ["API routes", 484, 180], ["file reads, logs", 674, 220], ["writing tests", 904, 192]]
+      .map(([s, x, w]) => box(s0, x, 226, w, 78, s));
+    const back = g(s0);
+    line(back, 1000, 326, 1000, 372, { stroke: C.yellow, sw: 2 });
+    line(back, 1000, 372, 194, 372, { stroke: C.yellow, sw: 2 });
+    arrow(back, 194, 372, 194, 326, C.yellow);
+    const ask = txt(s0, 600, 400, "“what did the storage layer look like again?”", { anchor: "middle", fill: C.yellow });
+    const far = small(s0, 194, 350, "far back", C.yellow);
+    far.setAttribute("x", 240);
+    const fine = txt(s0, 600, 478, "small ticket: one session is still the default", { anchor: "middle", fill: C.muted });
+    hide(ticket, winLabel, win, blocks, back, ask, far, fine);
+
+    /* ---------- scene 1: the two patterns ---------- */
+    const s1 = g();
+    const divider = line(s1, 600, 90, 600, 490, { stroke: C.line });
+    const hL = txt(s1, 310, 94, "subagents", { anchor: "middle", weight: 600, size: 18 });
+    const parent = box(s1, 225, 112, 170, 54, "parent", null, { stroke: C.blue });
+    const kids = [60, 240, 420].map((x, i) => box(s1, x, 262, 120, 54, ["storage", "rules", "API"][i]));
+    const down = [[255, 120], [310, 300], [365, 480]].map(([a, b]) => arrow(s1, a, 170, b, 256));
+    const up = [[255, 120], [310, 300], [365, 480]].map(([a, b]) => arrow(s1, b + 14, 258, a + 14, 172, C.green));
+    const gone = small(s1, 310, 350, "report to the parent, then they are gone");
+    const hR = txt(s1, 890, 94, "agent team", { anchor: "middle", weight: 600, size: 18 });
+    const lead = box(s1, 805, 112, 170, 54, "lead", null, { stroke: C.blue });
+    const mates = [640, 830, 1020].map((x, i) => box(s1, x, 262, 120, 54, ["backend", "frontend", "tests"][i]));
+    const spawn = [[845, 700], [890, 890], [935, 1080]].map(([a, b]) => arrow(s1, a, 170, b, 256));
+    const talk = g(s1);
+    [[764, 826], [954, 1016]].forEach(([a, b]) => { arrow(talk, a, 280, b, 280, C.yellow); arrow(talk, b, 298, a, 298, C.yellow); });
+    el("path", { d: "M 700 320 Q 890 378 1080 320", fill: "none", stroke: C.yellow, "stroke-width": 2 }, talk);
+    const stay = small(s1, 890, 376, "stay alive and message each other");
+    const stopT = txt(s1, 600, 428, "you stop the parent or lead mid-turn", { anchor: "middle", weight: 600 });
+    stopT.setAttribute("paint-order", "stroke");
+    stopT.setAttribute("stroke", "#0f141a");
+    stopT.setAttribute("stroke-width", 12);
+    const lost = txt(s1, 310, 474, "running subagents are thrown away", { anchor: "middle", fill: C.red });
+    const keeps = txt(s1, 890, 474, "teammates keep working", { anchor: "middle", fill: C.green });
+    hide(divider, hL, parent, kids, down, up, gone, hR, lead, mates, spawn, talk, stay, stopT, lost, keeps);
+
+    /* ---------- scene 2: the parent owns the dependency order ---------- */
+    const s2 = g();
+    const boss = box(s2, 450, 80, 300, 62, "parent", "plans, dispatches, integrates", { stroke: C.blue, size: 16 });
+    const group = rect(s2, 62, 200, 286, 252, { fill: "none", stroke: C.line, rx: 12 });
+    const groupT = txt(s2, 62, 190, "first: both at once", { fill: C.yellow, weight: 600 });
+    const subA = box(s2, 80, 222, 250, 80, "storage subagent", "owns store.py", { stroke: C.blue });
+    const subB = box(s2, 80, 352, 250, 80, "rules subagent", "owns policy.py", { stroke: C.blue });
+    const barA = bar(s2, 100, 289, 210, 6, C.blue), barB = bar(s2, 100, 419, 210, 6, C.blue);
+    const repA = chip(s2, 440, 247, 140, "STORE.md", { stroke: C.green }), repB = chip(s2, 440, 377, 140, "POLICY.md", { stroke: C.green });
+    const wA = arrow(s2, 334, 262, 434, 262), wB = arrow(s2, 334, 392, 434, 392);
+    const toA = arrow(s2, 444, 118, 232, 194), toC = arrow(s2, 704, 146, 800, 282);
+    const rA = arrow(s2, 584, 264, 684, 312), rB = arrow(s2, 584, 390, 684, 346);
+    const subC = box(s2, 690, 288, 250, 80, "API subagent", "reads both, owns routes.py", { stroke: C.blue });
+    const barC = bar(s2, 710, 355, 210, 6, C.blue);
+    const thenT = txt(s2, 815, 396, "then: after both finish", { anchor: "middle", fill: C.yellow, weight: 600 });
+    const repC = chip(s2, 1005, 313, 130, "API.md", { stroke: C.green });
+    const wC = arrow(s2, 944, 328, 999, 328);
+    const ret = arrow(s2, 1066, 306, 756, 116, C.green);
+    const half = txt(s2, 600, 488, "wrong order: the API subagent reads half-written reports", { anchor: "middle", fill: C.red });
+    const models = small(s2, 600, 522, "a common mix: a strong planning model as parent, cheaper and faster ones as workers");
+    hide(boss, group, groupT, subA, subB, barA, barB, repA, repB, wA, wB, toA, toC, rA, rB, subC, barC, thenT, repC, wC, ret, half, models);
+
+    /* ---------- scene 3: isolation and the short pointer ---------- */
+    const s3 = g();
+    const razor = txt(s3, 600, 90, "the raw output, or only the conclusion?", { anchor: "middle", fill: C.yellow, weight: 600, size: 18 });
+    const pw = g(s3);
+    rect(pw, 50, 130, 350, 350, { fill: "none", stroke: C.line, rx: 12 });
+    txt(pw, 66, 156, "parent window", { weight: 600 });
+    chip(pw, 70, 172, 310, "ticket and plan");
+    const sw = g(s3);
+    rect(sw, 480, 130, 350, 350, { fill: "none", stroke: C.blue, rx: 12 });
+    txt(sw, 496, 156, "subagent: why do requests time out?", { weight: 600, fill: C.blue });
+    const noise = ["40 search hits", "gateway log, 2,000 lines", "database config dump", "three dead-end theories", "a stack trace", "more log lines", "connection pool settings"]
+      .map((s, i) => chip(s3, 500, 170 + i * 42, 310, s, { h: 34, ink: C.muted }));
+    const file = g(s3);
+    arrow(file, 834, 300, 904, 300);
+    rect(file, 910, 250, 240, 100, { stroke: C.green });
+    txt(file, 1030, 292, "FINDINGS.md", { ...mid, weight: 600 });
+    small(file, 1030, 318, "the full detail, on disk");
+    const checkable = para(s3, 910, 380, 240, "It can be diffed against the code, read by another agent or checked by a person.", { size: 13, fill: C.muted });
+    const ptr = chip(s3, 500, 448, 310, "done, see FINDINGS.md, 1 decision", { stroke: C.green, fill: C.greenBg });
+    const essay = g(s3);
+    rect(essay, 70, 268, 310, 190, { fill: C.redBg, stroke: C.red }).setAttribute("stroke-dasharray", "7 5");
+    txt(essay, 225, 350, "✕  a 5,000-token essay", { ...mid, fill: C.red, weight: 600, size: 17 });
+    small(essay, 225, 378, "the same bloat, in the parent now", C.red);
+    const keepMain = small(s3, 600, 522, "need the raw output itself? then keep that work in the main session");
+    hide(razor, pw, sw, noise, file, checkable, ptr, essay, keepMain);
+
+    /* ---------- scene 4: the shared task list and the mailbox ---------- */
+    const s4 = g();
+    const tLead = box(s4, 60, 86, 240, 62, "lead", "files tasks, sums up results", { stroke: C.blue });
+    const board = g(s4);
+    rect(board, 360, 80, 480, 300, { rx: 12 });
+    txt(board, 380, 108, "shared task list", { weight: 600 });
+    small(board, 820, 108, "each task: about 5 to 15 agent-minutes", C.muted, "end");
+    const rows = ["access-request API", "request form", "end-to-end test"].map((s, i) => {
+      const y = 126 + i * 82;
+      rect(board, 378, y, 444, 62, { fill: "#0f141a" });
+      txt(board, 394, y + 36, s);
+      return y;
+    });
+    const stat = (i, s, color, fill) => {
+      const c = chip(s4, 660, rows[i] + 16, 146, s, { stroke: color, fill, ink: color });
+      hide(c);
+      return c;
+    };
+    const p1 = stat(0, "pending", C.muted), run1 = stat(0, "locked, running", C.yellow, C.yellowBg), ok1 = stat(0, "completed", C.green, C.greenBg);
+    const b2 = stat(1, "blocked", C.red, C.redBg), p2 = stat(1, "pending", C.muted), run2 = stat(1, "locked, running", C.yellow, C.yellowBg);
+    const b3 = stat(2, "blocked", C.red, C.redBg), p3 = stat(2, "pending", C.muted);
+    const mBack = box(s4, 60, 210, 240, 62, "backend teammate", null, { stroke: C.blue });
+    const mTest = box(s4, 900, 150, 240, 62, "test teammate", null, { stroke: C.blue });
+    const mFront = box(s4, 900, 290, 240, 62, "frontend teammate", null, { stroke: C.blue });
+    const claim = arrow(s4, 304, 222, 372, 166, C.yellow);
+    const refuse = g(s4);
+    arrow(refuse, 896, 162, 828, 148, C.red);
+    small(refuse, 1020, 136, "✕ already locked", C.red);
+    const claim2 = arrow(s4, 896, 306, 828, 244, C.yellow);
+    const mail = g(s4);
+    line(mail, 180, 276, 180, 430, { stroke: C.green, sw: 2 });
+    line(mail, 180, 430, 1020, 430, { stroke: C.green, sw: 2 });
+    arrow(mail, 1020, 430, 1020, 356, C.green);
+    const msg = chip(s4, 195, 415, 320, "POST /access returns {id, expires_at}", { stroke: C.green, fill: C.greenBg });
+    const direct = small(s4, 600, 470, "mailbox: straight to the peer, not through the lead", C.green);
+    const lag = small(s4, 600, 522, "watch for: a status that lags the work, and teammates that do not come back when you resume");
+    hide(tLead, board, mBack, mTest, mFront, claim, refuse, claim2, mail, msg, direct, lag);
+
+    /* ---------- scene 5: what carries over from the lead ---------- */
+    const s5 = g();
+    const hist = g(s5);
+    rect(hist, 60, 90, 250, 130, { fill: "none", stroke: C.line });
+    txt(hist, 76, 116, "lead's conversation", { weight: 600, fill: C.muted });
+    [200, 170, 214, 140].forEach((w, i) => rect(hist, 76, 132 + i * 20, w, 8, { fill: C.line, sw: 0, rx: 4 }));
+    const stays = small(s5, 185, 244, "✕ stays behind", C.red);
+    const hLead = box(s5, 60, 300, 250, 74, "lead", "may run any shell command", { stroke: C.red });
+    const getT = txt(s5, 540, 102, "every teammate starts with", { ...mid, weight: 600 });
+    const gets = ["the rules file (AGENTS.md)", "MCP servers", "the same skills", "its own spawn prompt"]
+      .map((s, i) => chip(s5, 420, 116 + i * 40, 240, s, { stroke: C.green }));
+    const team = [86, 214, 342].map((y, i) => box(s5, 830, y, 310, 104, "", null, { stroke: C.blue }));
+    team.forEach((t, i) => { t._title.textContent = ["backend teammate", "frontend teammate", "test teammate"][i]; t._title.setAttribute("y", t._rect.y.baseVal.value + 30); });
+    const carry = team.map((_, i) => arrow(s5, 668, 190, 822, 138 + i * 128, C.green));
+    const perm = g(s5);
+    line(perm, 312, 337, 770, 337, { stroke: C.red, sw: 2 });
+    line(perm, 770, 162, 770, 418, { stroke: C.red, sw: 2 });
+    [162, 290, 418].forEach((y) => arrow(perm, 770, y, 826, y, C.red));
+    const shells = team.map((_, i) => chip(s5, 885, 86 + i * 128 + 54, 200, "any shell command", { stroke: C.red, fill: C.redBg }));
+    const hire = small(s5, 60, 478, "Brief it like a new hire: name the three files to read first.", C.muted, "start");
+    const strict = txt(s5, 60, 516, "Rule: give the lead less permission than you think it needs.", { fill: C.green, weight: 600 });
+    hide(hist, stays, hLead, getT, gets, team, carry, perm, shells, hire, strict);
+
+    /* ---------- scene 6: the lead that codes ---------- */
+    const s6 = g();
+    const cLead = box(s6, 190, 82, 220, 60, "lead", null, { stroke: C.blue, size: 16 });
+    const tools = ["edit", "write", "assign", "message"].map((s, i) => chip(s6, 130 + i * 90, 156, 80, s));
+    const strikes = [0, 1].map((i) => {
+      const s = line(s6, 138 + i * 90, 171, 202 + i * 90, 171, { stroke: C.red, sw: 2.5 });
+      gsap.set(s, { scaleX: 0, transformOrigin: "0% 50%" });
+      return s;
+    });
+    const crew = [60, 230, 400].map((x, i) => box(s6, x, 410, 150, 60, ["backend", "frontend", "tests"][i], null, { stroke: C.blue }));
+    const waits = [135, 305, 475].map((x) => small(s6, x, 496, "waiting on the lead", C.red));
+    const cards = [["form validation", 130], ["expiry job", 310]].map(([s, x]) => chip(s6, x, 222, 160, s, { stroke: C.yellow }));
+    const coding = small(s6, 300, 284, "the lead is writing this code itself", C.red);
+    const coord = small(s6, 300, 284, "the lead only coordinates", C.green);
+    const fixesT = txt(s6, 660, 110, "three more lead habits, and the fix", { weight: 600 });
+    const fixes = [["keeps asking you to decide", "tighten the spec and the task briefs"],
+                   ["reviews every peer message", "peers talk directly; lead reviews once, at the end"],
+                   ["a teammate waits for you", "prompt: nothing to do? stay idle for the lead"]].map(([a, b], i) => {
+      const o = g(s6), y = 132 + i * 108;
+      rect(o, 660, y, 490, 90);
+      txt(o, 680, y + 34, a, { fill: C.red });
+      txt(o, 680, y + 66, b, { fill: C.green, size: 14 });
+      return o;
+    });
+    hide(cLead, tools, crew, waits, cards, coding, coord, fixesT, fixes);
+
+    /* ---------- scene 7: nesting, or splitting by role ---------- */
+    const s7 = g();
+    const divider7 = line(s7, 600, 90, 600, 500, { stroke: C.line });
+    const nT = txt(s7, 310, 94, "work that splits: nest it", { ...mid, weight: 600, size: 17 });
+    const top = box(s7, 240, 118, 140, 46, "parent", null, { stroke: C.blue });
+    const fl = [110, 370].map((x, i) => box(s7, x, 226, 140, 46, ["lead: intake", "lead: expiry"][i], null, { stroke: C.blue }));
+    const e1 = [arrow(s7, 282, 168, 190, 220), arrow(s7, 338, 168, 430, 220)];
+    const imps = [50, 130, 210, 340, 420, 500].map((x) => box(s7, x, 342, 70, 40, "impl"));
+    const e2 = imps.map((_, i) => arrow(s7, i < 3 ? 180 : 440, 276, [85, 165, 245, 375, 455, 535][i], 338));
+    const holds = small(s7, 310, 426, "the parent tracks two leads and where they meet");
+    const noTeam = small(s7, 310, 452, "built from subagents, not teams inside teams");
+    const rT = txt(s7, 890, 94, "fixed order or all at once: split roles", { ...mid, weight: 600, size: 17 });
+    const roles = ["plan", "implement", "review", "test"].map((s, i) => box(s7, 640 + i * 133, 226, 108, 58, s, null, { stroke: i > 1 ? C.green : C.blue }));
+    const flow = [0, 1, 2].map((i) => arrow(s7, 751 + i * 133, 255, 770 + i * 133, 255));
+    const token = chip(s7, 645, 176, 98, "1 change", { stroke: C.yellow, ink: C.yellow });
+    const indep = g(s7);
+    line(indep, 906, 302, 1147, 302, { stroke: C.green, sw: 2 });
+    small(indep, 1026, 328, "did not write the code", C.green);
+    const slice = small(s7, 890, 426, "each agent's slice stays small, however big the change");
+    hide(divider7, nT, top, fl, e1, imps, e2, holds, noTeam, rT, roles, flow, token, indep, slice);
+
+    /* ---------- scene 8: the harness composes the team ---------- */
+    const s8 = g();
+    const you = box(s8, 80, 80, 250, 56, "you", "state the outcome");
+    const script = box(s8, 450, 80, 300, 56, "a JavaScript script", "Claude writes it, a runtime runs it", { stroke: C.yellow });
+    const squad = g(s8);
+    [0, 1, 2].forEach((i) => box(squad, 870 + i * 95, 80, 80, 56, "agent", null, { stroke: C.blue }));
+    const f1 = arrow(s8, 336, 108, 444, 108), f2 = arrow(s8, 756, 108, 864, 108);
+    const why = txt(s8, 600, 184, "one long context, on a complex task, tends to fail three ways", { ...mid, fill: C.muted });
+    const panel = (x, title) => {
+      const o = g(s8);
+      rect(o, x, 204, 350, 224, { stroke: C.red });
+      txt(o, x + 175, 234, title, { ...mid, weight: 600, fill: C.red });
+      return o;
+    };
+    const lazy = panel(50, "stops early"), selfp = panel(425, "favours its own work"), drift = panel(800, "drifts off the goal");
+    for (let i = 0; i < 50; i++) el("circle", { cx: 126 + (i % 10) * 22, cy: 262 + Math.floor(i / 10) * 22, r: 7, fill: i < 35 ? C.green : "none", stroke: i < 35 ? C.green : C.muted }, lazy);
+    small(lazy, 225, 396, "says “done” at 35 of 50 review items");
+    box(selfp, 525, 270, 150, 52, "author", null, { stroke: C.blue });
+    el("path", { d: "M 562 326 C 540 376 660 376 638 330", fill: "none", stroke: C.red, "stroke-width": 2 }, selfp);
+    el("polygon", { points: "638,324 634,338 646,335", fill: C.red }, selfp);
+    small(selfp, 600, 396, "as judge, it leans toward itself");
+    const rule = chip(drift, 850, 256, 250, "“don't touch prod config”", { stroke: C.yellow });
+    const sum1 = chip(drift, 870, 300, 210, "summary of the run", { ink: C.muted });
+    const sum2 = chip(drift, 890, 344, 170, "summary again", { ink: C.muted });
+    small(drift, 975, 396, "the constraint falls out in compaction");
+    const answer = txt(s8, 600, 476, "separate agents, separate contexts, narrow goals", { ...mid, fill: C.green, weight: 600, size: 18 });
+    const caveat = small(s8, 600, 514, "token-hungry: most ordinary coding tasks do not need a panel of reviewers");
+    hide(you, script, squad, f1, f2, why, lazy, selfp, drift, sum1, sum2, answer, caveat);
+
+    /* ---------- scene 9: which one, and what it costs ---------- */
+    const s9 = g();
+    const hFit = txt(s9, 50, 92, "use it when", { fill: C.muted });
+    const hCost = txt(s9, 580, 92, "tokens per hour, relative to one session", { fill: C.muted });
+    const opts = [["no agent", "a fixed workflow or one tool call will do", C.green],
+                  ["one session", "fits one head and one window", C.green],
+                  ["subagents", "clean split, merging is mechanical", C.blue],
+                  ["agent team", "agents must negotiate, or argue out a bug", C.yellow]].map(([a, b, c], i) =>
+      box(s9, 50, 108 + i * 88, 450, 68, a, b, { stroke: c, size: 16, subSize: 13 }));
+    const u = 76, x0 = 580;
+    const none = small(s9, x0, 147, "nothing to orchestrate", C.muted, "start");
+    const one = bar(s9, x0, 210, u, 36, C.green);
+    const oneT = small(s9, x0 + u + 14, 233, "1x: roughly 100k to 300k tokens", C.ink, "start");
+    const sub = bar(s9, x0, 298, u, 36, C.blue);
+    const subT = small(s9, x0 + u + 14, 321, "about 1x for each subagent, per hour it works", C.ink, "start");
+    const team3 = bar(s9, x0, 386, u * 3, 36, C.yellow);
+    const team4 = bar(s9, x0 + u * 3, 386, u, 36, C.yellowBg);
+    const teamT = small(s9, x0 + u * 4 + 14, 409, "3x to 4x", C.yellow, "start");
+    const plan = g(s9);
+    rect(plan, x0, 432, u * 7, 14, { fill: "none", stroke: C.red, rx: 3 }).setAttribute("stroke-dasharray", "6 4");
+    small(plan, x0, 466, "about 7x with teammates in plan mode", C.red, "start");
+    const gate = txt(s9, 50, 506, "no spec yet: launch none of these", { fill: C.red, weight: 600 });
+    const after = small(s9, 1150, 506, "add agents when the simpler setup fails and you can list the tasks first", C.muted, "end");
+    hide(hFit, hCost, opts, none, oneT, subT, teamT, plan, gate, after);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const s10 = g();
+    const recap = [["one session", "the default", C.line], ["subagents", "clean split, conclusions back", C.line],
+                   ["agent team", "only when agents must talk", C.line], ["every time", "evidence, one owner per file", C.yellow]].map(([a, b, c], i) =>
+      box(s10, 60 + i * 275, 90, 255, 80, a, b, { stroke: c, size: 17, subSize: 13 }));
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to(ticket, { autoAlpha: 1 }, "<")
+      .to([winLabel, win], { autoAlpha: 1 })
+      .to(blocks, { autoAlpha: 1, duration: 0.3, stagger: 0.5 })
+      .to([back, far], { autoAlpha: 1 }, "+=0.3")
+      .to(blocks[0]._rect, { stroke: C.yellow, fill: C.yellowBg, duration: 0.3 }, "<")
+      .to(ask, { autoAlpha: 1 })
+      .to(fine, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(s0, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([divider, hL, parent], { autoAlpha: 1 })
+      .to([...down, ...kids], { autoAlpha: 1, duration: 0.3 })
+      .to(up, { autoAlpha: 1, duration: 0.3 }, "+=0.2")
+      .to([...down, ...up, ...kids], { autoAlpha: 0.25, duration: 0.5 }, "+=0.3")
+      .to(gone, { autoAlpha: 1 }, "<")
+      .to([hR, lead, ...spawn, ...mates], { autoAlpha: 1, duration: 0.3, stagger: 0.04 }, "+=0.2")
+      .to([talk, stay], { autoAlpha: 1 })
+      .to(stopT, { autoAlpha: 1 }, "+=0.4")
+      .to([lost, keeps], { autoAlpha: 1, stagger: 0.3 });
+
+    step();
+    tl.to(s1, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(boss, { autoAlpha: 1 })
+      .to([toA, group, groupT, subA, subB], { autoAlpha: 1, duration: 0.3, stagger: 0.05 })
+      .to([barA, barB], { autoAlpha: 1, duration: 0.1 })
+      .to([barA, barB], { scaleX: 1, duration: 1.1, ease: "none" })
+      .to([wA, wB, repA, repB], { autoAlpha: 1, duration: 0.3 })
+      .to([toC, rA, rB, subC, thenT], { autoAlpha: 1, duration: 0.3 }, "+=0.2")
+      .to(barC, { autoAlpha: 1, duration: 0.1 })
+      .to(barC, { scaleX: 1, duration: 0.8, ease: "none" })
+      .to([wC, repC, ret], { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(half, { autoAlpha: 1 }, "+=0.2")
+      .to(models, { autoAlpha: 1 });
+
+    step();
+    tl.to(s2, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([razor, pw], { autoAlpha: 1 })
+      .to(sw, { autoAlpha: 1 })
+      .to(noise, { autoAlpha: 1, duration: 0.2, stagger: 0.18 })
+      .to(file, { autoAlpha: 1 })
+      .to(noise[6], { autoAlpha: 0, duration: 0.2 })
+      .to(ptr, { autoAlpha: 1 }, "<")
+      .to(ptr, { x: -430, y: -220, duration: 0.9, ease: "power2.inOut" })
+      .to(checkable, { autoAlpha: 1 })
+      .to(essay, { autoAlpha: 1 }, "+=0.4")
+      .to(keepMain, { autoAlpha: 1 });
+
+    step();
+    tl.to(s3, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([tLead, board, mBack, mTest, mFront, p1, b2, b3], { autoAlpha: 1, duration: 0.4 })
+      .to(claim, { autoAlpha: 1, duration: 0.3 }, "+=0.2")
+      .to(p1, { autoAlpha: 0, duration: 0.2 })
+      .to(run1, { autoAlpha: 1, duration: 0.2 }, "<")
+      .to(refuse, { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to([refuse, claim, run1], { autoAlpha: 0, duration: 0.3 }, "+=0.7")
+      .to(ok1, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to([b2, b3], { autoAlpha: 0, duration: 0.2 }, "+=0.3")
+      .to([p2, p3], { autoAlpha: 1, duration: 0.2 }, "<")
+      .to(claim2, { autoAlpha: 1, duration: 0.3 }, "+=0.2")
+      .to(p2, { autoAlpha: 0, duration: 0.2 })
+      .to(run2, { autoAlpha: 1, duration: 0.2 }, "<")
+      .to([mail, msg], { autoAlpha: 1, duration: 0.3 })
+      .to(msg, { x: 500, duration: 0.9, ease: "power2.inOut" })
+      .to(direct, { autoAlpha: 1, duration: 0.3 })
+      .to(lag, { autoAlpha: 1, duration: 0.3 });
+
+    step();
+    tl.to(s4, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([hist, hLead, ...team], { autoAlpha: 1, duration: 0.4 })
+      .to(stays, { autoAlpha: 1 })
+      .to(getT, { autoAlpha: 1, duration: 0.3 })
+      .to(gets, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(carry, { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to(hire, { autoAlpha: 1 })
+      .to(carry, { autoAlpha: 0.25, duration: 0.3 }, "+=0.3")
+      .to(perm, { autoAlpha: 1, duration: 0.6 })
+      .to(shells, { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(strict, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(s5, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([cLead, ...tools, ...crew], { autoAlpha: 1, duration: 0.3, stagger: 0.03 })
+      .to(cards, { autoAlpha: 1 })
+      .to([coding, ...waits], { autoAlpha: 1 })
+      .to(strikes, { scaleX: 1, duration: 0.35, stagger: 0.2 }, "+=0.8")
+      .to([coding, ...waits], { autoAlpha: 0, duration: 0.3 })
+      .to(cards[0], { x: -75, y: 134, duration: 0.8, ease: "power2.inOut" })
+      .to(cards[1], { x: -85, y: 134, duration: 0.8, ease: "power2.inOut" }, "<")
+      .to(coord, { autoAlpha: 1 }, "<")
+      .to(fixesT, { autoAlpha: 1 })
+      .to(fixes, { autoAlpha: 1, duration: 0.3, stagger: 0.35 });
+
+    step();
+    tl.to(s6, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([divider7, nT, top], { autoAlpha: 1 })
+      .to([...e1, ...fl], { autoAlpha: 1, duration: 0.3 })
+      .to([...e2, ...imps], { autoAlpha: 1, duration: 0.3 })
+      .to([holds, noTeam], { autoAlpha: 1 })
+      .to([rT, ...roles, ...flow], { autoAlpha: 1, duration: 0.3, stagger: 0.06 }, "+=0.4")
+      .to(token, { autoAlpha: 1, duration: 0.2 })
+      .to(token, { x: 133, duration: 0.4, ease: "power2.inOut" }, "+=0.1")
+      .to(token, { x: 266, duration: 0.4, ease: "power2.inOut" }, "+=0.15")
+      .to(token, { x: 399, duration: 0.4, ease: "power2.inOut" }, "+=0.15")
+      .to([indep, slice], { autoAlpha: 1 });
+
+    step();
+    tl.to(s7, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(you, { autoAlpha: 1 })
+      .to([f1, script], { autoAlpha: 1, duration: 0.3 })
+      .to([f2, squad], { autoAlpha: 1, duration: 0.3 })
+      .to(why, { autoAlpha: 1 }, "+=0.3")
+      .to([lazy, selfp, drift], { autoAlpha: 1, duration: 0.4, stagger: 0.5 })
+      .to([sum1, sum2], { autoAlpha: 1, duration: 0.3, stagger: 0.3 })
+      .to(rule, { autoAlpha: 0.15, duration: 0.5 })
+      .to(answer, { autoAlpha: 1 }, "+=0.3")
+      .to(caveat, { autoAlpha: 1 });
+
+    step();
+    tl.to(s8, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([hFit, ...opts], { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to([hCost, none], { autoAlpha: 1 })
+      .to([one, sub, team3, team4], { autoAlpha: 1, duration: 0.1 })
+      .to(one, { scaleX: 1 })
+      .to(oneT, { autoAlpha: 1, duration: 0.3 })
+      .to(sub, { scaleX: 1 })
+      .to(subT, { autoAlpha: 1, duration: 0.3 })
+      .to(team3, { scaleX: 1, ease: "none" })
+      .to(team4, { scaleX: 1, duration: 0.25, ease: "none" })
+      .to(teamT, { autoAlpha: 1, duration: 0.3 })
+      .to(plan, { autoAlpha: 1 })
+      .to([gate, after], { autoAlpha: 1, stagger: 0.3 });
+
+    step();
+    tl.to(s9, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 });
+  },
+});
+</script>
+</body>
+</html>

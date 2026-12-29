@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pipeline and microkernel</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s5-03-pipeline-and-microkernel",
+  minutes: 6,
+  credit: "After Richards & Ford, Fundamentals of Software Architecture, 2nd ed., ch. 12-13. The bank's code-review bot is an invented example.",
+  steps: [
+    { title: "One script, two kinds of growth",
+      text: "A bank's review bot began as one function. Every pull request goes through the same steps in the same order, but the rules differ by language and team, so branches keep arriving. Those are two different problems, and each has its own style." },
+    { title: "Pipeline: filters joined by one-way pipes",
+      text: "Cut the work into <em>filters</em>: independent, usually stateless, one task each. <em>Pipes</em> carry data one way, usually from one filter to the next. It is the idea behind <code>|</code> in a Unix shell, and it is usually shipped as one deployable unit." },
+    { title: "Four kinds of filter",
+      text: "A <em>producer</em> starts the flow. A <em>tester</em> checks the data and can stop it there. A <em>transformer</em> changes or enriches it and passes it on. A <em>consumer</em> ends the flow by saving or showing the result. A docs-only change never gets past the tester." },
+    { title: "Swap filters freely, change pipes carefully",
+      text: "A filter can be rewritten, or a new one slotted in, without changing the others. What travels down a pipe is a <em>contract</em> with the next filter. Change its shape and that filter can break, so contract changes need strict control and tests." },
+    { title: "Signs the pipeline is strained",
+      text: "Watch for a filter piling up jobs, or one that needs to talk back: wrong style, or filters cut wrongly. Errors are hard, too. Once a run has started, exiting cleanly and recovering is awkward, so work out the fatal errors before committing to the design." },
+    { title: "Microkernel: a small core plus plug-ins",
+      text: "Now the branches. The <em>core system</em> keeps only what is needed to run: the plain path, with no special cases. Each special case moves into a <em>plug-in</em>, a standalone component holding code that often changes. Ideally plug-ins never depend on each other." },
+    { title: "A registry finds it, a contract shapes it",
+      text: "The core looks a plug-in up in a <em>registry</em>: its name, data contract and how to reach it. A standard contract fixes what goes in and comes out. A third-party plug-in with its own format gets an adapter, so the core needs no special code for it." },
+    { title: "How micro is the kernel?",
+      text: "Taking plug-ins does not make a system a microkernel. What counts is how much the core does alone: Eclipse or a linter does very little bare, while a web browser works fine with none. To place your own system, judge how volatile its core would be." },
+    { title: "Two ways it goes wrong",
+      text: "The core should settle after the first build. If it keeps changing, its volatility was misjudged and it needs refactoring. And once plug-ins depend on each other, two can want different versions of one library, and the core has to sort that out." },
+    { title: "Which one fits",
+      text: "Pick a pipeline for ordered, deterministic, one-way steps, such as reshaping data. Pick a microkernel for one process with many variations: per region, client or user. Both are usually a single deployment, so neither suits heavy demands on scale or fault tolerance." },
+    { title: "What to remember",
+      text: "A pipeline splits work by step: filters do one job and pipes run one way. A microkernel splits it by variation: a stable core, independent plug-ins, a registry and a contract. Now try the four questions." },
+  ],
+  quiz: [
+    { q: "A filter needs to send work back to the filter before it. What does that signal?",
+      options: ["Add a second pipe running backwards", "Deploy each filter as its own service", "Wrong style, or the filters are cut badly"], answer: 2,
+      why: "Pipes run one way. Two-way talk points to a misfit." },
+    { q: "One approval process, with different rules in every country. Which style?",
+      options: ["Microkernel", "Pipeline", "Pipeline with one service per filter"], answer: 0,
+      why: "A stable process in the core, each country's rules in a plug-in." },
+    { q: "A vendor's plug-in returns its own format. What do you do?",
+      options: ["Add a special branch for it in the core", "Put an adapter in front of your standard contract", "Let it write its results straight to the database"], answer: 1,
+      why: "The adapter keeps vendor-specific code out of the core." },
+    { q: "Your microkernel's core changes every sprint. What does that tell you?",
+      options: ["This is a healthy microkernel", "The plug-ins should call each other", "The core's volatility was misjudged: refactor"], answer: 2,
+      why: "The core should settle. Change belongs in plug-ins." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, hide, tl, step }) {
+    const PIPE = C.teal, PLUG = C.orange;
+
+    /* ---------- scene 0: one function, two kinds of growth ---------- */
+    const sProb = g();
+    const panel = g(sProb);
+    rect(panel, 90, 90, 520, 430);
+    txt(panel, 114, 126, "review(pull_request)", { weight: 600, size: 17 });
+    const codeLine = (y, s, color) => txt(sProb, 134, y, s, { fill: color, size: 16 });
+    const fixed = [codeLine(170, "fetch the diff", PIPE), codeLine(206, "stop if only docs changed", PIPE),
+      codeLine(242, "add the surrounding code", PIPE)];
+    const branches = [codeLine(278, "if python: run the Python rules", PLUG), codeLine(314, "elif typescript: run the TypeScript rules", PLUG),
+      codeLine(350, "elif rust: run the Rust rules", PLUG), codeLine(386, "elif payments repo: run extra checks", PLUG)];
+    const last = codeLine(494, "save the findings and comment", PIPE);
+    const more = [codeLine(422, "elif terraform: ...", PLUG), codeLine(458, "elif go: ...", PLUG)];
+    gsap.set(last, { y: -72 });
+    const same = g(sProb);
+    line(same, 624, 200, 690, 200, { stroke: PIPE, sw: 2 });
+    txt(same, 704, 198, "same steps, same order, every time", { fill: PIPE, size: 17, weight: 600 });
+    txt(same, 704, 224, "the order is the design", { fill: C.muted, size: 14 });
+    const varies = g(sProb);
+    line(varies, 624, 368, 690, 368, { stroke: PLUG, sw: 2 });
+    txt(varies, 704, 366, "a branch for every language and team", { fill: PLUG, size: 17, weight: 600 });
+    txt(varies, 704, 392, "the variation keeps growing", { fill: C.muted, size: 14 });
+    hide(panel, fixed, branches, last, more, same, varies);
+
+    /* shared layout for the two pipeline scenes */
+    const XS = [75, 355, 635, 915];
+    const pipes = (parent) => XS.slice(1).map((x) => {
+      const p = g(parent);
+      arrow(p, x - 68, 280, x - 3, 280, PIPE);
+      txt(p, x - 35, 268, "pipe", { anchor: "middle", size: 12, fill: C.muted });
+      return p;
+    });
+
+    /* ---------- scene 1: filters and pipes ---------- */
+    const sPipe = g();
+    const unit = g(sPipe);
+    rect(unit, 45, 170, 1110, 230, { fill: "none", rx: 16 }).setAttribute("stroke-dasharray", "8 6");
+    txt(unit, 64, 198, "one deployment unit", { size: 13, fill: C.muted });
+    const filters = ["receive the PR", "skip docs-only", "add context", "save and comment"]
+      .map((s, i) => box(sPipe, XS[i], 240, 210, 80, s, "one filter, one task", { stroke: PIPE, size: 16 }));
+    const p1 = pipes(sPipe);
+    const tok = chip(sPipe, 135, 346, 90, "PR #412", { stroke: C.yellow });
+    const shell = g(sPipe);
+    txt(shell, 600, 452, "the same idea in a shell", { anchor: "middle", size: 13, fill: C.muted });
+    txt(shell, 600, 482, "git diff --name-only  |  grep py  |  wc -l", { anchor: "middle", size: 18, fill: PIPE });
+    hide(unit, filters, p1, tok, shell);
+
+    /* ---------- scene 2: four kinds of filter ---------- */
+    const sKinds = g();
+    const kinds = [["producer", "starts the flow", "a PR webhook arrives"], ["tester", "checks, may stop it", "did any code change?"],
+      ["transformer", "changes or enriches", "adds surrounding code"], ["consumer", "ends the flow", "writes the findings"]]
+      .map(([a, b, ex], i) => {
+        const o = g(sKinds);
+        box(o, XS[i], 200, 210, 80, a, b, { stroke: PIPE, size: 17 });
+        txt(o, XS[i] + 105, 180, ex, { anchor: "middle", size: 14, fill: C.muted });
+        return o;
+      });
+    const p2 = XS.slice(1).map((x) => arrow(sKinds, x - 68, 240, x - 3, 240, PIPE));
+    const readme = chip(sKinds, 105, 320, 150, "README typo");
+    const dropped = txt(sKinds, 460, 448, "✕ dropped: nothing to review", { anchor: "middle", size: 14, fill: C.red });
+    const code = chip(sKinds, 105, 320, 150, "auth.py change", { stroke: C.yellow });
+    const rich = chip(sKinds, 665, 320, 150, "diff + context", { stroke: C.yellow });
+    const saved = txt(sKinds, 1020, 386, "✓ saved and posted", { anchor: "middle", size: 14, fill: C.green });
+    hide(kinds, p2, readme, dropped, code, rich, saved);
+
+    /* ---------- scene 3: filters are cheap to change, contracts are not ---------- */
+    const sDeal = g();
+    const f1 = box(sDeal, 70, 210, 220, 80, "skip docs-only", "tester", { stroke: PIPE });
+    const f2 = box(sDeal, 450, 210, 220, 80, "add context", "transformer", { stroke: PIPE });
+    const f3 = box(sDeal, 920, 210, 210, 80, "save and comment", "consumer", { stroke: PIPE });
+    const a12 = arrow(sDeal, 294, 250, 446, 250, PIPE);
+    const a23 = arrow(sDeal, 674, 250, 916, 250, PIPE);
+    const slot = g(sDeal);
+    box(slot, 720, 210, 150, 80, "find secrets", "new tester", { stroke: C.green });
+    arrow(slot, 674, 250, 716, 250, PIPE);
+    arrow(slot, 874, 250, 916, 250, PIPE);
+    txt(slot, 795, 190, "slotted in", { anchor: "middle", size: 14, fill: C.green });
+    const rewritten = txt(sDeal, 560, 320, "rewritten inside, neighbours untouched", { anchor: "middle", size: 14, fill: C.green });
+    const broken = txt(sDeal, 560, 320, "✕ still expects whole files", { anchor: "middle", size: 14, fill: C.red });
+    const deal = g(sDeal);
+    line(deal, 370, 256, 370, 372, { stroke: C.muted, dash: "4 5" });
+    txt(deal, 210, 396, "the contract on this pipe", { anchor: "end", size: 14, fill: C.muted });
+    const oldC = chip(deal, 230, 374, 280, "repo name + whole changed files", { stroke: C.yellow });
+    const strike = line(sDeal, 246, 389, 494, 389, { stroke: C.red, sw: 2.5 });
+    gsap.set(strike, { scaleX: 0, transformOrigin: "0% 50%" });
+    const newC = chip(sDeal, 230, 424, 280, "repo name + changed lines only", { stroke: C.red });
+    const needs = txt(sDeal, 540, 444, "a new shape: check every filter that reads it", { size: 14, fill: C.muted });
+    hide(f1, f2, f3, a12, a23, slot, rewritten, broken, deal, newC, needs);
+
+    /* ---------- scene 4: strain ---------- */
+    const sStrain = g();
+    const s1 = box(sStrain, 70, 240, 180, 80, "receive", "producer", { stroke: PIPE });
+    const s2 = box(sStrain, 330, 240, 200, 80, "skip docs-only", "tester", { stroke: PIPE });
+    const s3 = box(sStrain, 610, 240, 270, 80, "check", "transformer", { stroke: PIPE });
+    const s4 = box(sStrain, 960, 240, 170, 80, "comment", "consumer", { stroke: PIPE });
+    const sa = [[254, 326], [534, 606], [884, 956]].map(([a, b]) => arrow(sStrain, a, 280, b, 280, PIPE));
+    const extra = ["+ rewrite", "+ score", "+ save"].map((s, i) => chip(sStrain, 610 + i * 92, 334, 86, s, { stroke: C.red, size: 12, h: 28 }));
+    const many = txt(sStrain, 896, 353, "too many jobs", { size: 14, fill: C.red });
+    const back = g(sStrain);
+    el("path", { d: "M 690 236 V 170 H 430 V 228", fill: "none", stroke: C.red, "stroke-width": 2, "stroke-dasharray": "7 5" }, back);
+    el("polygon", { points: "430,238 424,226 436,226", fill: C.red }, back);
+    txt(back, 560, 176, "✕", { anchor: "middle", size: 22, weight: 700, fill: C.red });
+    txt(back, 560, 140, "talking back: pipes only run one way", { anchor: "middle", size: 14, fill: C.red });
+    const run = chip(sStrain, 115, 400, 90, "PR #413", { stroke: C.yellow });
+    const crash = g(sStrain);
+    txt(crash, 745, 458, "✕ fails halfway through a run", { anchor: "middle", size: 16, weight: 600, fill: C.red });
+    txt(crash, 745, 486, "some work is done, some is not: how to get out?", { anchor: "middle", size: 14, fill: C.muted });
+    hide(s1, s2, s3, s4, sa, extra, many, back, run, crash);
+
+    /* ---------- scene 5: core and plug-ins ---------- */
+    const sCore = g();
+    const core = g(sCore);
+    rect(core, 420, 180, 360, 230, { stroke: C.ink, sw: 2 });
+    txt(core, 600, 212, "core system", { anchor: "middle", size: 18, weight: 600 });
+    txt(core, 600, 236, "fetch diff, run the right check, post result", { anchor: "middle", size: 13, fill: C.muted });
+    const spots = [[80, 160], [80, 380], [900, 160], [900, 380]];
+    const plugs = ["python rules", "typescript rules", "rust rules", "payments rules"].map((s, i) => {
+      const c = chip(sCore, spots[i][0], spots[i][1], 220, s, { stroke: PLUG, h: 36, rx: 8, size: 15 });
+      gsap.set(c, { x: 490 - spots[i][0], y: 252 + i * 38 - spots[i][1] });
+      return c;
+    });
+    const wires = [[420, 220, 304, 180], [420, 370, 304, 398], [780, 220, 896, 180], [780, 370, 896, 398]]
+      .map(([a, b, c, d]) => line(sCore, a, b, c, d, { stroke: PLUG, sw: 2 }));
+    const tags = spots.map(([x, y]) => txt(sCore, x + 110, y + 58, "standalone plug-in", { anchor: "middle", size: 12, fill: C.muted }));
+    const clean = txt(sCore, 600, 320, "no special cases left in here", { anchor: "middle", size: 15, fill: C.green });
+    const db = g(sCore);
+    line(db, 600, 414, 600, 456);
+    box(db, 500, 456, 200, 48, "shared database", "");
+    txt(db, 716, 486, "plug-ins get their data from the core", { size: 13, fill: C.muted });
+    const load = g(sCore);
+    txt(load, 600, 98, "plug-ins compiled in: changing one redeploys the whole app", { anchor: "middle", size: 14, fill: C.muted });
+    txt(load, 600, 122, "plug-ins loaded at runtime: add or remove one with no redeploy", { anchor: "middle", size: 14, fill: C.muted });
+    hide(core, plugs, wires, tags, clean, db, load);
+
+    /* ---------- scene 6: registry and contract ---------- */
+    const sReg = g();
+    const rc = box(sReg, 40, 195, 180, 90, "core system", "a Rust file changed", { stroke: C.ink });
+    const table = g(sReg);
+    txt(table, 270, 112, "registry", { size: 17, weight: 600 });
+    const COLS = [286, 370, 510, 676];
+    ["files", "plug-in", "how to reach it", "contract"].forEach((s, i) => txt(table, COLS[i], 144, s, { size: 13, fill: C.muted }));
+    const rows = [[".py", "PythonRules", "function call", "standard"], [".rs", "RustRules", "queue rules.rust", "standard"],
+      [".tf", "VendorScan", "REST /scan", "the vendor's own"]].map((r, j) => {
+      const o = g(table), y = 155 + j * 60;
+      o._rect = rect(o, 270, y, 530, 50);
+      r.forEach((s, i) => txt(o, COLS[i], y + 30, s, { size: 14 }));
+      return o;
+    });
+    const look = arrow(sReg, 224, 240, 266, 240, C.yellow);
+    const call = g(sReg);
+    arrow(call, 804, 240, 966, 240, PLUG);
+    box(call, 970, 215, 170, 50, "RustRules", "", { stroke: PLUG });
+    const std = g(sReg);
+    rect(std, 270, 352, 530, 66, { stroke: C.green });
+    txt(std, 286, 378, "standard contract", { size: 14, weight: 600, fill: C.green });
+    txt(std, 286, 403, "in: changed files.  out: a report, and block the merge yes or no", { size: 14 });
+    const result = chip(sReg, 970, 440, 170, "report + block: yes", { stroke: C.green });
+    const shows = txt(sReg, 40, 484, "shows the report as it is", { size: 13, fill: C.muted });
+    const vendor = g(sReg);
+    box(vendor, 990, 275, 150, 50, "VendorScan", "", { stroke: PLUG });
+    arrow(vendor, 986, 300, 938, 300, PLUG);
+    const adapter = g(sReg);
+    box(adapter, 844, 275, 90, 50, "adapter", "", { stroke: C.yellow });
+    line(adapter, 889, 325, 889, 385, { stroke: C.yellow, sw: 2 });
+    arrow(adapter, 889, 385, 804, 385, C.yellow);
+    txt(adapter, 899, 406, "into the standard shape", { size: 12, fill: C.yellow });
+    const remote = txt(sReg, 600, 526, "Remote plug-ins make the system distributed, and every request still goes through the core.", { anchor: "middle", size: 13, fill: C.muted });
+    hide(rc, table, look, call, std, result, shows, vendor, adapter, remote);
+
+    /* ---------- scene 7: the spectrum ---------- */
+    const sSpec = g();
+    const axis = g(sSpec);
+    arrow(axis, 600, 340, 96, 340);
+    arrow(axis, 600, 340, 1104, 340);
+    txt(axis, 100, 374, "pure microkernel: the core alone does little", { size: 15, weight: 600, fill: PLUG });
+    txt(axis, 1100, 374, "works without plug-ins, but takes them", { anchor: "end", size: 15, weight: 600 });
+    txt(axis, 600, 100, "how much can the core do on its own?", { anchor: "middle", size: 17, weight: 600 });
+    const small = g(sSpec);
+    rect(small, 215, 172, 46, 46, { stroke: C.ink, sw: 2 });
+    [[120, 140], [280, 140], [120, 218], [280, 218]].forEach(([x, y]) => {
+      line(small, x < 200 ? x + 80 : x, y + 16, x < 200 ? 215 : 261, y < 180 ? 180 : 210, { stroke: PLUG });
+      rect(small, x, y, 80, 32, { stroke: PLUG });
+    });
+    const smallNames = ["Eclipse IDE", "linters"].map((s, i) => chip(sSpec, 120 + i * 140, 280, 120, s));
+    const big = g(sSpec);
+    rect(big, 900, 140, 170, 110, { stroke: C.ink, sw: 2 });
+    txt(big, 985, 200, "core", { anchor: "middle", size: 14, fill: C.muted });
+    line(big, 866, 195, 900, 195, { stroke: PLUG });
+    rect(big, 806, 179, 60, 32, { stroke: PLUG });
+    const bigName = chip(sSpec, 925, 280, 120, "web browser");
+    const mine = g(sSpec);
+    chip(mine, 420, 280, 180, "our review bot", { stroke: C.yellow });
+    txt(mine, 510, 266, "no rules installed, no findings", { anchor: "middle", size: 13, fill: C.yellow });
+    const both = g(sSpec);
+    txt(both, 600, 456, "Every microkernel takes plug-ins.", { anchor: "middle", size: 16 });
+    txt(both, 600, 484, "Plenty of systems that take plug-ins are not microkernels.", { anchor: "middle", size: 16, fill: C.muted });
+    hide(axis, small, smallNames, big, bigName, mine, both);
+
+    /* ---------- scene 8: risks ---------- */
+    const sRisk = g();
+    const vol = g(sRisk);
+    txt(vol, 280, 112, "a volatile core", { anchor: "middle", size: 17, weight: 600, fill: C.red });
+    const vcore = box(vol, 130, 140, 300, 80, "core system", "meant to stay stable", { stroke: C.ink });
+    const churn = ["sprint 1: core edited", "sprint 2: core edited", "sprint 3: core edited", "sprint 4: core edited"]
+      .map((s, i) => chip(sRisk, 170, 236 + i * 40, 220, s, { stroke: C.red }));
+    const refac = txt(sRisk, 280, 430, "volatility misjudged: refactor", { anchor: "middle", size: 14, fill: C.red });
+    const split = line(sRisk, 560, 100, 560, 520, { stroke: C.line });
+    const dep = g(sRisk);
+    txt(dep, 870, 112, "plug-ins with shared dependencies", { anchor: "middle", size: 17, weight: 600, fill: C.red });
+    box(dep, 640, 140, 200, 60, "rust rules", "", { stroke: PLUG });
+    box(dep, 900, 140, 200, 60, "payments rules", "", { stroke: PLUG });
+    const libs = g(sRisk);
+    arrow(libs, 740, 204, 740, 276);
+    arrow(libs, 1000, 204, 1000, 276);
+    chip(libs, 650, 280, 180, "parser library v1", { stroke: C.yellow });
+    chip(libs, 910, 280, 180, "parser library v2", { stroke: C.yellow });
+    const clash = g(sRisk);
+    arrow(clash, 750, 314, 826, 376, C.red);
+    arrow(clash, 990, 314, 914, 376, C.red);
+    box(clash, 720, 380, 300, 70, "core system", "must reconcile v1 and v2", { stroke: C.red });
+    const best = txt(sRisk, 870, 500, "best: each plug-in depends only on the core", { anchor: "middle", size: 15, fill: C.green });
+    hide(vol, churn, refac, split, dep, libs, clash, best);
+
+    /* ---------- scene 9: compare ---------- */
+    const sCmp = g();
+    function column(x, name, color, lines) {
+      const head = g(sCmp);
+      rect(head, x, 90, 520, 80, { stroke: color });
+      txt(head, x + 22, 138, name, { size: 22, weight: 600, fill: color });
+      const rowsOut = lines.map(([k, v], i) => {
+        const o = g(sCmp), y = 208 + i * 46;
+        txt(o, x + 6, y, k, { size: 13, fill: C.muted });
+        txt(o, x + 116, y, v, { size: 15 });
+        return o;
+      });
+      return { head, rows: rowsOut };
+    }
+    const cp = column(60, "pipeline", PIPE, [["fits", "distinct, ordered, one-way steps"], ["also when", "time or budget is tight"],
+      ["seen in", "ETL and EDI tools"], ["avoid when", "steps talk back or paths are unpredictable"], ["split by", "technical role (filter type)"]]);
+    const cm = column(620, "microkernel", PLUG, [["fits", "one process, many variations"], ["also when", "users customise and extend it"],
+      ["seen in", "IDEs, Jira, insurance claims"], ["avoid when", "the core would keep changing"], ["split by", "technical role or domain"]]);
+    [0, 1, 2].forEach((i) => {
+      const x = 340 + i * 58;
+      rect(cp.head, x, 116, 32, 28, { stroke: PIPE, rx: 4 });
+      if (i) arrow(cp.head, x - 25, 130, x - 2, 130, PIPE);
+    });
+    rect(cm.head, 1004, 114, 36, 32, { stroke: C.ink, rx: 4 });
+    [[954, 100], [954, 140], [1066, 100], [1066, 140]].forEach(([x, y]) => {
+      line(cm.head, x < 1000 ? x + 24 : x, y + 10, x < 1000 ? 1004 : 1040, y < 120 ? 120 : 140, { stroke: PLUG });
+      rect(cm.head, x, y, 24, 20, { stroke: PLUG, rx: 3 });
+    });
+    const shared = g(sCmp);
+    line(shared, 60, 436, 1140, 436, { stroke: C.line });
+    txt(shared, 60, 468, "Both, as usually deployed: one architecture quantum", { size: 15, weight: 600 });
+    txt(shared, 60, 502, "strong", { size: 13, fill: C.muted });
+    ["low cost", "simplicity"].forEach((s, i) => chip(shared, 120 + i * 122, 482, 112, s, { stroke: C.green }));
+    txt(shared, 420, 502, "weak", { size: 13, fill: C.muted });
+    ["scalability", "elasticity", "fault tolerance"].forEach((s, i) => chip(shared, 470 + i * 142, 482, 132, s, { stroke: C.red }));
+    para(shared, 920, 492, 240, "Remote filters or plug-ins can scale better, at higher cost.", { size: 13, fill: C.muted });
+    hide(cp.head, cm.head, cp.rows, cm.rows, shared);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [
+      box(sRecap, 110, 96, 460, 80, "fixed order, one-way steps", "pipeline: filters and pipes", { stroke: PIPE, size: 18, subSize: 14, sw: 2.5 }),
+      box(sRecap, 630, 96, 460, 80, "stable core, many variations", "microkernel: core, plug-ins, registry, contract", { stroke: PLUG, size: 18, subSize: 14, sw: 2.5 }),
+    ];
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to(panel, { autoAlpha: 1 }, "<")
+      .to(fixed, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(branches, { autoAlpha: 1, duration: 0.3, stagger: 0.25 })
+      .to(last, { autoAlpha: 1, duration: 0.3 })
+      .to(same, { autoAlpha: 1 }, "+=0.2")
+      .to(varies, { autoAlpha: 1 }, "+=0.3")
+      .to(last, { y: 0, duration: 0.6 }, "+=0.2")
+      .to(more, { autoAlpha: 1, duration: 0.3, stagger: 0.35 });
+
+    step();
+    tl.to(sProb, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(filters, { autoAlpha: 1, duration: 0.35, stagger: 0.2 })
+      .to(p1, { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(tok, { autoAlpha: 1, duration: 0.3 })
+      .to(tok, { x: 840, duration: 2.2, ease: "power1.inOut" })
+      .to(unit, { autoAlpha: 1 })
+      .to(shell, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sPipe, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([kinds[0], p2[0], kinds[1], p2[1], kinds[2], p2[2], kinds[3]], { autoAlpha: 1, duration: 0.25, stagger: 0.14 })
+      .to(readme, { autoAlpha: 1, duration: 0.3 })
+      .to(readme, { x: 280, duration: 0.7, ease: "power2.inOut" })
+      .to(readme._rect, { stroke: C.red, fill: C.redBg, duration: 0.2 })
+      .to(readme, { y: 70, duration: 0.5 })
+      .to(dropped, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(code, { autoAlpha: 1, duration: 0.3 }, "+=0.2")
+      .to(code, { x: 560, duration: 1.1, ease: "power1.inOut" })
+      .to(code, { autoAlpha: 0, duration: 0.2 })
+      .to(rich, { autoAlpha: 1, duration: 0.2 }, "<")
+      .to(rich, { x: 280, duration: 0.7, ease: "power2.inOut" }, "+=0.2")
+      .to(rich._rect, { stroke: C.green, duration: 0.2 })
+      .to(saved, { autoAlpha: 1, duration: 0.3 }, "<");
+
+    step();
+    tl.to(sKinds, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([f1, a12, f2, a23, f3], { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to(f2._rect, { stroke: C.green, strokeWidth: 3, duration: 0.3 }, "+=0.3")
+      .to(rewritten, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(a23, { autoAlpha: 0, duration: 0.3 }, "+=0.6")
+      .to(slot, { autoAlpha: 1 })
+      .to(deal, { autoAlpha: 1 }, "+=0.5")
+      .to(strike, { scaleX: 1, duration: 0.4 }, "+=0.6")
+      .to(newC, { autoAlpha: 1, duration: 0.3 })
+      .to(rewritten, { autoAlpha: 0, duration: 0.2 }, "+=0.3")
+      .to(f2._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 })
+      .to([broken, needs], { autoAlpha: 1, duration: 0.3 }, "<");
+
+    step();
+    tl.to(sDeal, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([s1, sa[0], s2, sa[1], s3, sa[2], s4], { autoAlpha: 1, duration: 0.25, stagger: 0.08 })
+      .to(extra, { autoAlpha: 1, duration: 0.3, stagger: 0.25 }, "+=0.2")
+      .to(s3._rect, { stroke: C.red, strokeWidth: 3, duration: 0.3 })
+      .to(many, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(back, { autoAlpha: 1 }, "+=0.5")
+      .to(run, { autoAlpha: 1, duration: 0.3 }, "+=0.5")
+      .to(run, { x: 585, duration: 1.2, ease: "power1.inOut" })
+      .to(run._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 })
+      .to(crash, { autoAlpha: 1 }, "<");
+
+    step();
+    tl.to(sStrain, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(core, { autoAlpha: 1 })
+      .to(plugs, { autoAlpha: 1, duration: 0.3, stagger: 0.12 })
+      .to(plugs, { x: 0, y: 0, duration: 0.8, stagger: 0.18, ease: "power2.inOut" }, "+=0.5")
+      .to(wires, { autoAlpha: 1, duration: 0.3 })
+      .to([...tags, clean], { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(db, { autoAlpha: 1 }, "+=0.4")
+      .to(load, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(sCore, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([rc, table], { autoAlpha: 1, stagger: 0.2 })
+      .to(look, { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(rows[1]._rect, { stroke: C.yellow, strokeWidth: 2.5, duration: 0.3 })
+      .to(call, { autoAlpha: 1 })
+      .to(std, { autoAlpha: 1 }, "+=0.2")
+      .to(result, { autoAlpha: 1, duration: 0.3 })
+      .to(result, { x: -930, duration: 1, ease: "power2.inOut" })
+      .to(shows, { autoAlpha: 1, duration: 0.3 })
+      .to(vendor, { autoAlpha: 1 }, "+=0.3")
+      .to(adapter, { autoAlpha: 1 }, "+=0.3")
+      .to(remote, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sReg, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(axis, { autoAlpha: 1 })
+      .to([small, ...smallNames], { autoAlpha: 1, stagger: 0.15 }, "+=0.3")
+      .to([big, bigName], { autoAlpha: 1, stagger: 0.15 }, "+=0.6")
+      .to(mine, { autoAlpha: 1 }, "+=0.6")
+      .to(both, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(sSpec, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(vol, { autoAlpha: 1 })
+      .to(churn, { autoAlpha: 1, duration: 0.25, stagger: 0.3 })
+      .to(vcore._rect, { stroke: C.red, strokeWidth: 3, duration: 0.3 })
+      .to(refac, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to([split, dep], { autoAlpha: 1 }, "+=0.5")
+      .to(libs, { autoAlpha: 1 }, "+=0.2")
+      .to(clash, { autoAlpha: 1 }, "+=0.4")
+      .to(best, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(sRisk, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(cp.head, { autoAlpha: 1 })
+      .to(cp.rows, { autoAlpha: 1, duration: 0.3, stagger: 0.18 })
+      .to(cm.head, { autoAlpha: 1 }, "+=0.3")
+      .to(cm.rows, { autoAlpha: 1, duration: 0.3, stagger: 0.18 })
+      .to(shared, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sCmp, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.3 });
+  },
+});
+</script>
+</body>
+</html>

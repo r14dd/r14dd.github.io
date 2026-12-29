@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Securely connecting components</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s7-15-secure-connections",
+  minutes: 7,
+  credit: "After Rice, Container Security, 2nd ed., ch. 13. The bank platform running model-written code is invented.",
+  steps: [
+    { title: "Who is there, and who else is listening?",
+      text: "A bank runs model-written code in containers. One job asks the ledger API for balances. Before sending anything it needs two answers: is the far end really the ledger (<em>authentication</em>), and can anyone else read or alter the exchange (<em>encryption</em>)?" },
+    { title: "A certificate puts a name on a public key",
+      text: "A <em>key pair</em> is a private key, never disclosed, and a public key computed from it. What the public key encrypts, only the private key opens. What the private key signs, the public key can check. An <em>X.509 certificate</em> ties a name to that public key." },
+    { title: "A CA vouches, and the chain ends at a root",
+      text: "The ledger sends a <em>certificate signing request</em> (CSR) and a certificate authority (CA) signs. A CA has a certificate too, signed by another, until the chain stops at one that signed itself: the root. Inside a private system your own self-signed CA will do." },
+    { title: "TLS checks the server, mTLS checks both",
+      text: "The client asks for the server's certificate and checks that a trusted CA signed it. A server can also demand the client's: that is <em>mutual TLS</em> (mTLS). Both then switch to a faster shared key. <em>Skip verify</em> drops the CA check: encrypted, maybe to an impostor." },
+    { title: "Zero trust: encrypt between hosts",
+      text: "<em>Zero trust</em> assumes an attacker may already be on the network, so all traffic is encrypted and authenticated. <em>WireGuard</em> or <em>IPsec</em> does this between hosts, under the hosts' identities, with no change to containers. Network plug-ins such as Cilium and Calico can use them." },
+    { title: "A stolen key works until something stops it",
+      text: "Whoever steals a private key can pose as its owner until the certificate expires. <em>Revocation</em>, using a revocation list (CRL), cuts that short. Kubernetes could not revoke when the book was written, so use short-lived certificates and rotate them. One identity per component." },
+    { title: "A mesh can run mTLS for the workload",
+      text: "Host tunnels may fall short if you do not own the whole network or trust every container on it. Then authenticate each workload, in your code or with a service mesh. The sidecar model puts a proxy in every pod to run mTLS; <em>sidecarless</em> meshes avoid that overhead." },
+    { title: "Certificates at scale: SPIFFE again",
+      text: "Thousands of workloads need certificates. SPIFFE and SPIRE, from the agent identity lesson, handle this: SPIRE checks what a workload is, issues its X.509 identity and rotates it, with no keys provisioned by hand. A mesh can fetch it, so application code never notices." },
+    { title: "Coming in: where does TLS end?",
+      text: "Outside requests reach an entry point such as a load balancer. It can end TLS there and forward plain HTTP, still protected if WireGuard or IPsec runs underneath; pass TLS through to the container, perhaps needed beside untrusted tenants; or end it and re-encrypt with mTLS." },
+    { title: "Going out: closed unless needed",
+      text: "By default a container can usually connect to any reachable address. Block outbound traffic unless the workload needs it, which makes data theft harder. An <em>egress gateway</em> gives allowed traffic one predictable IP for firewalls. Log connections both ways and watch for surprises." },
+    { title: "What to remember",
+      text: "Every TLS endpoint needs a private key, its own certificate and the CA certificates it trusts. Encrypt between nodes, and authenticate single workloads where that is not enough. Getting something as sensitive as that key into a container belongs to the lesson on secrets." },
+  ],
+  quiz: [
+    { q: "The report job turns on skip verify. What does it lose?",
+      options: ["Encryption of the traffic", "Assurance that the far end is not an impostor", "The server's public key"], answer: 1,
+      why: "Traffic stays encrypted, but no CA check says who holds the key." },
+    { q: "What turns a TLS connection into mutual TLS?",
+      options: ["Both sides share one private key", "A WireGuard tunnel underneath", "The client presents a certificate the server checks"], answer: 2,
+      why: "Each side now proves its identity to the other." },
+    { q: "A client's key leaks in a Kubernetes cluster. What limits the damage?",
+      options: ["Short-lived certificates, rotated automatically", "Adding the certificate to the cluster's CRL", "An RBAC rule that stops the TLS handshake"], answer: 0,
+      why: "Kubernetes could not revoke certificates, and RBAC does not stop the handshake." },
+    { q: "Nodes are joined by WireGuard. When may that not be enough?",
+      options: ["When packets travel inside UDP", "When you do not trust every container", "When containers need no code changes"], answer: 1,
+      why: "Host tunnels authenticate hosts, not the individual workload." },
+  ],
+  build({ svg, C, el, g, txt, rect, line, arrow, box, chip, hide, prepDraw, tl, step }) {
+    const mid = { anchor: "middle" };
+    const note = (parent, x, y, s, fill = C.muted, size = 13) => txt(parent, x, y, s, { anchor: "middle", fill, size });
+    const strikeLine = (parent, x1, y1, x2, y2) => {
+      const s = line(parent, x1, y1, x2, y2, { stroke: C.red, sw: 2.5 });
+      gsap.set(s, { scaleX: 0, transformOrigin: "0% 50%" });
+      return s;
+    };
+
+    /* ---------- scene 0: the problem ---------- */
+    const s0 = g();
+    const job0 = box(s0, 90, 250, 270, 84, "report job", "container running model-written code", { stroke: C.blue, size: 16 });
+    const led0 = box(s0, 840, 250, 270, 84, "ledger API", "holds the balances", { size: 16 });
+    const wire = line(s0, 360, 292, 840, 292, { sw: 2 });
+    const msg = chip(s0, 370, 246, 190, "“balances, branch 14”", { stroke: C.blue });
+    const tap = line(s0, 600, 292, 600, 400, { stroke: C.red, dash: "5 5" });
+    const other = box(s0, 470, 400, 260, 70, "another container", "on the same network", { stroke: C.red });
+    const can = note(s0, 600, 500, "it could read the request, change it, or answer as the ledger", C.red, 14);
+    const q1 = box(s0, 150, 100, 390, 70, "is that really the ledger?", "authentication", { stroke: C.yellow, size: 16, subSize: 13 });
+    const q2 = box(s0, 660, 100, 390, 70, "can anyone read or alter this?", "encryption", { stroke: C.yellow, size: 16, subSize: 13 });
+    hide(job0, led0, wire, msg, tap, other, can, q1, q2);
+
+    /* ---------- scene 1: key pair and certificate ---------- */
+    const s1 = g();
+    const priv = box(s1, 60, 120, 210, 66, "private key", "never disclosed", { stroke: C.yellow });
+    const pub = box(s1, 380, 120, 210, 66, "public key", "safe to hand out", { stroke: C.teal });
+    const derive = g(s1);
+    arrow(derive, 274, 153, 376, 153);
+    note(derive, 325, 142, "computes", C.muted, 12);
+    const enc = g(s1);
+    txt(enc, 60, 246, "encryption", { fill: C.muted, size: 13 });
+    chip(enc, 60, 258, 210, "public key encrypts", { stroke: C.teal });
+    arrow(enc, 276, 273, 374, 273);
+    chip(enc, 380, 258, 210, "only private key opens", { stroke: C.yellow });
+    const sig = g(s1);
+    txt(sig, 60, 340, "signing", { fill: C.muted, size: 13 });
+    chip(sig, 60, 352, 210, "private key signs", { stroke: C.yellow });
+    arrow(sig, 276, 367, 374, 367);
+    chip(sig, 380, 352, 210, "public key verifies", { stroke: C.teal });
+    const card = g(s1);
+    rect(card, 700, 100, 440, 350, { stroke: C.ink, rx: 12 });
+    txt(card, 724, 134, "X.509 certificate", { size: 17, weight: 600 });
+    line(card, 724, 148, 1116, 148, { stroke: C.line });
+    [["subject: who this identifies (one name or several)", 176], ["the subject's public key", 236],
+     ["issued by", 312], ["valid until", 372]].forEach(([s, y]) => txt(card, 724, y, s, { size: 12, fill: C.muted }));
+    txt(card, 724, 200, "ledger.bank.internal");
+    txt(card, 724, 336, "platform CA");
+    txt(card, 724, 396, "an expiry date and time");
+    txt(card, 724, 432, "the private key is not in here", { size: 13, fill: C.yellow });
+    const keyCopy = chip(s1, 724, 248, 190, "public key", { stroke: C.teal });
+    gsap.set(keyCopy, { x: -334, y: -110 });
+    hide(priv, pub, derive, enc, sig, card, keyCopy);
+
+    /* ---------- scene 2: CSR and chain ---------- */
+    const s2 = g();
+    const c1 = box(s2, 60, 110, 280, 72, "ledger API certificate", "signed by the platform CA");
+    const c2 = box(s2, 450, 110, 280, 72, "platform CA certificate", "signed by the root CA");
+    const c3 = box(s2, 840, 110, 280, 72, "root CA certificate", "signed by itself", { stroke: C.green });
+    const l1 = g(s2), l2 = g(s2);
+    arrow(l1, 344, 146, 446, 146);
+    note(l1, 395, 136, "signed by", C.muted, 12);
+    arrow(l2, 734, 146, 836, 146);
+    note(l2, 785, 136, "signed by", C.muted, 12);
+    const loop = el("path", { d: "M 920 184 C 920 244, 1040 244, 1040 192", fill: "none", stroke: C.green, "stroke-width": 2 }, s2);
+    prepDraw(loop);
+    const head = el("polygon", { points: "1040,184 1035,194 1045,194", fill: C.green }, s2);
+    const rootNote = note(s2, 980, 252, "self-signed: trust starts here", C.green);
+    const ownCa = note(s2, 450, 252, "private system: no public CA needed");
+    const asker = box(s2, 60, 370, 240, 90, "ledger API", "makes its own key pair");
+    const ca = box(s2, 880, 370, 240, 90, "platform CA", "signs the request", { stroke: C.yellow });
+    const up = arrow(s2, 306, 398, 874, 398), down = arrow(s2, 874, 434, 306, 434, C.green);
+    const csr = chip(s2, 320, 358, 320, "CSR: public key, domain names, organisation", { stroke: C.teal, size: 12 });
+    const cert = chip(s2, 640, 446, 220, "signed certificate", { stroke: C.green });
+    const stays = note(s2, 180, 492, "private key stays here", C.yellow);
+    hide(c1, c2, c3, l1, l2, loop, head, rootNote, ownCa, asker, ca, up, down, csr, cert, stays);
+
+    /* ---------- scene 3: TLS and mTLS ---------- */
+    const s3 = g();
+    const cl = box(s3, 120, 80, 240, 54, "report job", "client", { stroke: C.blue });
+    const sv = box(s3, 840, 80, 240, 54, "ledger API", "server");
+    const lives = [240, 960].map((x) => line(s3, x, 134, x, 440, { stroke: C.line, dash: "4 6" }));
+    const message = (x1, x2, y, s, color, ink) => {
+      const m = g(s3);
+      arrow(m, x1, y, x2, y, color);
+      note(m, 600, y - 10, s, ink || C.ink, 14);
+      return m;
+    };
+    const m1 = message(244, 956, 180, "connect, and send me your certificate", C.muted);
+    const m2 = message(956, 244, 240, "server certificate (name and public key)", C.muted);
+    const m3 = message(244, 956, 318, "client certificate, only if the server asks: mTLS", C.yellow, C.yellow);
+    const ck1 = txt(s3, 224, 245, "✓ trusted CA signed it", { anchor: "end", size: 13, fill: C.green });
+    const ck2 = txt(s3, 976, 323, "✓ trusted CA signed it", { size: 13, fill: C.green });
+    const shared = g(s3);
+    line(shared, 244, 404, 956, 404, { stroke: C.green, sw: 7 });
+    note(shared, 600, 388, "both agree a symmetric key: the rest is encrypted with it", C.green, 14);
+    const noCheck = strikeLine(s3, 82, 240, 228, 240);
+    const skip = note(s3, 600, 494, "skip verify: no CA check. Still encrypted, possibly to an impostor. Not for production.", C.red, 14);
+    hide(cl, sv, lives, m1, m2, m3, ck1, ck2, shared, noCheck, skip);
+
+    /* ---------- scene 4: host tunnels ---------- */
+    const s4 = g();
+    const hosts = g(s4);
+    [[60, "host A"], [800, "host B"]].forEach(([x, s]) => {
+      rect(hosts, x, 96, 340, 176, { fill: "none", stroke: C.line, rx: 12 });
+      txt(hosts, x + 14, 120, s, { size: 13, fill: C.muted });
+    });
+    box(hosts, 80, 150, 150, 60, "report job", "container", { stroke: C.blue });
+    box(hosts, 262, 150, 122, 60, "tunnel end", "encrypts");
+    box(hosts, 816, 150, 122, 60, "tunnel end", "decrypts");
+    box(hosts, 970, 150, 150, 60, "ledger API", "container");
+    arrow(hosts, 232, 180, 260, 180);
+    arrow(hosts, 940, 180, 968, 180);
+    const tunnel = g(s4);
+    line(tunnel, 386, 160, 814, 160, { stroke: C.green, sw: 2 });
+    line(tunnel, 386, 200, 814, 200, { stroke: C.green, sw: 2 });
+    note(tunnel, 600, 224, "encrypted tunnel between the hosts", C.green);
+    const packet = chip(s4, 402, 167, 130, "sealed packet", { stroke: C.green, fill: C.greenBg, h: 26, size: 12 });
+    const panel = (x, title, lines) => {
+      const p = g(s4);
+      rect(p, x, 300, 520, 210);
+      txt(p, x + 20, 332, title, { size: 17, weight: 600 });
+      lines.forEach(([s, color], i) => txt(p, x + 20, 366 + i * 34, s, { size: 14, fill: color || C.ink }));
+      return p;
+    };
+    const wg = panel(60, "WireGuard", [
+      ["adds its own interface (wg0); uses a UDP tunnel"],
+      ["each peer: a public key and its allowed source IPs"],
+      ["a source IP not on the list: packet dropped", C.red],
+      ["not FIPS compliant: regulated shops may need IPsec", C.orange]]);
+    const ips = panel(620, "IPsec", [
+      ["no new interface: policies on existing ones"],
+      ["peers first agree algorithms (security association)"],
+      ["tunnel mode also encrypts the original IP header"],
+      ["transport mode: faster, fine where IPs are not secret"]]);
+    hide(hosts, tunnel, packet, wg, ips);
+
+    /* ---------- scene 5: revocation ---------- */
+    const s5 = g();
+    const span = (parent, x, y, w, s, fill, stroke) => {
+      const n = g(parent);
+      rect(n, x, y, w, 34, { fill, stroke, rx: 4 });
+      note(n, x + w / 2, y + 22, s, stroke === C.line ? C.muted : stroke);
+      return n;
+    };
+    const long = g(s5);
+    txt(long, 60, 134, "long-lived certificate");
+    rect(long, 330, 112, 780, 34, { rx: 4 });
+    txt(long, 1110, 100, "expires", { anchor: "end", size: 12, fill: C.muted });
+    const theft = g(s5);
+    note(theft, 520, 92, "key stolen", C.red);
+    line(theft, 520, 98, 520, 342, { stroke: C.red, dash: "4 5" });
+    const exposed = span(s5, 520, 112, 590, "attacker can pose as the owner", C.redBg, C.red);
+    const crl = g(s5);
+    txt(crl, 60, 224, "revoked, listed on a CRL");
+    rect(crl, 330, 202, 780, 34, { rx: 4 });
+    rect(crl, 520, 202, 90, 34, { fill: C.redBg, stroke: C.red, rx: 4 });
+    span(crl, 610, 202, 500, "certificate no longer accepted", C.greenBg, C.green);
+    const short = g(s5);
+    txt(short, 60, 314, "short-lived, auto-rotated");
+    [0, 1, 2, 3, 4].forEach((i) => span(short, 330 + i * 157, 292, 152, i === 1 ? "" : "certificate " + (i + 1), C.panel, C.line));
+    const exposedShort = span(s5, 520, 292, 119, "exposed", C.redBg, C.red);
+    const k8s = g(s5);
+    note(k8s, 720, 362, "Kubernetes had no revocation at the time of writing, so short life and rotation is the best practice");
+    note(k8s, 720, 384, "RBAC can block that client's API access, but the certificate still completes a TLS connection");
+    const own = g(s5);
+    txt(own, 60, 462, "one identity each", { weight: 600 });
+    const owners = ["report job", "ledger API", "rates service"].map((s, i) => chip(own, 330 + i * 270, 442, 240, s, { stroke: C.green }));
+    const revoked = strikeLine(own, 360, 457, 540, 457);
+    const others = note(own, 720, 502, "revoke one, the others keep working");
+    hide(long, theft, exposed, crl, short, exposedShort, k8s, own, revoked, others);
+
+    /* ---------- scene 6: service mesh ---------- */
+    const s6 = g();
+    const pods = g(s6);
+    [[60, "pod: report job"], [680, "pod: ledger API"]].forEach(([x, s]) => {
+      const r = rect(pods, x, 110, 460, 160, { fill: "none", stroke: C.line, rx: 12 });
+      r.setAttribute("stroke-dasharray", "8 6");
+      txt(pods, x + 14, 136, s, { size: 13, fill: C.muted });
+    });
+    box(pods, 80, 165, 180, 70, "app", "plain connection", { stroke: C.blue });
+    box(pods, 940, 165, 180, 70, "app", "plain connection");
+    const proxies = g(s6);
+    const pa = box(proxies, 320, 165, 180, 70, "sidecar proxy", "holds the identity", { stroke: C.yellow });
+    const pb = box(proxies, 700, 165, 180, 70, "sidecar proxy", "holds the identity", { stroke: C.yellow });
+    arrow(proxies, 262, 200, 318, 200);
+    arrow(proxies, 882, 200, 938, 200);
+    const mtls = g(s6);
+    line(mtls, 502, 200, 698, 200, { stroke: C.green, sw: 7 });
+    note(mtls, 600, 186, "mTLS", C.green, 15);
+    const costs = ["1,000 pods: 1,000 extra containers", "extra hops add latency", "mesh upgrade restarts app pods"]
+      .map((s, i) => chip(s6, 80 + i * 360, 310, 320, s, { stroke: C.red }));
+    const less = g(s6);
+    box(less, 250, 390, 700, 84, "sidecarless: Cilium, Istio Ambient Mode", "still authenticates and encrypts workloads, with no proxy in every pod",
+      { stroke: C.green, size: 17, subSize: 13 });
+    hide(pods, proxies, mtls, costs, less);
+
+    /* ---------- scene 7: SPIFFE, pointing back ---------- */
+    const s7 = g();
+    const back = note(s7, 600, 140, "you met this in the agent identity lesson", C.muted, 15);
+    const wl = box(s7, 60, 230, 220, 90, "workload", "one of thousands", { stroke: C.blue, size: 16 });
+    const ag = box(s7, 490, 230, 220, 90, "SPIRE agent", "one on each node", { stroke: C.yellow, size: 16 });
+    const srv = box(s7, 920, 230, 220, 90, "SPIRE server", "acts as the CA", { stroke: C.yellow, size: 16 });
+    const flow = (x1, x2, y, s, color = C.muted) => {
+      const f = g(s7);
+      arrow(f, x1, y, x2, y, color);
+      note(f, (x1 + x2) / 2, y < 275 ? y - 10 : y + 20, s, color === C.muted ? C.ink : color);
+      return f;
+    };
+    const f1 = flow(284, 486, 254, "asks on a local socket");
+    const f2 = flow(714, 916, 254, "signing request");
+    const f3 = flow(916, 714, 298, "X.509 identity", C.green);
+    const f4 = flow(486, 284, 298, "certificate and private key", C.green);
+    const mesh = chip(s7, 350, 420, 500, "a mesh can do the asking on the workload's behalf", { h: 36, size: 14 });
+    hide(back, wl, ag, srv, f1, f2, f3, f4, mesh);
+
+    /* ---------- scene 8: ingress ---------- */
+    const s8 = g();
+    const ends = g(s8);
+    box(ends, 60, 80, 180, 50, "browser");
+    box(ends, 480, 80, 240, 50, "entry point", "load balancer or ingress");
+    box(ends, 960, 80, 180, 50, "container");
+    const way = (y, name, mark, segs, foot, footX) => {
+      const r = g(s8);
+      txt(r, 60, y - 24, name, { fill: C.yellow, weight: 600 });
+      segs.forEach(([x1, x2, s, color]) => {
+        const tls = color === C.green;
+        line(r, x1, y, x2, y, { stroke: color, sw: tls ? 7 : 2.5, dash: tls ? null : "7 6" });
+        note(r, (x1 + x2) / 2, y - 12, s, color, 14);
+      });
+      chip(r, 530, y - 17, 140, mark, { h: 34 });
+      note(r, footX, y + 36, foot);
+      return r;
+    };
+    const w1 = way(200, "1. terminate", "ends TLS", [[150, 530, "TLS", C.green], [670, 1050, "plain HTTP", C.muted]],
+      "protected on the network only if WireGuard or IPsec runs underneath", 860);
+    const w2 = way(312, "2. passthrough", "passes it on", [[150, 530, "TLS", C.green], [670, 1050, "same TLS session", C.green]],
+      "reaches the container or its mesh proxy: may be needed if some workloads are untrusted", 600);
+    const w3 = way(424, "3. re-encrypt", "ends, reopens", [[150, 530, "TLS", C.green], [670, 1050, "mTLS", C.green]],
+      "both legs encrypted, and the second is authenticated both ways", 860);
+    const sources = note(s8, 600, 512, "who may connect at all: a firewall, ingress configuration or a network policy", C.ink, 14);
+    hide(ends, w1, w2, w3, sources);
+
+    /* ---------- scene 9: egress and logging ---------- */
+    const s9 = g();
+    const job9 = box(s9, 60, 230, 240, 80, "report job", "runs model-written code", { stroke: C.blue, size: 16 });
+    const db = box(s9, 880, 100, 260, 60, "internal database");
+    const rates = box(s9, 880, 230, 260, 60, "external rates provider");
+    const bad = box(s9, 880, 360, 260, 60, "attacker's server", null, { stroke: C.red });
+    const toDb = arrow(s9, 304, 250, 876, 130), toRates = arrow(s9, 304, 268, 876, 262), toBad = arrow(s9, 304, 290, 876, 390);
+    const open = note(s9, 180, 210, "default: any reachable address");
+    const cross = g(s9);
+    line(cross, 304, 290, 876, 390, { stroke: C.red, sw: 2.5, dash: "6 6" });
+    el("circle", { cx: 590, cy: 340, r: 14, fill: C.redBg, stroke: C.red }, cross);
+    note(cross, 590, 346, "✕", C.red, 17);
+    note(cross, 590, 376, "blocked: the job has no need for it", C.red);
+    const gw = box(s9, 490, 236, 200, 58, "egress gateway", "one predictable IP", { stroke: C.yellow });
+    const fw = note(s9, 1010, 312, "its firewall can allow that one IP", C.muted, 12);
+    const log = g(s9);
+    rect(log, 60, 440, 1080, 84);
+    txt(log, 84, 472, "log connections in and out", { weight: 600 });
+    txt(log, 84, 502, "watch for new destinations and traffic spikes; Hubble (Cilium) and Kiali (Istio) show the network", { size: 14, fill: C.muted });
+    const hit = chip(log, 800, 452, 320, "report job → unknown host", { stroke: C.yellow });
+    hide(job9, db, rates, bad, toDb, toRates, toBad, open, cross, gw, fw, log, hit);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const s10 = g();
+    const need = [["private key", "never shared", C.yellow], ["its own certificate", "handed to anyone", C.teal], ["trusted CA certificates", "to check everyone else", C.green]]
+      .map(([a, b, c], i) => box(s10, 100 + i * 345, 92, 310, 70, a, b, { stroke: c, size: 17, subSize: 13 }));
+    const rule = note(s10, 600, 190, "encrypt between hosts; add workload identity where hosts are not enough", C.muted, 14);
+    hide(need, rule);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to([job0, led0, wire], { autoAlpha: 1 }, "<")
+      .to(msg, { autoAlpha: 1 })
+      .to(msg, { x: 135, duration: 0.8, ease: "power1.inOut" })
+      .to([tap, other], { autoAlpha: 1 })
+      .to(msg, { y: 100, duration: 0.6 })
+      .to(msg._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 })
+      .to(can, { autoAlpha: 1 }, "<")
+      .to([q1, q2], { autoAlpha: 1, stagger: 0.5 }, "+=0.4");
+
+    step();
+    tl.to(s0, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(priv, { autoAlpha: 1 })
+      .to([derive, pub], { autoAlpha: 1, stagger: 0.3 })
+      .to(enc, { autoAlpha: 1 }, "+=0.3")
+      .to(sig, { autoAlpha: 1 }, "+=0.5")
+      .to(card, { autoAlpha: 1 }, "+=0.4")
+      .to(keyCopy, { autoAlpha: 1, duration: 0.2 })
+      .to(keyCopy, { x: 0, y: 0, duration: 1, ease: "power2.inOut" });
+
+    step();
+    tl.to(s1, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([asker, ca], { autoAlpha: 1 })
+      .to([stays, up, csr], { autoAlpha: 1, stagger: 0.15 })
+      .to(csr, { x: 230, duration: 0.9, ease: "power1.inOut" })
+      .to([down, cert], { autoAlpha: 1 })
+      .to(cert, { x: -310, duration: 0.9, ease: "power1.inOut" })
+      .to([c1, l1, c2], { autoAlpha: 1, stagger: 0.25 })
+      .to([l2, c3], { autoAlpha: 1, stagger: 0.25 })
+      .to(loop, { autoAlpha: 1, duration: 0.01 })
+      .to(loop, { strokeDashoffset: 0, duration: 0.6 })
+      .to([head, rootNote, ownCa], { autoAlpha: 1 });
+
+    step();
+    tl.to(s2, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([cl, sv, ...lives], { autoAlpha: 1 })
+      .to(m1, { autoAlpha: 1 })
+      .to(m2, { autoAlpha: 1 }, "+=0.2")
+      .to(ck1, { autoAlpha: 1 }, "+=0.2")
+      .to(m3, { autoAlpha: 1 }, "+=0.5")
+      .to(ck2, { autoAlpha: 1 }, "+=0.2")
+      .to(shared, { autoAlpha: 1 }, "+=0.4")
+      .to(noCheck, { autoAlpha: 1, duration: 0.01 }, "+=0.7")
+      .to(noCheck, { scaleX: 1, duration: 0.4 })
+      .to(skip, { autoAlpha: 1 });
+
+    step();
+    tl.to(s3, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(hosts, { autoAlpha: 1 })
+      .to(tunnel, { autoAlpha: 1 }, "+=0.2")
+      .to(packet, { autoAlpha: 1, duration: 0.2 })
+      .to(packet, { x: 266, duration: 1.3, ease: "power1.inOut" })
+      .to(wg, { autoAlpha: 1 }, "+=0.2")
+      .to(ips, { autoAlpha: 1 }, "+=0.7");
+
+    step();
+    tl.to(s4, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(long, { autoAlpha: 1 })
+      .to([theft, exposed], { autoAlpha: 1, stagger: 0.3 }, "+=0.2")
+      .to(crl, { autoAlpha: 1 }, "+=0.6")
+      .to(short, { autoAlpha: 1 }, "+=0.6")
+      .to(exposedShort, { autoAlpha: 1 })
+      .to(k8s, { autoAlpha: 1 })
+      .to(own, { autoAlpha: 1 }, "+=0.4")
+      .to(revoked, { autoAlpha: 1, duration: 0.01 })
+      .to(revoked, { scaleX: 1, duration: 0.4 })
+      .to(owners[0]._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "<")
+      .to(others, { autoAlpha: 1 });
+
+    step();
+    tl.to(s5, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(pods, { autoAlpha: 1 })
+      .to(proxies, { autoAlpha: 1 }, "+=0.3")
+      .to(mtls, { autoAlpha: 1 }, "+=0.3")
+      .to(costs, { autoAlpha: 1, stagger: 0.35 }, "+=0.4")
+      .to([pa, pb], { opacity: 0.4, duration: 0.5 }, "+=0.5")
+      .to(less, { autoAlpha: 1 });
+
+    step();
+    tl.to(s6, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([back, wl, ag, srv], { autoAlpha: 1, stagger: 0.15 })
+      .to(f1, { autoAlpha: 1 }, "+=0.2")
+      .to(f2, { autoAlpha: 1 }, "+=0.2")
+      .to(f3, { autoAlpha: 1 }, "+=0.2")
+      .to(f4, { autoAlpha: 1 }, "+=0.2")
+      .to(mesh, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(s7, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(ends, { autoAlpha: 1 })
+      .to(w1, { autoAlpha: 1 }, "+=0.2")
+      .to(w2, { autoAlpha: 1 }, "+=0.9")
+      .to(w3, { autoAlpha: 1 }, "+=0.9")
+      .to(sources, { autoAlpha: 1 }, "+=0.6");
+
+    step();
+    tl.to(s8, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([job9, db, rates, bad], { autoAlpha: 1, stagger: 0.08 })
+      .to([toDb, toRates, toBad, open], { autoAlpha: 1, stagger: 0.12 })
+      .to(toBad, { autoAlpha: 0, duration: 0.2 }, "+=0.7")
+      .to(cross, { autoAlpha: 1 }, "<")
+      .to(open, { autoAlpha: 0, duration: 0.2 }, "<")
+      .to([gw, fw], { autoAlpha: 1, stagger: 0.3 }, "+=0.5")
+      .to(log, { autoAlpha: 1 }, "+=0.5")
+      .to(hit, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(s9, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(need, { autoAlpha: 1, stagger: 0.35 })
+      .to(rule, { autoAlpha: 1 }, "+=0.3");
+  },
+});
+</script>
+</body>
+</html>

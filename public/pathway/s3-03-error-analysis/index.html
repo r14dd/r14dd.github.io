@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Error analysis</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s3-03-error-analysis",
+  minutes: 6,
+  credit: "After Shankar & Husain, Evals for AI Engineers, ch. 3. The helpdesk example is invented.",
+  steps: [
+    { title: "A trace is the whole story",
+      text: "One request sets off a chain: the model plans, calls a tool, reads the result, writes a reply. The full chain is a <em>trace</em>, and it is the thing you judge. A single step can look fine and still lead to a wrong answer." },
+    { title: "Write down the first thing that broke",
+      text: "The user asked for two things and the plan quietly kept one. Every later step is tidy, and the answer is still wrong. Note the earliest failure. What comes after it is usually fallout, and fixing the first one often fixes the rest." },
+    { title: "Start with about 100 traces",
+      text: "Pull them from production logs. Spread the sample across different features, and make sure it includes the ones where users were unhappy: thumbs down, rephrasing the same request, giving up." },
+    { title: "No logs yet? Build queries from dimensions",
+      text: "Asking a model for \"100 test queries\" gets you the same query 100 times. Pick three ways requests differ, take one value from each, and turn that combination into a sentence. Then run it through your app to get a trace." },
+    { title: "Open coding: read, and say what felt wrong",
+      text: "For each trace, decide pass or fail from the user's seat. For a fail, jot one rough note in your own words. No categories and no diagnosis yet. This part needs your judgment, so a model should not do it for you." },
+    { title: "Axial coding: sort the notes into piles",
+      text: "Notes about the same kind of mistake go together, and each pile gets a name. Split a pile when its notes need different fixes: \"made things up\" turns out to be two problems here. A model can suggest piles; you decide." },
+    { title: "Label every trace, then count",
+      text: "Each failure mode becomes a column: 1 if the trace has it, 0 if not. Add up the columns and the vague feeling that \"it's unreliable\" becomes a ranked list of what to fix." },
+    { title: "Stop when nothing new shows up",
+      text: "Early traces teach you a lot, later ones less. When about 20 in a row fit piles you already have, you are done for now. Two rounds is typical. Come back after you ship fixes or get new kinds of users." },
+    { title: "Four ways to get this wrong",
+      text: "Each of these feels like a shortcut and costs you the thing error analysis is for: knowing how <em>your</em> app fails, rather than how apps fail in general." },
+    { title: "What you walk away with",
+      text: "Three things, and the middle one matters most: every evaluator you build later measures what this list names. Then check yourself on the four questions." },
+  ],
+  quiz: [
+    { q: "A trace has three things wrong with it. What do you note first?",
+      options: ["The one that would annoy the user most", "The earliest one in the chain", "All three, in detail"], answer: 1,
+      why: "The earliest failure usually causes the others. Fix it and the rest often disappear." },
+    { q: "You have no production logs yet. How do you get useful test queries?",
+      options: ["Ask a model for 100 queries", "Wait until launch", "Pick dimensions, combine them, turn each combination into a query"], answer: 2,
+      why: "Combinations force variety. One plain request gives near-duplicates." },
+    { q: "When do you stop reading traces?",
+      options: ["When new traces stop showing new kinds of failure", "After exactly 100", "When the pass rate is above 90%"], answer: 0,
+      why: "That point is called saturation. The number 100 is only a starting guess." },
+    { q: "Two notes both say the model \"made something up\", but they need different fixes. What now?",
+      options: ["Keep one pile called hallucination", "Split them into two failure modes", "Drop the rarer one"], answer: 1,
+      why: "A failure mode is only useful if it points at one kind of fix." },
+  ],
+  build({ svg, C, el, g, txt, rect, arrow, box, chip, note, hide, prepDraw, tl, step }) {
+    /* ---------- scene: one trace ---------- */
+    const sTrace = g();
+    const qBox = g(sTrace);
+    txt(qBox, 40, 205, "query", { size: 13, fill: C.muted });
+    rect(qBox, 40, 215, 215, 96, { stroke: C.blue });
+    txt(qBox, 54, 247, "“VPN keeps dropping.");
+    txt(qBox, 54, 269, "Also, can you reset");
+    txt(qBox, 54, 291, "my password?”");
+    const parts = [["model plans", "handle the VPN issue"], ["tool call", "search_kb(“vpn drops”)"],
+                   ["tool result", "KB article #212"], ["model writes", "VPN fix steps"], ["final answer", "“Try these 3 steps…”"]];
+    const nodes = [], arrows = [];
+    parts.forEach(([a, b], i) => {
+      const x = 300 + i * 178;
+      arrows.push(arrow(sTrace, x - 38, 263, x - 6, 263));
+      nodes.push(box(sTrace, x, 225, 140, 76, a, b));
+    });
+    const brace = g(sTrace);
+    el("path", { d: "M40 335 v12 h1112 v-12", fill: "none", stroke: C.muted, "stroke-width": 1.5 }, brace);
+    txt(brace, 596, 372, "one trace", { anchor: "middle", fill: C.muted });
+    const firstTag = g(sTrace);
+    txt(firstTag, 370, 180, "first failure", { anchor: "middle", fill: C.red, weight: 600 });
+    arrow(firstTag, 370, 188, 370, 218, C.red);
+    const firstNote = note(sTrace, 268, 78, "plan dropped the password reset; only the vpn part got handled", { tilt: -1.5 });
+    const fallout = g(sTrace);
+    el("path", { d: "M478 318 v10 h674 v-10", fill: "none", stroke: C.dimRed, "stroke-width": 1.5 }, fallout);
+    txt(fallout, 815, 322, "fallout, not four more failures", { anchor: "middle", fill: "#c98078", size: 13 });
+    gsap.set(fallout, { y: -6 });
+    hide(qBox, nodes, arrows, brace, firstTag, firstNote, fallout);
+    gsap.set(nodes, { y: 12 });
+
+    /* ---------- scene: a pile of traces ---------- */
+    const sGrid = g();
+    const head1 = txt(sGrid, 60, 150, "about 100 traces, sampled from production logs", { fill: C.muted });
+    const head2 = txt(sGrid, 60, 150, "read each one: pass or fail?", { fill: C.muted });
+    const legend = g(sGrid);
+    rect(legend, 60, 478, 14, 14, { rx: 3, fill: C.green, stroke: C.green });
+    txt(legend, 82, 490, "fine", { size: 13, fill: C.muted });
+    rect(legend, 130, 478, 14, 14, { rx: 3, fill: C.red, stroke: C.red });
+    txt(legend, 152, 490, "something felt wrong", { size: 13, fill: C.muted });
+    const cards = [];
+    for (let i = 0; i < 96; i++) {
+      cards.push(rect(sGrid, 60 + (i % 12) * 50, 170 + Math.floor(i / 12) * 37, 40, 27, { rx: 4, stroke: "#46515f" }));
+    }
+    const failing = cards.filter((_, i) => (i * 7 + 3) % 10 < 3);
+    const passing = cards.filter((c) => !failing.includes(c));
+    hide(head1, head2, legend, cards);
+    gsap.set(cards, { scale: 0.4, transformOrigin: "50% 50%" });
+
+    /* ---------- scene: synthetic queries ---------- */
+    const sSynth = g();
+    const dims = [["what they want", ["KB question", "open a ticket", "password reset"], 1],
+                  ["who is asking", ["new hire", "engineer", "manager"], 0],
+                  ["how clear it is", ["clear", "vague", "out of scope"], 1]];
+    const chips = [], picked = [];
+    dims.forEach(([name, vals, pick], c) => {
+      const x = 720 + c * 150;
+      chips.push(txt(sSynth, x, 178, name, { size: 13, fill: C.muted }));
+      vals.forEach((v, r) => {
+        const ch = chip(sSynth, x, 190 + r * 40, 136, v);
+        chips.push(ch);
+        if (r === pick) picked.push(ch);
+      });
+    });
+    const tuple = g(sSynth);
+    arrow(tuple, 938, 316, 938, 338, C.yellow);
+    rect(tuple, 720, 342, 436, 40, { stroke: C.yellow });
+    txt(tuple, 938, 367, "( open a ticket, new hire, vague )", { anchor: "middle", fill: C.yellow });
+    const synthQ = g(sSynth);
+    arrow(synthQ, 938, 386, 938, 408);
+    rect(synthQ, 720, 412, 436, 56, { stroke: C.blue });
+    txt(synthQ, 938, 436, "“my laptop thing is broken again,", { anchor: "middle" });
+    txt(synthQ, 938, 456, "can someone look at it?”", { anchor: "middle" });
+    hide(chips, tuple, synthQ);
+
+    /* ---------- scene: notes, then piles ---------- */
+    const sClusters = g();
+    const sNotes = g();
+    const noteText = [
+      "asked for vpn + password, only the vpn part got handled",
+      "quoted a 14-day laptop policy that is not in the kb",
+      "closed the ticket without asking the user first",
+      "used reset_password for a locked door badge",
+      "user said urgent; got the standard 3-day answer anyway",
+      "said the user already filed a ticket; they had not",
+      "looked in the kb for a broken laptop; should have opened a ticket",
+    ];
+    const panelPos = [[720, 150], [940, 150], [720, 228], [940, 228], [720, 306], [940, 306], [720, 384]];
+    const pilePos = [[62, 215], [352, 215], [642, 215], [932, 215], [62, 300], [352, 300], [932, 300]];
+    const tilts = [-1.4, 1.1, 0.8, -0.9, 1.5, -1.2, 0.6];
+    const notes = noteText.map((s, i) => note(sNotes, panelPos[i][0], panelPos[i][1] + 10, s, { tilt: tilts[i] }));
+    const pileNames = ["Dropped part of the request", "Made things up", "Acted without confirming", "Picked the wrong tool"];
+    const frames = [], titles = [];
+    pileNames.forEach((name, i) => {
+      const x = 40 + i * 290;
+      frames.push(rect(sClusters, x, 140, 250, 330, { fill: "none", rx: 12 }));
+      titles.push(txt(sClusters, x + 125, 172, name, { anchor: "middle", weight: 600 }));
+    });
+    const split = g(sClusters);
+    txt(split, 455, 172, "two different problems", { anchor: "middle", weight: 600, fill: C.yellow });
+    rect(split, 342, 184, 226, 128, { fill: "none", stroke: C.yellow });
+    txt(split, 354, 203, "Invented a policy", { size: 13, weight: 600 });
+    txt(split, 354, 300, "fix: check the answer against the KB", { size: 12, fill: C.muted });
+    rect(split, 342, 328, 226, 128, { fill: "none", stroke: C.red });
+    txt(split, 354, 347, "Invented user history", { size: 13, weight: 600 });
+    txt(split, 354, 444, "fix: track what was actually said", { size: 12, fill: C.muted });
+    hide(notes, frames, titles, split);
+
+    /* ---------- scene: label and count ---------- */
+    const sCount = g();
+    const modes = [["Dropped part of the request", 14, C.blue], ["Invented a policy", 9, C.yellow],
+                   ["Acted without confirming", 6, C.orange], ["Picked the wrong tool", 5, C.teal], ["Invented user history", 3, C.red]];
+    const matrix = g(sCount);
+    txt(matrix, 70, 165, "trace", { size: 13, fill: C.muted });
+    modes.forEach((m, c) => el("circle", { cx: 200 + c * 70, cy: 160, r: 7, fill: m[2] }, matrix));
+    const rows = [[1, 0, 0, 0, 0], [0, 1, 0, 0, 0], [0, 0, 0, 1, 0], [1, 0, 1, 0, 0], [0, 0, 0, 0, 1], [0, 0, 0, 0, 0]];
+    const rowEls = rows.map((r, i) => {
+      const rg = g(sCount), y = 205 + i * 40;
+      txt(rg, 70, y, "tr-04" + (i + 1), { size: 14, fill: C.muted });
+      r.forEach((v, c) => txt(rg, 200 + c * 70, y, String(v),
+        { anchor: "middle", size: 16, weight: v ? 700 : 400, fill: v ? modes[c][2] : "#55606e" }));
+      el("line", { x1: 60, x2: 520, y1: y + 14, y2: y + 14, stroke: C.line }, rg);
+      return rg;
+    });
+    const more = txt(sCount, 70, 452, "… and so on for all 100", { size: 13, fill: C.muted });
+    const bars = [], barLabels = [], pcts = [];
+    modes.forEach(([name, pct, color], i) => {
+      const y = 160 + i * 62;
+      barLabels.push(txt(sCount, 620, y, name));
+      const b = el("rect", { x: 620, y: y + 10, width: pct * 30, height: 16, rx: 3, fill: color }, sCount);
+      gsap.set(b, { scaleX: 0, transformOrigin: "0% 50%" });
+      bars.push(b);
+      pcts.push(txt(sCount, 630 + pct * 30, y + 24, pct + "% of traces", { size: 13, fill: C.muted }));
+    });
+    const fixFirst = txt(sCount, 1160, 160, "fix this first", { anchor: "end", fill: C.yellow, weight: 600 });
+    hide(matrix, rowEls, more, barLabels, pcts, fixFirst);
+
+    /* ---------- scene: saturation ---------- */
+    const sSat = g();
+    const axes = g(sSat);
+    el("path", { d: "M160 150 V470 H1060", fill: "none", stroke: C.muted, "stroke-width": 1.5 }, axes);
+    txt(axes, 610, 520, "traces read", { anchor: "middle", fill: C.muted });
+    [20, 40, 60, 80, 100].forEach((n) => txt(axes, 160 + n * 8.8, 492, String(n), { anchor: "middle", size: 13, fill: C.muted }));
+    const yl = txt(axes, 0, 0, "kinds of failure found", { anchor: "middle", fill: C.muted });
+    yl.setAttribute("transform", "translate(120 310) rotate(-90)");
+    const found = [[5, 1], [9, 2], [14, 3], [22, 4], [31, 5], [44, 6], [58, 7]];
+    let d = "M160 470";
+    found.forEach(([n, k]) => { d += ` H${160 + n * 8.8} V${470 - k * 40}`; });
+    d += ` H${160 + 100 * 8.8}`;
+    const curve = prepDraw(el("path", { d, fill: "none", stroke: C.blue, "stroke-width": 3, "stroke-linejoin": "round" }, sSat));
+    const stopG = g(sSat);
+    const x58 = 160 + 58 * 8.8, x78 = 160 + 78 * 8.8;
+    el("rect", { x: x58, y: 150, width: x78 - x58, height: 320, fill: C.yellow, opacity: 0.08 }, stopG);
+    el("line", { x1: x78, x2: x78, y1: 150, y2: 470, stroke: C.yellow, "stroke-width": 2, "stroke-dasharray": "6 5" }, stopG);
+    txt(stopG, x78 + 12, 168, "20 traces, nothing new:", { fill: C.yellow, weight: 600 });
+    txt(stopG, x78 + 12, 190, "stop here for now", { fill: C.yellow, weight: 600 });
+    hide(axes, stopG);
+
+    /* ---------- scene: pitfalls ---------- */
+    const sPit = g();
+    const pits = [["Asking a model to invent the failure categories", "Read real traces first; let the categories come from them"],
+                  ["Rating traces 1 to 5", "A yes or no for each specific failure"],
+                  ["Test queries that are all easy and alike", "Vary them along the dimensions that matter"],
+                  ["Treating the first list as final", "Merge, split and rename as you read more"]];
+    const pitCards = [], strikes = [], rights = [];
+    pits.forEach(([bad, good], i) => {
+      const x = 70 + (i % 2) * 540, y = 150 + Math.floor(i / 2) * 160;
+      const pc = g(sPit);
+      rect(pc, x, y, 520, 132, { rx: 12 });
+      const t = txt(pc, x + 24, y + 50, bad, { size: 17 });
+      pitCards.push(pc);
+      const w = Math.min(470, t.getComputedTextLength() + 8);
+      const s = el("line", { x1: x + 20, x2: x + 20 + w, y1: y + 44, y2: y + 44, stroke: C.red, "stroke-width": 2.5 }, sPit);
+      gsap.set(s, { scaleX: 0, transformOrigin: "0% 50%" });
+      strikes.push(s);
+      rights.push(txt(sPit, x + 24, y + 96, good, { fill: C.green }));
+    });
+    hide(pitCards, rights);
+
+    /* ---------- scene: recap (stays above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const outEls = ["traces with your notes", "named failure modes", "how often each happens"].map((s, i) => {
+      const o = g(sRecap), x = 150 + i * 320;
+      rect(o, x, 96, 260, 62, { stroke: i === 1 ? C.yellow : C.line, sw: i === 1 ? 2.5 : 1.5 });
+      txt(o, x + 130, 133, s, { anchor: "middle", size: 17, weight: i === 1 ? 600 : 400, fill: i === 1 ? C.yellow : C.ink });
+      if (i) arrow(o, x - 52, 127, x - 8, 127);
+      return o;
+    });
+    hide(outEls);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to(qBox, { autoAlpha: 1 }, "<");
+    nodes.forEach((n, i) => {
+      tl.to(arrows[i], { autoAlpha: 1, duration: 0.2 }).to(n, { autoAlpha: 1, y: 0, duration: 0.35 }, "<0.05");
+    });
+    tl.to(brace, { autoAlpha: 1 });
+
+    step();
+    tl.to(brace, { autoAlpha: 0, duration: 0.25 }, "<")
+      .to(nodes[0]._rect, { stroke: C.red, fill: C.redBg, duration: 0.4 })
+      .to(firstTag, { autoAlpha: 1 }, "<")
+      .to(firstNote, { autoAlpha: 1, y: 86 }, "<0.15")
+      .to(nodes.slice(1).map((n) => n._rect), { stroke: C.dimRed, stagger: 0.12, duration: 0.3 }, "+=0.2")
+      .to(fallout, { autoAlpha: 1, y: 0 }, "-=0.1");
+
+    step();
+    tl.to(sTrace, { scale: 0.05, x: 58, y: 160, svgOrigin: "0 0", autoAlpha: 0, duration: 0.7, ease: "power2.inOut" }, "<")
+      .to(head1, { autoAlpha: 1 }, "-=0.2")
+      .to(cards, { autoAlpha: 1, scale: 1, duration: 0.3, stagger: { each: 0.012, from: "start" } }, "<");
+
+    step();
+    tl.to(chips, { autoAlpha: 1, duration: 0.3, stagger: 0.03 }, "<");
+    picked.forEach((ch) => {
+      tl.to(ch._rect, { stroke: C.yellow, fill: C.yellowBg, duration: 0.3 }, ">-0.05").to(ch._text, { fill: C.yellow, duration: 0.3 }, "<");
+    });
+    tl.to(tuple, { autoAlpha: 1 }).to(synthQ, { autoAlpha: 1 }, "+=0.25");
+
+    step();
+    tl.to(sSynth, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(head1, { autoAlpha: 0, duration: 0.2 }, "<")
+      .to(head2, { autoAlpha: 1, duration: 0.3 })
+      .to(legend, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(passing, { fill: C.greenBg, stroke: C.green, duration: 0.25, stagger: 0.012 }, "<")
+      .to(failing, { fill: C.redBg, stroke: C.red, duration: 0.25, stagger: 0.03 }, "<0.1")
+      .to(notes, { autoAlpha: 1, y: (i) => panelPos[i][1], duration: 0.4, stagger: 0.22 }, "-=0.5");
+
+    step();
+    tl.to(sGrid, { autoAlpha: 0, duration: 0.35 }, "<")
+      .to(frames, { autoAlpha: 1, stagger: 0.08 })
+      .to(titles, { autoAlpha: 1, stagger: 0.08 }, "<")
+      .to(notes, { x: (i) => pilePos[i][0], y: (i) => pilePos[i][1], duration: 0.8, ease: "power3.inOut", stagger: 0.1 }, "<0.1")
+      .to(titles[1], { autoAlpha: 0, duration: 0.3 }, "+=0.7")
+      .to(notes[1], { y: 222, duration: 0.5, ease: "power2.inOut" }, "<")
+      .to(notes[5], { y: 366, duration: 0.5, ease: "power2.inOut" }, "<")
+      .to(split, { autoAlpha: 1 }, "-=0.2");
+
+    step();
+    tl.to([sNotes, sClusters], { autoAlpha: 0, duration: 0.35 }, "<")
+      .to(matrix, { autoAlpha: 1 })
+      .to(rowEls, { autoAlpha: 1, duration: 0.3, stagger: 0.12 }, "<0.1")
+      .to(more, { autoAlpha: 1, duration: 0.3 })
+      .to(barLabels, { autoAlpha: 1, duration: 0.3, stagger: 0.08 }, "<")
+      .to(bars, { scaleX: 1, duration: 0.7, ease: "power3.out", stagger: 0.08 }, "<0.1")
+      .to(pcts, { autoAlpha: 1, duration: 0.3, stagger: 0.08 }, "<0.4")
+      .to(fixFirst, { autoAlpha: 1 });
+
+    step();
+    tl.to(sCount, { autoAlpha: 0, duration: 0.35 }, "<")
+      .to(axes, { autoAlpha: 1 })
+      .to(curve, { strokeDashoffset: 0, duration: 2.2, ease: "none" })
+      .to(stopG, { autoAlpha: 1 }, "-=0.5");
+
+    step();
+    tl.to(sSat, { autoAlpha: 0, duration: 0.35 }, "<")
+      .to(pitCards, { autoAlpha: 1, duration: 0.35, stagger: 0.12 });
+    pits.forEach((_, i) => {
+      tl.to(strikes[i], { scaleX: 1, duration: 0.35, ease: "power2.inOut" }, i ? "+=0.25" : "+=0.1")
+        .to(rights[i], { autoAlpha: 1, duration: 0.35 });
+    });
+
+    step();
+    tl.to(sPit, { autoAlpha: 0, duration: 0.35 }, "<")
+      .to(outEls, { autoAlpha: 1, stagger: 0.25 });
+  },
+});
+</script>
+</body>
+</html>

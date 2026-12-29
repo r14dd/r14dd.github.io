@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Architecture and generative AI</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s5-21-architecture-and-ai",
+  minutes: 6,
+  credit: "After Richards & Ford, Fundamentals of Software Architecture, 2nd ed., ch. 26. The bank helpdesk example and its numbers are invented.",
+  steps: [
+    { title: "An LLM takes over the handover note",
+      text: "At a bank's helpdesk, a person writes a handover note for each escalated ticket. An LLM could easily do it. But is its note accurate? Did it remove something the engineer needs? Did it keep something that should have gone?" },
+    { title: "AI is one intersection among several",
+      text: "An intersection is where an architecture has to line up with something around it. Generative AI is one, next to eight others. It shows up two ways: as an LLM inside the system you build, and as an LLM helping you architect it." },
+    { title: "Build it so the model can be replaced",
+      text: "The recommended approach uses <em>abstraction</em> (the helpdesk calls your own interface, not one vendor's model) and <em>modularity</em> (the model is a separate part). You can then swap LLMs quickly, with room for guardrails and for evals of each one." },
+    { title: "Compare models on real samples",
+      text: "For a feature like this it is vital to gather samples and metrics and compare LLMs. Build that <em>observability</em>, a view of how the model is really doing, into the architecture. Tools such as Langfuse help." },
+    { title: "Code is one thing, architecture another",
+      text: "An LLM can save a developer much time on a very specific problem with a fixed answer. Can it also do an architect's typical work: find risks, reduce them, spot antipatterns, settle a choice between options?" },
+    { title: "Why it rarely decides well",
+      text: "By early 2025 the authors had seen little success: asked to choose between microservices and space-based, an LLM rarely if ever gets it right. Everything is a trade-off. It holds knowledge but lacks wisdom, and teaching it your context is much slower than deciding yourself." },
+    { title: "Where the tools do show promise",
+      text: "Thoughtworks Haiven reads an architecture diagram and describes it, with no export to a format like XML first. You then ask simple questions, such as where the bottlenecks are. Others turn a PlantUML diagram or pseudocode into ArchUnit code that governs structure." },
+    { title: "What to remember",
+      text: "Keep the model replaceable and measure what it produces. As an assistant, let it describe and draft checks, and keep the decisions yourself. The authors expect this area to change fast. Now the four questions." },
+  ],
+  quiz: [
+    { q: "How should an LLM go into an architecture?",
+      options: ["Build the system around the best model", "Behind abstraction, as a swappable module", "Call the model from wherever it is needed"], answer: 1,
+      why: "You need to replace one LLM with another quickly." },
+    { q: "How do you choose between two models for the notes?",
+      options: ["Read one good note from each", "Ask each model how accurate it is", "Gather samples and metrics, then compare"], answer: 2,
+      why: "Accuracy and what is kept or removed have to be measured." },
+    { q: "Why does an LLM rarely pick the right style?",
+      options: ["It lacks the wisdom and context for trade-offs", "It has no knowledge of the styles", "It can only answer questions about code"], answer: 0,
+      why: "It holds knowledge, but a decision turns on your context." },
+    { q: "Which use is reported as showing promise?",
+      options: ["Choosing microservices or space-based", "Turning a diagram into structure checks", "Replacing the architect on risk decisions"], answer: 1,
+      why: "Diagram or pseudocode becomes executable ArchUnit code." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, tl, step }) {
+    /* ---------- scene 0: the handover note and three ways it can be wrong ---------- */
+    const sNote = g();
+    const ticket = g(sNote);
+    rect(ticket, 50, 90, 390, 270);
+    txt(ticket, 70, 120, "escalated ticket", { size: 13, fill: C.muted });
+    ["Payments export fails since Monday.", "Error: TLS handshake timeout", "I restarted the job twice.", "My password is Autumn2026!"]
+      .forEach((s, i) => txt(ticket, 70, 170 + i * 48, s));
+    const person = box(sNote, 510, 185, 170, 80, "a person", "writes it by hand");
+    const model = box(sNote, 510, 185, 170, 80, "LLM", "writes it instead", { stroke: C.blue, size: 18 });
+    const a1 = arrow(sNote, 446, 225, 504, 225), a2 = arrow(sNote, 686, 225, 744, 225);
+    const panel = g(sNote);
+    rect(panel, 750, 90, 400, 270);
+    txt(panel, 770, 120, "handover note", { size: 13, fill: C.muted });
+    const notes = [["Export failing since Friday.", 170], ["Job restarted twice.", 266], ["Password: Autumn2026!", 314]]
+      .map(([s, y]) => txt(sNote, 770, y, s));
+    const gap = g(sNote);
+    rect(gap, 764, 196, 372, 36, { fill: "none", stroke: C.line, rx: 6 }).setAttribute("stroke-dasharray", "6 5");
+    txt(gap, 770, 219, "(no error message)", { fill: C.muted });
+    const faults = [["Is it accurate?", "Monday became Friday", 146], ["Did it remove too much?", "the TLS error is gone", 196], ["Did it keep too much?", "the password came along", 290]]
+      .map(([q, a, y], i) => {
+        const mark = g(sNote);
+        rect(mark, 764, y, 372, 36, { fill: "none", stroke: C.red, sw: 2.5, rx: 6 });
+        const card = g(sNote), x = 90 + i * 360;
+        chip(card, x, 410, 300, q, { stroke: C.yellow, h: 40, size: 15 });
+        txt(card, x + 150, 482, a, { anchor: "middle", fill: C.red, size: 14 });
+        return [card, mark];
+      });
+    hide(ticket, person, model, a1, a2, panel, notes, gap, faults);
+
+    /* ---------- scene 1: the intersections ---------- */
+    const sMap = g();
+    const centre = box(sMap, 470, 185, 260, 80, "your architecture", "has to line up with each", { size: 17, subSize: 13 });
+    const others = [["implementation", "does the code match it?"], ["infrastructure", "can the deployment support it?"],
+      ["data topologies", "does the database layout fit?"], ["engineering practices", "how you build, test and ship"],
+      ["team topologies", "how the teams are organised"], ["systems integration", "other systems it talks to"],
+      ["the enterprise", "company-wide standards"], ["the business environment", "where the business is heading"]]
+      .map(([a, b], i) => {
+        const gg = g(sMap), left = i < 4, x = left ? 70 : 830, y = 90 + (i % 4) * 75;
+        line(gg, left ? 370 : 830, y + 28, left ? 470 : 730, 205 + (i % 4) * 13, { stroke: C.line });
+        box(gg, x, y, 300, 56, a, b);
+        return gg;
+      });
+    const ai = g(sMap);
+    line(ai, 600, 265, 600, 346, { stroke: C.yellow, sw: 2 });
+    box(ai, 450, 346, 300, 60, "generative AI", "how do LLMs change it?", { stroke: C.yellow, size: 16 });
+    const roles = [["inside the system you build", 290], ["helping you architect it", 630]].map(([s, x]) => {
+      const gg = g(sMap);
+      arrow(gg, 600, 410, x + 140, 456, C.yellow);
+      chip(gg, x, 462, 280, s, { stroke: C.blue, h: 40, size: 15 });
+      return gg;
+    });
+    hide(centre, others, ai, roles);
+
+    /* ---------- scene 2: a swappable model ---------- */
+    const sSwap = g();
+    const desk = box(sSwap, 60, 220, 240, 80, "helpdesk", "handles the tickets", { size: 17, subSize: 13 });
+    const iface = box(sSwap, 420, 220, 250, 80, "summarise(ticket)", "your own interface", { stroke: C.yellow, size: 16, subSize: 13 });
+    const frame = g(sSwap);
+    rect(frame, 790, 100, 350, 320, { fill: "none", stroke: C.line, rx: 12 }).setAttribute("stroke-dasharray", "8 6");
+    txt(frame, 808, 446, "model module", { size: 13, fill: C.muted });
+    const s1 = arrow(sSwap, 306, 260, 414, 260), s2 = arrow(sSwap, 676, 260, 814, 260);
+    const mA = box(sSwap, 820, 220, 290, 80, "LLM A", "writes the notes", { stroke: C.blue, size: 17, subSize: 13 });
+    const mB = box(sSwap, 820, 320, 290, 80, "LLM B", "the replacement", { stroke: C.blue, size: 17, subSize: 13 });
+    const out = txt(sSwap, 965, 120, "swapped out", { anchor: "middle", size: 13, fill: C.muted });
+    const extras = ["guardrails", "evals of each model"].map((s, i) => chip(sSwap, 445, 334 + i * 46, 200, s, { stroke: C.green }));
+    const same = txt(sSwap, 180, 340, "this code does not change", { anchor: "middle", fill: C.green, weight: 600 });
+    hide(desk, iface, frame, s1, s2, mA, mB, out, extras, same);
+
+    /* ---------- scene 3: compare two models on the same samples ---------- */
+    const sEval = g();
+    const head = g(sEval);
+    txt(head, 90, 106, "the same 8 sample tickets", { fill: C.muted });
+    txt(head, 555, 130, "LLM A", { anchor: "middle", fill: C.blue, size: 17, weight: 600 });
+    txt(head, 895, 130, "LLM B", { anchor: "middle", fill: C.blue, size: 17, weight: 600 });
+    const metrics = [["accurate", "11101111", "11011011"],
+      ["keeps what is needed", "10111011", "11110111"],
+      ["removes what it should", "01101101", "11111111"]];
+    const rows = metrics.map(([name], i) => txt(sEval, 90, 184 + i * 72, name, { size: 16 }));
+    const columns = [1, 2].map((col) => metrics.map((m, i) => {
+      const x = col === 1 ? 430 : 770, y = 164 + i * 72, bits = m[col];
+      const cells = [...bits].map((b, k) => rect(sEval, x + k * 32, y, 26, 28, { fill: b === "1" ? C.greenBg : C.redBg, stroke: b === "1" ? C.green : C.red, rx: 4 }));
+      const count = txt(sEval, x + 262, y + 20, `${bits.split("1").length - 1}/8`, { size: 15, weight: 600 });
+      return [...cells, count];
+    }));
+    const obs = g(sEval);
+    rect(obs, 90, 410, 1020, 84, { stroke: C.yellow });
+    txt(obs, 600, 445, "observability: every sample and result is there to look at", { anchor: "middle", size: 17, weight: 600, fill: C.yellow });
+    txt(obs, 600, 474, "part of the architecture, with help from tools such as Langfuse", { anchor: "middle", fill: C.muted });
+    hide(head, rows, columns, obs);
+
+    /* ---------- scene 4: code versus the architect's questions ---------- */
+    const sAsk = g();
+    const dev = g(sAsk);
+    txt(dev, 90, 94, "a developer asks", { size: 13, fill: C.muted });
+    chip(dev, 90, 108, 410, "“write code that masks account numbers”", { stroke: C.blue, h: 44, size: 15 });
+    const devArrow = arrow(sAsk, 508, 130, 620, 130, C.green);
+    const devOk = box(sAsk, 628, 108, 300, 44, "source code, time saved", null, { stroke: C.green });
+    const split = g(sAsk);
+    line(split, 60, 200, 1140, 200, { stroke: C.line });
+    txt(split, 90, 238, "an architect asks", { size: 13, fill: C.muted });
+    const asks = [["risk assessment", "Where is this helpdesk design at risk?"],
+      ["risk mitigation", "What should I do about the leaked password?"],
+      ["antipatterns", "Does this design fall into a known one?"],
+      ["decisions", "Orchestrate the escalation steps, or choreograph them?"]].map(([a, b], i) => {
+      const gg = g(sAsk), x = 60 + i * 275;
+      rect(gg, x, 254, 255, 136);
+      txt(gg, x + 16, 284, a, { weight: 600 });
+      para(gg, x + 16, 316, 225, b, { fill: C.muted });
+      return gg;
+    });
+    const canIt = txt(sAsk, 600, 462, "can an LLM answer these?", { anchor: "middle", size: 24, weight: 600, fill: C.yellow });
+    hide(dev, devArrow, devOk, split, asks, canIt);
+
+    /* ---------- scene 5: the context behind a decision ---------- */
+    const sWhy = g();
+    const q = chip(sWhy, 60, 90, 340, "“Which style for the helpdesk?”", { h: 40, size: 15 });
+    const llm = box(sWhy, 80, 148, 300, 64, "LLM", "asked to decide", { stroke: C.blue, size: 17, subSize: 13 });
+    const has = txt(sWhy, 230, 248, "knowledge: yes", { anchor: "middle", fill: C.green, size: 16 });
+    const lacks = txt(sWhy, 230, 278, "wisdom to decide: still missing", { anchor: "middle", fill: C.red, size: 16 });
+    const ctxTitle = txt(sWhy, 450, 108, "context you would have to teach it", { fill: C.yellow, weight: 600 });
+    const ctx = ["implementation", "infrastructure", "data topologies", "engineering practices",
+      "team topologies", "systems integration", "the enterprise", "the business environment"]
+      .map((s, i) => chip(sWhy, i < 4 ? 450 : 800, 124 + (i % 4) * 40, 330, s));
+    const more = txt(sWhy, 790, 308, "and the problem itself", { anchor: "middle", fill: C.muted });
+    const bars = [["teach the model, then ask", 780, C.orange, 362], ["solve it yourself", 190, C.green, 434]].map(([s, w, c, y]) => {
+      const label = txt(sWhy, 330, y + 22, s, { anchor: "end", size: 15 });
+      const bar = rect(sWhy, 350, y, w, 34, { fill: c, stroke: c, rx: 4 });
+      gsap.set(bar, { scaleX: 0, transformOrigin: "0% 50%" });
+      return { label, bar };
+    });
+    const faster = txt(sWhy, 560, 456, "much faster", { fill: C.green, weight: 600 });
+    hide(q, llm, has, lacks, ctxTitle, ctx, more, bars.map((b) => b.label), faster);
+
+    /* ---------- scene 6: two uses with promise ---------- */
+    const sTools = g();
+    const flow = (y, parts) => parts.map(([a, b, stroke], i) => {
+      const gg = g(sTools), x = 60 + i * 285;
+      if (i) arrow(gg, x - 69, y + 36, x - 6, y + 36);
+      box(gg, x, y, 210, 72, a, b, { stroke: stroke || C.line });
+      return gg;
+    });
+    const t1 = txt(sTools, 60, 98, "understand a design", { size: 13, fill: C.muted });
+    const f1 = flow(112, [["architecture diagram", "drawn for people"], ["Haiven", "from Thoughtworks", C.blue], ["full description", "of the architecture"], ["simple questions", "“any bottlenecks?”"]]);
+    const skip = g(sTools);
+    chip(skip, 190, 204, 235, "export to XML, then prompt");
+    const strike = line(sTools, 202, 219, 413, 219, { stroke: C.red, sw: 2.5 });
+    gsap.set(strike, { scaleX: 0, transformOrigin: "0% 50%" });
+    const t2 = txt(sTools, 60, 320, "govern a design", { size: 13, fill: C.muted });
+    const f2 = flow(334, [["a design written down", "PlantUML or pseudocode"], ["LLM", "translates", C.blue], ["ArchUnit code", "executable", C.green], ["your structure", "kept in line"]]);
+    const soon = txt(sTools, 600, 480, "as of early 2025: much activity, expect rapid change", { anchor: "middle", fill: C.yellow, size: 17 });
+    hide(t1, f1, skip, t2, f2, soon);
+
+    /* ---------- scene 7: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["keep the model replaceable", false], ["measure what it produces", false], ["the decision stays yours", true]].map(([s, hot], i) => {
+      const o = g(sRecap), x = 100 + i * 345;
+      rect(o, x, 96, 310, 62, { stroke: hot ? C.yellow : C.line, sw: hot ? 2.5 : 1.5 });
+      txt(o, x + 155, 133, s, { anchor: "middle", size: 17, weight: hot ? 600 : 400, fill: hot ? C.yellow : C.ink });
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to(ticket, { autoAlpha: 1 }, "<")
+      .to([a1, person, a2, panel], { autoAlpha: 1, duration: 0.3, stagger: 0.12 })
+      .to(person, { autoAlpha: 0, duration: 0.3 }, "+=0.5")
+      .to(model, { autoAlpha: 1 })
+      .to([notes[0], gap, notes[1], notes[2]], { autoAlpha: 1, duration: 0.25, stagger: 0.15 })
+      .to(faults[0], { autoAlpha: 1, duration: 0.35 }, "+=0.3")
+      .to(faults[1], { autoAlpha: 1, duration: 0.35 }, "+=0.4")
+      .to(faults[2], { autoAlpha: 1, duration: 0.35 }, "+=0.4");
+
+    step();
+    tl.to(sNote, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(centre, { autoAlpha: 1 })
+      .to(others, { autoAlpha: 1, duration: 0.3, stagger: 0.18 })
+      .to(ai, { autoAlpha: 1 }, "+=0.4")
+      .to(roles, { autoAlpha: 1, stagger: 0.4 }, "+=0.3");
+
+    step();
+    tl.to(sMap, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([desk, s1, iface], { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to([s2, frame, mA], { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(extras, { autoAlpha: 1, duration: 0.3, stagger: 0.25 })
+      .to(mB, { autoAlpha: 1 }, "+=0.5")
+      .to(mA, { y: -90, opacity: 0.45, duration: 0.8, ease: "power2.inOut" })
+      .to(mB, { y: -100, duration: 0.8, ease: "power2.inOut" }, "<0.2")
+      .to(out, { autoAlpha: 1 })
+      .to(same, { autoAlpha: 1 });
+
+    step();
+    tl.to(sSwap, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([head, ...rows], { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to(columns[0].flat(), { autoAlpha: 1, duration: 0.15, stagger: 0.05 })
+      .to(columns[1].flat(), { autoAlpha: 1, duration: 0.15, stagger: 0.05 }, "+=0.3")
+      .to(obs, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sEval, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(dev, { autoAlpha: 1 })
+      .to([devArrow, devOk], { autoAlpha: 1, stagger: 0.25 })
+      .to(split, { autoAlpha: 1 }, "+=0.6")
+      .to(asks, { autoAlpha: 1, duration: 0.35, stagger: 0.45 })
+      .to(canIt, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sAsk, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([q, llm], { autoAlpha: 1, stagger: 0.2 })
+      .to(has, { autoAlpha: 1 })
+      .to(lacks, { autoAlpha: 1 }, "+=0.2")
+      .to(ctxTitle, { autoAlpha: 1 }, "+=0.3")
+      .to([...ctx, more], { autoAlpha: 1, duration: 0.25, stagger: 0.14 })
+      .to(bars[0].label, { autoAlpha: 1, duration: 0.2 })
+      .to(bars[0].bar, { scaleX: 1, duration: 1.2, ease: "power1.inOut" })
+      .to(bars[1].label, { autoAlpha: 1, duration: 0.2 })
+      .to(bars[1].bar, { scaleX: 1, duration: 0.35 })
+      .to(faster, { autoAlpha: 1, duration: 0.3 });
+
+    step();
+    tl.to(sWhy, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(t1, { autoAlpha: 1, duration: 0.2 })
+      .to(f1, { autoAlpha: 1, duration: 0.3, stagger: 0.3 })
+      .to(skip, { autoAlpha: 1, duration: 0.3 })
+      .to(strike, { scaleX: 1, duration: 0.4 })
+      .to(t2, { autoAlpha: 1, duration: 0.2 }, "+=0.3")
+      .to(f2, { autoAlpha: 1, duration: 0.3, stagger: 0.3 })
+      .to(soon, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sTools, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 });
+  },
+});
+</script>
+</body>
+</html>

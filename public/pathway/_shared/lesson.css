@@ -1,0 +1,84 @@
+:root {
+  --bg: #0f1318; --ink: #ece9e1; --muted: #8d97a5; --line: #2c3541; --panel: #161c24;
+  --blue: #58c4dd; --yellow: #f2c94c; --red: #fc6255; --green: #83c167; --teal: #5cd0b3; --orange: #f0a35e;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--bg); color: var(--ink);
+  font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif;
+}
+a { color: var(--blue); }
+
+/* ---------- lesson page ---------- */
+body.lesson { display: flex; flex-direction: column; overflow: hidden; }
+.lesson header { display: flex; align-items: baseline; gap: 16px; padding: 14px 28px 0; }
+.lesson header .home { font-size: 14px; text-decoration: none; }
+.lesson header .home:hover { text-decoration: underline; }
+.lesson header .where { color: var(--muted); font-size: 14px; }
+.lesson header .dots { margin-left: auto; display: flex; gap: 8px; }
+.dot { width: 26px; height: 6px; border-radius: 3px; background: var(--line); border: 0; padding: 0; cursor: pointer; }
+.dot.on { background: var(--blue); }
+.dot.done { background: #3f6f7d; }
+.stagewrap { position: relative; flex: 1; min-height: 0; padding: 0 28px; }
+svg#stage { width: 100%; height: 100%; display: block; }
+svg#stage text { font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; }
+.note-body {
+  font: 13px/1.3 -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif;
+  color: #1b1a14; padding: 7px 10px; height: 100%; display: flex; align-items: center;
+}
+.caps { position: relative; height: 128px; margin: 0 28px; }
+.cap { position: absolute; inset: 0; visibility: hidden; max-width: 980px; }
+.cap h2 { margin: 0 0 6px; font-size: 24px; font-weight: 600; letter-spacing: -0.01em; }
+.cap p { margin: 0; font: 19px/1.45 "Iowan Old Style", Georgia, "Times New Roman", serif; color: #d2cfc6; }
+.cap code { font: 0.85em ui-monospace, Menlo, monospace; color: var(--ink); }
+.lesson footer { display: flex; align-items: center; gap: 10px; padding: 0 28px 16px; }
+.lesson footer .src { color: var(--muted); font-size: 12px; margin-right: auto; }
+.keys { color: var(--muted); font-size: 12px; }
+button.nav {
+  font: inherit; font-size: 15px; color: var(--ink); background: var(--panel);
+  border: 1px solid var(--line); border-radius: 8px; padding: 9px 18px; cursor: pointer;
+}
+button.nav:hover { border-color: var(--blue); }
+button.nav:focus-visible, .dot:focus-visible, .opt:focus-visible, a:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+button.nav.primary { background: var(--blue); color: #0b1a1f; border-color: var(--blue); font-weight: 600; }
+button.nav:disabled { opacity: .35; cursor: default; }
+
+#quiz {
+  position: absolute; left: 6%; right: 6%; top: 37%; bottom: 1%; visibility: hidden;
+  display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; align-content: start;
+  font-size: clamp(11px, 1vw, 14px);
+}
+.q { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; display: flex; flex-direction: column; gap: 5px; min-height: 0; }
+.q b { font-weight: 600; }
+.opt {
+  font: inherit; text-align: left; color: var(--ink); background: transparent;
+  border: 1px solid var(--line); border-radius: 7px; padding: 5px 10px; cursor: pointer;
+}
+.opt:hover { border-color: var(--muted); }
+.opt.right { border-color: var(--green); background: rgba(131,193,103,.14); }
+.opt.wrong { border-color: var(--red); background: rgba(252,98,85,.12); }
+.why { color: var(--muted); min-height: 1.2em; }
+.lesson-error { margin: 40px; padding: 20px; border: 1px solid var(--red); border-radius: 8px; font: 14px ui-monospace, Menlo, monospace; white-space: pre-wrap; }
+
+/* ---------- pathway index ---------- */
+body.pathway { overflow: auto; }
+.pathway main { max-width: 860px; margin: 0 auto; padding: 48px 28px 80px; }
+.pathway h1 { font-size: 34px; margin: 0 0 6px; letter-spacing: -0.02em; }
+.pathway .sub { color: var(--muted); margin: 0 0 22px; font-size: 15px; }
+.pathway .continue {
+  display: inline-block; background: var(--blue); color: #0b1a1f; font-weight: 600;
+  text-decoration: none; padding: 11px 20px; border-radius: 8px; margin-bottom: 14px;
+}
+.pathway h2 { font-size: 19px; margin: 38px 0 4px; }
+.pathway h2 span { color: var(--muted); font-weight: 400; }
+.pathway ol { list-style: none; margin: 10px 0 0; padding: 0; border-top: 1px solid var(--line); }
+.pathway li { display: flex; align-items: baseline; gap: 14px; padding: 10px 2px; border-bottom: 1px solid var(--line); }
+.pathway li .num { color: var(--muted); width: 22px; text-align: right; font-variant-numeric: tabular-nums; }
+.pathway li .t { flex: 1; }
+.pathway li a { text-decoration: none; color: var(--ink); }
+.pathway li a:hover { color: var(--blue); }
+.pathway li .from { color: var(--muted); font-size: 13px; }
+.pathway li .state { width: 86px; text-align: right; font-size: 13px; color: var(--muted); }
+.pathway li.done .state { color: var(--green); }
+.pathway li.unbuilt .t { color: #5d6672; }

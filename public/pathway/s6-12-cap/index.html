@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The CAP theorem</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s6-12-cap",
+  minutes: 6,
+  credit: "After Newman, Building Resilient Distributed Systems, ch. 12. The bank's deploy-access example is invented.",
+  steps: [
+    { title: "The link drops, and Dana asks to deploy",
+      text: "A bank's deploy pipeline asks an access service who may ship to production. It runs in two sites. Dana's right is revoked at site A, then the link between the sites fails. Site B never hears. Dana's request lands at B. What should B say?" },
+    { title: "A partition is a split",
+      text: "Some machines can no longer talk to the rest. It can be one machine, every copy of a service or a whole data centre. It can last as long as one timed-out call, or days. You know the network is unreliable: this is the shape that takes." },
+    { title: "CAP is a theorem, so the limit is proven",
+      text: "A theorem is a theory with a formal mathematical proof behind it. CAP states what you must trade during a partition. Clever engineering will not remove the trade, so use it to plan your graceful degradation for when parts cannot talk." },
+    { title: "Three guarantees, strictly defined",
+      text: "<em>Consistency</em>: a read returns the newest write, or an error. <em>Availability</em>: each request gets a non-error answer, which may be out of date. <em>Partition tolerance</em>: work goes on while the network loses or delays messages." },
+    { title: "Pick two, sort of",
+      text: "While the network is healthy you can appear to have all three. A partition puts that to the test. A distributed system cannot give up partition tolerance, because messages will sometimes be late or lost. So the real choice is C or A." },
+    { title: "Keep serving, and risk being wrong",
+      text: "Choose availability and site B answers from the copy it has. For Sam, who has an urgent fix, that copy is still right. For Dana it is out of date: the revocation is stuck at site A, and a person who lost the right ships to production." },
+    { title: "Refuse, and stay correct",
+      text: "Choose consistency and B returns an error for any check it cannot confirm with A. Dana is stopped. So is Sam, who was allowed all along. Nothing wrong ships, and the price is rightful work turned away until the link returns." },
+    { title: "What a mistake costs picks the side",
+      text: "Weigh a wrong answer against no answer. Can you repair the damage? Can the person wait? Here a wrong yes changes production, so this check refuses. Keep a clean-up path anyway: the real world can change before any record does." },
+    { title: "It is not all or nothing",
+      text: "Each operation can choose for itself, even inside one service: reading may accept an old copy while changing something may not. Claims of having “beaten” CAP describe a mix like this. The proof still holds for every part." },
+    { title: "Harvest and yield: matters of degree",
+      text: "From the paper that first detailed CAP. <em>Harvest</em> is how complete an answer is. <em>Yield</em> is the chance a request succeeds. Either can dip a little and recover, so some teams track both. It adds detail inside CAP's limit and does not replace it." },
+    { title: "What to remember",
+      text: "When a partition comes, each operation either answers and risks being wrong, or returns an error and stays correct. Decide which before it happens, by what each mistake would cost." },
+  ],
+  quiz: [
+    { q: "You chose consistency. What does a cut-off site do with a check it cannot confirm?",
+      options: ["Answers from its last copy", "Returns an error", "Gives up partition tolerance"], answer: 1,
+      why: "Consistency allows the newest write or an error, never an old value." },
+    { q: "Why can a distributed system not drop partition tolerance?",
+      options: ["The proof only covers large systems", "Every read would go stale for good", "Messages will be late or lost whatever you choose"], answer: 2,
+      why: "You cannot opt out of network trouble. You choose how to meet it." },
+    { q: "History reads stay up in a partition; production deploys refuse. What is this?",
+      options: ["A different choice for each operation", "A system that beats the CAP theorem", "A system without partition tolerance"], answer: 0,
+      why: "Each operation still takes one side while the link is down." },
+    { q: "A history page shows only one site's entries. What went down?",
+      options: ["Yield", "Harvest", "Partition tolerance"], answer: 1,
+      why: "Harvest is how complete an answer is. Yield is whether you get one." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, hide, tl, step }) {
+    const mid = { anchor: "middle" };
+
+    /* ---------- scene 0: the problem ---------- */
+    const sAsk = g();
+    function site(x, name) {
+      const n = g(sAsk);
+      rect(n, x, 190, 300, 120);
+      txt(n, x + 150, 220, name, { anchor: "middle", weight: 600 });
+      return n;
+    }
+    const siteA = site(150, "access service, site A"), siteB = site(750, "access service, site B");
+    const recA = chip(sAsk, 185, 250, 230, "Dana may deploy: yes");
+    const recAnew = chip(sAsk, 185, 250, 230, "Dana may deploy: no", { stroke: C.red, fill: C.redBg });
+    const recB = chip(sAsk, 785, 250, 230, "Dana may deploy: yes", { stroke: C.green });
+    const lead = chip(sAsk, 185, 100, 230, "security lead: revoke Dana", { stroke: C.yellow });
+    const leadArrow = arrow(sAsk, 300, 134, 300, 186, C.yellow);
+    const link = line(sAsk, 450, 250, 750, 250, { sw: 2 });
+    const cut = g(sAsk);
+    line(cut, 450, 250, 570, 250, { stroke: C.red, sw: 2, dash: "6 5" });
+    line(cut, 630, 250, 750, 250, { stroke: C.red, sw: 2, dash: "6 5" });
+    txt(cut, 600, 259, "✕", { anchor: "middle", fill: C.red, size: 26, weight: 700 });
+    txt(cut, 600, 290, "link down", { anchor: "middle", fill: C.red, size: 13 });
+    const news = chip(sAsk, 420, 195, 90, "revoked", { stroke: C.red });
+    const dana = box(sAsk, 790, 405, 220, 62, "Dana's request", "deploy to production");
+    const danaArrow = arrow(sAsk, 900, 402, 900, 316);
+    const ask = txt(sAsk, 600, 445, "B cannot ask A. Allow it, or refuse?", { anchor: "middle", fill: C.yellow, size: 18, weight: 600 });
+    hide(siteA, siteB, recA, recAnew, recB, lead, leadArrow, link, cut, news, dana, danaArrow, ask);
+
+    /* ---------- scene 1: what a partition is, in three sizes ---------- */
+    const sSplit = g();
+    const panels = [
+      { x: 60, name: "one machine", out: [[1, 3]], to: [[270, 228]], at: 236 },
+      { x: 430, name: "every copy of one service", out: [[0, 2], [1, 3], [2, 1]], to: [[270, 180], [270, 228], [270, 276]], at: 236, copies: true },
+      { x: 800, name: "a whole data centre", out: [[0, 2], [0, 3], [1, 2], [1, 3], [2, 2], [2, 3]], at: 164 },
+    ].map((p) => {
+      const frame = g(sSplit);
+      rect(frame, p.x, 120, 340, 260);
+      txt(frame, p.x + 170, 360, p.name, { anchor: "middle", weight: 600 });
+      const moved = [];
+      for (let r = 0; r < 3; r++) {
+        for (let c = 0; c < 4; c++) {
+          const x = p.x + 24 + c * 48, y = 180 + r * 48;
+          const k = p.out.findIndex(([a, b]) => a === r && b === c);
+          const m = rect(frame, x, y, 34, 34, { fill: C.blueBg, stroke: k >= 0 && p.copies ? C.yellow : C.muted, rx: 4, sw: k >= 0 && p.copies ? 3 : 1.5 });
+          if (k >= 0) moved.push({ m, dx: p.to ? p.x + p.to[k][0] - x : 100, dy: p.to ? p.to[k][1] - y : 0 });
+        }
+      }
+      const wall = line(frame, p.x + p.at, 150, p.x + p.at, 328, { stroke: C.red, sw: 2.5, dash: "7 6" });
+      gsap.set(wall, { autoAlpha: 0 });
+      return { frame, moved, wall };
+    });
+    const span = g(sSplit);
+    txt(span, 120, 446, "short: one call times out", { fill: C.muted });
+    txt(span, 1080, 446, "long: days, after a fire or a flood", { anchor: "end", fill: C.muted });
+    const bar = rect(sSplit, 120, 466, 960, 12, { fill: C.red, stroke: C.red, rx: 6 });
+    gsap.set(bar, { scaleX: 0, transformOrigin: "0% 50%" });
+    hide(panels.map((p) => p.frame), span);
+
+    /* ---------- scene 2: theory + proof = theorem ---------- */
+    const sProof = g();
+    const theory = box(sProof, 100, 150, 260, 80, "theory", "an idea about how things behave");
+    const proof = box(sProof, 470, 150, 260, 80, "formal proof", "confirms it mathematically");
+    const theorem = box(sProof, 840, 150, 260, 80, "theorem", "CAP is one", { stroke: C.yellow });
+    const pa = arrow(sProof, 366, 190, 464, 190), pb = arrow(sProof, 736, 190, 834, 190);
+    const fixed = g(sProof);
+    rect(fixed, 160, 300, 420, 110);
+    txt(fixed, 370, 336, "settled by the proof", { anchor: "middle", weight: 600 });
+    para(fixed, 370, 376, 360, "During a partition, something has to be given up.", { anchor: "middle", fill: C.muted });
+    const yours = g(sProof);
+    rect(yours, 620, 300, 420, 110, { stroke: C.yellow });
+    txt(yours, 830, 336, "left to you", { anchor: "middle", weight: 600, fill: C.yellow });
+    para(yours, 830, 376, 360, "What to give up, and so how your system degrades.", { anchor: "middle", fill: C.muted });
+    hide(theory, proof, theorem, pa, pb, fixed, yours);
+
+    /* ---------- scene 3: the three guarantees ---------- */
+    const sThree = g();
+    const three = [
+      ["C", "consistency", "newest write, or an error", "B cannot reach A, so it", "returns an error, not “yes”"],
+      ["A", "availability", "always a non-error answer", "B answers from its copy,", "even an old one"],
+      ["P", "partition tolerance", "keeps working through lost messages", "the link is down and", "the sites still run"],
+    ].map(([letter, name, def, e1, e2], i) => {
+      const n = g(sThree), x = 60 + i * 370;
+      rect(n, x, 110, 340, 330);
+      txt(n, x + 170, 190, letter, { anchor: "middle", size: 62, weight: 700, fill: C.yellow });
+      txt(n, x + 170, 232, name, { anchor: "middle", size: 18, weight: 600 });
+      txt(n, x + 170, 278, def, { anchor: "middle", size: 14 });
+      line(n, x + 30, 308, x + 310, 308, { stroke: C.line });
+      txt(n, x + 170, 344, "in Dana's case", { anchor: "middle", size: 12, fill: C.muted });
+      txt(n, x + 170, 384, e1, { anchor: "middle", size: 14, fill: C.muted });
+      txt(n, x + 170, 406, e2, { anchor: "middle", size: 14, fill: C.muted });
+      return n;
+    });
+    hide(three);
+
+    /* ---------- scene 4: pick two ---------- */
+    const sPick = g();
+    const healthy = g(sPick);
+    txt(healthy, 600, 100, "network healthy: all three appear to hold", { anchor: "middle", fill: C.green, weight: 600 });
+    ["consistent", "available", "partition tolerant"].forEach((s, i) => chip(healthy, 285 + i * 220, 118, 190, s, { stroke: C.green, fill: C.greenBg }));
+    const hit = txt(sPick, 600, 216, "a partition happens: keep two", { anchor: "middle", fill: C.red, size: 18, weight: 600 });
+    const pairs = [["C + A", "drop partition tolerance"], ["C + P", "refuse when unsure"], ["A + P", "answer anyway"]].map(([a, b], i) =>
+      box(sPick, 90 + i * 360, 250, 300, 130, a, b, { size: 28, subSize: 15 }));
+    pairs.forEach((p) => p._sub.setAttribute("y", 342));
+    const strike = line(sPick, 110, 368, 370, 262, { stroke: C.red, sw: 4 });
+    gsap.set(strike, { scaleX: 0, scaleY: 0, transformOrigin: "0% 100%" });
+    const why = g(sPick);
+    txt(why, 240, 414, "not on offer: messages", { anchor: "middle", fill: C.red, size: 14 });
+    txt(why, 240, 434, "will be late or lost", { anchor: "middle", fill: C.red, size: 14 });
+    const real = g(sPick);
+    line(real, 455, 400, 1105, 400, { stroke: C.yellow, sw: 2 });
+    txt(real, 780, 434, "the real choice", { anchor: "middle", fill: C.yellow, size: 18, weight: 600 });
+    hide(healthy, hit, pairs, why, real);
+
+    /* ---------- scenes 5 and 6: the same moment, answered two ways ---------- */
+    const sSite = g();
+    const base = g(sSite);
+    rect(base, 450, 76, 300, 62);
+    txt(base, 600, 102, "site A, out of reach", { anchor: "middle", fill: C.muted, weight: 600 });
+    txt(base, 600, 124, "Dana: revoked", { anchor: "middle", fill: C.red, size: 13 });
+    line(base, 600, 138, 600, 206, { stroke: C.red, sw: 2, dash: "6 5" });
+    txt(base, 600, 180, "✕", { anchor: "middle", fill: C.red, size: 24, weight: 700 });
+    rect(base, 450, 206, 300, 154, { stroke: C.yellow });
+    txt(base, 600, 232, "site B, its own copy", { anchor: "middle", weight: 600 });
+    txt(base, 600, 270, "Dana: allowed (out of date)", { anchor: "middle", size: 13 });
+    txt(base, 600, 328, "Sam: allowed (still true)", { anchor: "middle", size: 13 });
+    rect(base, 880, 206, 270, 154);
+    txt(base, 1015, 232, "production", { anchor: "middle", weight: 600 });
+    hide(base);
+
+    const serve = g(sSite);
+    const sd = chip(serve, 50, 250, 250, "Dana: deploy my change");
+    const ss = chip(serve, 50, 308, 250, "Sam: deploy an urgent fix");
+    const serveBad = txt(serve, 1015, 392, "Dana: revoked, yet deployed", { anchor: "middle", fill: C.red, weight: 600 });
+    const serveGood = txt(serve, 1015, 418, "Sam: fix is live", { anchor: "middle", fill: C.green, weight: 600 });
+    const serveSum = txt(serve, 600, 492, "Every request got an answer. One answer was wrong.", { anchor: "middle", size: 18, fill: C.yellow });
+    hide(sd, ss, serveBad, serveGood, serveSum);
+
+    const refuse = g(sSite);
+    const rd = chip(refuse, 50, 250, 250, "Dana: deploy my change");
+    const rs = chip(refuse, 50, 308, 250, "Sam: deploy an urgent fix");
+    const err = txt(refuse, 600, 392, "error: cannot confirm, try later", { anchor: "middle", fill: C.yellow, weight: 600 });
+    const stopGood = txt(refuse, 60, 392, "Dana: rightly stopped", { fill: C.green, weight: 600 });
+    const stopBad = txt(refuse, 60, 418, "Sam: wrongly stopped", { fill: C.red, weight: 600 });
+    const idle = txt(refuse, 1015, 300, "nothing ships", { anchor: "middle", fill: C.muted });
+    const refuseSum = txt(refuse, 600, 492, "No wrong answer. One rightful request got none.", { anchor: "middle", size: 18, fill: C.yellow });
+    hide(rd, rs, err, stopGood, stopBad, idle, refuseSum);
+
+    /* ---------- scene 7: weigh the two mistakes ---------- */
+    const sWeigh = g();
+    const scale = g(sWeigh);
+    el("polygon", { points: "600,336 570,400 630,400", fill: C.panel, stroke: C.muted, "stroke-width": 1.5 }, scale);
+    const beam = line(scale, 250, 336, 950, 336, { stroke: C.ink, sw: 4 });
+    gsap.set(beam, { svgOrigin: "600 336" });
+    function pan(x, title, a, b, color) {
+      const n = g(sWeigh);
+      rect(n, x, 176, 340, 136, { stroke: color });
+      line(n, x + 170, 312, x + 170, 336, { sw: 2 });
+      txt(n, x + 170, 210, title, { anchor: "middle", weight: 600, size: 17, fill: color });
+      txt(n, x + 170, 252, a, mid);
+      txt(n, x + 170, 280, b, { anchor: "middle", fill: C.muted });
+      return n;
+    }
+    const wrong = pan(80, "a wrong “yes”", "a revoked person changes production", "hard to take back", C.red);
+    const none = pan(780, "no answer", "a fix waits for the link", "Sam can try again", C.muted);
+    const verdict = txt(sWeigh, 600, 468, "for this check: refuse (consistency)", { anchor: "middle", fill: C.yellow, size: 20, weight: 600 });
+    const cleanup = txt(sWeigh, 600, 510, "still needed: a way to find and undo a deploy that should not have run", { anchor: "middle", fill: C.muted });
+    const real2 = txt(sWeigh, 600, 96, "in practice: online shops mostly keep selling, ticket sellers favour consistency", { anchor: "middle", fill: C.muted });
+    hide(scale, wrong, none, verdict, cleanup, real2);
+
+    /* ---------- scene 8: one choice per operation ---------- */
+    const sOps = g();
+    const headA = g(sOps), headC = g(sOps);
+    txt(headA, 260, 112, "answer anyway (availability)", { anchor: "middle", weight: 600, size: 17, fill: C.yellow });
+    line(headA, 90, 128, 430, 128, { stroke: C.line });
+    txt(headC, 940, 112, "refuse if unsure (consistency)", { anchor: "middle", weight: 600, size: 17, fill: C.yellow });
+    line(headC, 770, 128, 1110, 128, { stroke: C.line });
+    const ops = [["show yesterday's deploy history", -340], ["deploy to production", 340],
+                 ["deploy to a throwaway test box", -340], ["grant or revoke a right", 340]]
+      .map(([s, dx], i) => ({ c: chip(sOps, 450, 160 + i * 58, 300, s, { h: 36, size: 14 }), dx }));
+    const footA = txt(sOps, 260, 436, "an old copy does little harm", { anchor: "middle", fill: C.muted });
+    const footC = txt(sOps, 940, 436, "a wrong result is costly", { anchor: "middle", fill: C.muted });
+    const beat = txt(sOps, 600, 502, "a mix of choices, all inside the same theorem", { anchor: "middle", size: 18 });
+    hide(headA, headC, ops.map((o) => o.c), footA, footC, beat);
+
+    /* ---------- scene 9: harvest and yield ---------- */
+    const sHY = g();
+    const harv = g(sHY);
+    rect(harv, 70, 100, 500, 390);
+    txt(harv, 320, 138, "harvest: how complete one answer is", { anchor: "middle", weight: 600, size: 17 });
+    txt(harv, 320, 170, "one deploy history page", { anchor: "middle", fill: C.muted, size: 13 });
+    const rowsB = ["site B entry", "site B entry"].map((s, i) => chip(harv, 170, 194 + i * 46, 300, s, { stroke: C.green }));
+    const rowsA = ["site A entry", "site A entry"].map((s, i) => chip(harv, 170, 286 + i * 46, 300, s, { stroke: C.green }));
+    const gone = txt(sHY, 320, 420, "site A missing: the page still loads, with less", { anchor: "middle", fill: C.yellow, size: 14 });
+    const yld = g(sHY);
+    rect(yld, 630, 100, 500, 390);
+    txt(yld, 880, 138, "yield: the chance a request succeeds", { anchor: "middle", weight: 600, size: 17 });
+    txt(yld, 880, 170, "twenty requests for that page", { anchor: "middle", fill: C.muted, size: 13 });
+    const dots = [];
+    for (let i = 0; i < 20; i++) {
+      dots.push(rect(yld, 731 + (i % 5) * 64, 194 + Math.floor(i / 5) * 52, 42, 36, { fill: C.greenBg, stroke: C.green, rx: 4 }));
+    }
+    const full = txt(sHY, 880, 434, "yield 100%", { anchor: "middle", size: 22, weight: 600, fill: C.green });
+    const less = txt(sHY, 880, 434, "yield 95%: one was refused", { anchor: "middle", size: 22, weight: 600, fill: C.yellow });
+    hide(harv, gone, yld, full, less);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["a partition happens", false], ["answer, or return an error", true], ["decide per operation", false]].map(([s, hot], i) => {
+      const o = g(sRecap), x = 100 + i * 345;
+      rect(o, x, 96, 310, 62, { stroke: hot ? C.yellow : C.line, sw: hot ? 2.5 : 1.5 });
+      txt(o, x + 155, 133, s, { anchor: "middle", size: 17, weight: hot ? 600 : 400, fill: hot ? C.yellow : C.ink });
+      if (i) arrow(o, x - 31, 127, x - 5, 127);
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to([siteA, siteB, recA, recB, link], { autoAlpha: 1 }, "<")
+      .to([lead, leadArrow], { autoAlpha: 1 }, "+=0.3")
+      .to(recA, { autoAlpha: 0, duration: 0.3 }, "+=0.2")
+      .to(recAnew, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(link, { autoAlpha: 0, duration: 0.3 }, "+=0.4")
+      .to(cut, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(news, { autoAlpha: 1, duration: 0.3 })
+      .to(news, { x: 70, duration: 0.6, ease: "power2.in" })
+      .to([dana, danaArrow], { autoAlpha: 1 }, "+=0.3")
+      .to(ask, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sAsk, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(panels.map((p) => p.frame), { autoAlpha: 1, stagger: 0.15 });
+    panels.forEach((p) => {
+      tl.to(p.moved.map((o) => o.m), { x: (i) => p.moved[i].dx, y: (i) => p.moved[i].dy, duration: 0.7, ease: "power2.inOut" }, "+=0.2")
+        .to(p.wall, { autoAlpha: 1, duration: 0.3 }, "<0.3");
+    });
+    tl.to(span, { autoAlpha: 1 })
+      .to(bar, { scaleX: 1, duration: 1.4, ease: "none" });
+
+    step();
+    tl.to(sSplit, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(theory, { autoAlpha: 1 })
+      .to([pa, proof], { autoAlpha: 1 }, "+=0.3")
+      .to([pb, theorem], { autoAlpha: 1 }, "+=0.3")
+      .to(fixed, { autoAlpha: 1 }, "+=0.6")
+      .to(yours, { autoAlpha: 1 }, "+=0.6");
+
+    step();
+    tl.to(sProof, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(three[0], { autoAlpha: 1 })
+      .to(three[1], { autoAlpha: 1 }, "+=1")
+      .to(three[2], { autoAlpha: 1 }, "+=1");
+
+    step();
+    tl.to(sThree, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(healthy, { autoAlpha: 1 })
+      .to(hit, { autoAlpha: 1 }, "+=0.8")
+      .to(pairs, { autoAlpha: 1, stagger: 0.15 })
+      .to(strike, { scaleX: 1, scaleY: 1, duration: 0.5 }, "+=0.5")
+      .to(pairs[0], { opacity: 0.65, duration: 0.3 })
+      .to(why, { autoAlpha: 1 }, "<")
+      .to([pairs[1]._rect, pairs[2]._rect], { stroke: C.yellow, duration: 0.3 }, "+=0.4")
+      .to(real, { autoAlpha: 1 }, "<");
+
+    step();
+    tl.to(sPick, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(base, { autoAlpha: 1 })
+      .to([sd, ss], { autoAlpha: 1 })
+      .to(sd, { x: 840, duration: 1.3, ease: "power2.inOut" }, "+=0.2")
+      .to(ss, { x: 840, duration: 1.3, ease: "power2.inOut" }, "<0.25")
+      .to(sd._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 })
+      .to(ss._rect, { stroke: C.green, fill: C.greenBg, duration: 0.3 }, "<")
+      .to(serveBad, { autoAlpha: 1 }, "<")
+      .to(serveGood, { autoAlpha: 1 }, "<0.3")
+      .to(serveSum, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(serve, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([rd, rs], { autoAlpha: 1 })
+      .to([rd, rs], { x: 140, duration: 0.8, ease: "power2.in" }, "+=0.2")
+      .to(err, { autoAlpha: 1, duration: 0.3 })
+      .to([rd._rect, rs._rect], { stroke: C.red, fill: C.redBg, duration: 0.3 }, "<")
+      .to([rd, rs], { x: 0, duration: 0.7 }, "+=0.2")
+      .to(idle, { autoAlpha: 1 }, "<")
+      .to(stopGood, { autoAlpha: 1 })
+      .to(stopBad, { autoAlpha: 1 }, "+=0.3")
+      .to(refuseSum, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(sSite, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(scale, { autoAlpha: 1 })
+      .to(wrong, { autoAlpha: 1 }, "+=0.2")
+      .to(none, { autoAlpha: 1 }, "+=0.6")
+      .to(beam, { rotation: -5, duration: 0.9, ease: "power2.inOut" }, "+=0.6")
+      .to(wrong, { y: 30, duration: 0.9, ease: "power2.inOut" }, "<")
+      .to(none, { y: -30, duration: 0.9, ease: "power2.inOut" }, "<")
+      .to(verdict, { autoAlpha: 1 }, "+=0.2")
+      .to(cleanup, { autoAlpha: 1 }, "+=0.6")
+      .to(real2, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(sWeigh, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([headA, headC], { autoAlpha: 1 })
+      .to(ops.map((o) => o.c), { autoAlpha: 1, stagger: 0.1 });
+    ops.forEach((o) => {
+      tl.to(o.c, { x: o.dx, duration: 0.7, ease: "power2.inOut" }, "+=0.15");
+    });
+    tl.to([footA, footC], { autoAlpha: 1 })
+      .to(beat, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sOps, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(harv, { autoAlpha: 1 })
+      .to(rowsA, { opacity: 0.35, duration: 0.5 }, "+=0.6")
+      .to(rowsA.map((r) => r._rect), { stroke: C.muted, duration: 0.3 }, "<")
+      .to(gone, { autoAlpha: 1 }, "<")
+      .to([yld, full], { autoAlpha: 1 }, "+=0.8")
+      .to(dots[13], { fill: C.redBg, stroke: C.red, duration: 0.4 }, "+=0.7")
+      .to(full, { autoAlpha: 0, duration: 0.2 }, "<")
+      .to(less, { autoAlpha: 1, duration: 0.3 }, ">");
+
+    step();
+    tl.to(sHY, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 });
+  },
+});
+</script>
+</body>
+</html>

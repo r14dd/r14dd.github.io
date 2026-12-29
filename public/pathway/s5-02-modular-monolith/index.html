@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The modular monolith</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s5-02-modular-monolith",
+  minutes: 6,
+  credit: "After Richards & Ford, Fundamentals of Software Architecture, 2nd ed., ch. 11. The bank helpdesk example is invented.",
+  steps: [
+    { title: "One change, spread over every layer",
+      text: "Your bank's IT helpdesk is a layered app, split by technical role. New requirement: temporary admin access must expire. It is one business idea, yet you edit the screens, the rules and the tables, each sitting among ticket and laptop code." },
+    { title: "Cut by domain instead",
+      text: "A <em>module</em> is a business domain or subdomain. A layered app is partitioned by technical role; a modular monolith by domain, with any technical split inside the module. The change now has one home, and everything still ships as a single unit." },
+    { title: "Option 1: one code base, a folder each",
+      text: "The <em>monolithic structure</em> keeps every module in one repository, split by folder or namespace. It is the simplest to maintain, test and deploy. It also makes reaching into a neighbour easy, and unchecked, that ends in a <em>Big Ball of Mud</em>: a tangle with no structure." },
+    { title: "Option 2: a separate artifact per module",
+      text: "In the <em>modular structure</em> each module is a self-contained build, such as a JAR or DLL, sometimes in its team's own repository. They are combined at deployment. Boundaries stay cleaner. If modules depend on each other and must talk, option 1 works better." },
+    { title: "Modules that call each other directly",
+      text: "Talk between modules is never good here, only sometimes needed. The direct way: a class in one module creates a class from another and calls it. Separate artifacts then need each other to compile, usually eased by a shared interface. Too much of it tangles either option." },
+    { title: "Or put a mediator in the middle",
+      text: "A <em>mediator</em> is a component that takes the request and orchestrates it, calling each module in turn. Modules no longer know each other. Coupling remains, since each one is now tied to the mediator, but only the mediator needs an interface into the others." },
+    { title: "One database, or one per module",
+      text: "A single deployment usually comes with a single database, and shared data means fewer calls between modules. If modules are independent and each does a specific job, they can instead own their own data in separate databases, while the app stays one unit." },
+    { title: "Three ways it goes wrong",
+      text: "It grows too big to work on. Or modules reuse so much code that the boundaries blur, until nothing can be pulled apart. Or they call each other constantly, which usually means the domains were drawn wrong: redraw them around the real workflows." },
+    { title: "One crash takes every module down",
+      text: "All modules share one deployment, so the architecture quantum is typically 1. If assets runs out of memory, the whole helpdesk dies, and restarts usually take minutes. Scaling one busy part is hard too: elasticity and scalability rate one star out of five." },
+    { title: "Pick it, or walk away",
+      text: "Pick it on a tight budget or deadline, for a new system whose direction is unclear (you can move to services later), or for domain teams. Skip it when you need high scale or resilience, or when most changes are technical: layers handle those much better." },
+    { title: "What to remember",
+      text: "You get clear domain boundaries without the complexity of a distributed system. They last only while shared code and calls between modules stay low. Now try the four questions." },
+  ],
+  quiz: [
+    { q: "What sets a modular monolith apart from a layered one?",
+      options: ["Each module is deployed on its own", "Code is grouped by business domain first", "Every module must own a database"], answer: 1,
+      why: "Both ship as one unit. This one is cut by domain, not technical role." },
+    { q: "Two modules call each other all the time. What does that suggest?",
+      options: ["The domains were drawn wrong", "The database is too small", "Their code belongs in a shared library"], answer: 0,
+      why: "Heavy traffic points to ill-defined domains. Redraw them." },
+    { q: "What does adding a mediator change?",
+      options: ["All coupling between modules is gone", "Each module gets its own deployment", "Modules depend on it, not on each other"], answer: 2,
+      why: "The coupling moves to the mediator. It does not disappear." },
+    { q: "Which system is a poor fit for this style?",
+      options: ["A first version on a tight deadline", "One that must scale fast and survive faults", "One run by domain teams doing DDD"], answer: 1,
+      why: "One deployment unit is weak at scaling and fault tolerance." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, hide, tl, step }) {
+    const dashed = (r) => { r.setAttribute("stroke-dasharray", "8 6"); return r; };
+    const mid = (parent, x, y, s, o = {}) => txt(parent, x, y, s, Object.assign({ anchor: "middle" }, o));
+
+    /* ---------- scenes 0 and 1: the same nine pieces, grouped by layer, then by domain ---------- */
+    const sCut = g();
+    const domains = ["ticket", "access", "asset"];
+    const layers = ["presentation", "business", "persistence"];
+    const bands = layers.map((s, j) => {
+      const b = g(sCut), y = 130 + j * 95;
+      rect(b, 110, y, 980, 75, { fill: "none" });
+      txt(b, 132, y + 43, s + " layer", { fill: C.muted });
+      return b;
+    });
+    const cols = ["tickets", "access", "assets"].map((s, i) => {
+      const c = g(sCut), x = 195 + i * 285;
+      rect(c, x, 130, 240, 270, { fill: "none", stroke: i === 1 ? C.yellow : C.line });
+      mid(c, x + 120, 158, s + " module", { weight: 600, fill: i === 1 ? C.yellow : C.ink });
+      return c;
+    });
+    const tiles = [];
+    domains.forEach((d, i) => ["screens", "rules", "tables"].forEach((part, j) => {
+      const x = 345 + i * 240, y = 140 + j * 95;
+      const t = box(sCut, x, y, 200, 55, `${d} ${part}`);
+      t._to = { x: 215 + i * 285 - x, y: 175 + j * 73 - y };
+      t._hot = i === 1;
+      tiles.push(t);
+    }));
+    const hot = tiles.filter((t) => t._hot);
+    const ask = chip(sCut, 420, 84, 360, "new rule: admin access must expire", { stroke: C.yellow, ink: C.yellow });
+    const scattered = mid(sCut, 600, 440, "three layers to edit", { fill: C.yellow, weight: 600 });
+    const nsOld = mid(sCut, 600, 490, "bank.helpdesk.presentation.access", { size: 17, fill: C.muted });
+    const nsNew = mid(sCut, 600, 490, "bank.helpdesk.access.presentation", { size: 17, fill: C.ink });
+    const nsNote = mid(sCut, 600, 518, "the third name is now a business area", { size: 13, fill: C.muted });
+    const unit = dashed(rect(sCut, 165, 115, 870, 300, { fill: "none", stroke: C.muted, rx: 14 }));
+    const unitLabel = mid(sCut, 600, 101, "one deployment unit", { fill: C.muted, weight: 600 });
+    hide(bands, cols, tiles, ask, scattered, nsOld, nsNew, nsNote, unit, unitLabel);
+
+    /* ---------- scene 2: monolithic structure ---------- */
+    const sMono = g();
+    const repo = rect(sMono, 150, 115, 900, 345, { fill: "none", rx: 14 });
+    const repoLabel = txt(sMono, 150, 100, "one source repository", { fill: C.muted, weight: 600 });
+    const folders = [["tickets/", 200, 155], ["access/", 740, 155], ["assets/", 200, 345], ["notify/", 740, 345]]
+      .map(([s, x, y]) => box(sMono, x, y, 260, 75, s, null, { size: 17 }));
+    const tangle = [[466, 180, 734, 180], [734, 205, 466, 370], [330, 236, 330, 339], [466, 205, 734, 370],
+                    [870, 339, 870, 236], [734, 402, 466, 402], [400, 339, 800, 236], [800, 339, 400, 236]]
+      .map(([a, b, c, d]) => arrow(sMono, a, b, c, d, C.red));
+    const mud = mid(sMono, 600, 500, "any class can create any other: the folders stop meaning anything", { fill: C.red, weight: 600 });
+    hide(repo, repoLabel, folders, tangle, mud);
+
+    /* ---------- scene 3: modular structure ---------- */
+    const sMod = g();
+    const names = ["tickets", "access", "assets", "notify"];
+    const repos = names.map((s, i) => {
+      const r = g(sMod), x = 75 + i * 270;
+      rect(r, x, 110, 240, 120, { fill: "none" });
+      mid(r, x + 120, 137, s + " team's repository", { size: 13, fill: C.muted });
+      return r;
+    });
+    const jars = names.map((s, i) => box(sMod, 110 + i * 270, 160, 170, 48, s + ".jar"));
+    const copies = names.map((s, i) => box(sMod, 110 + i * 270, 160, 170, 48, s + ".jar", null, { stroke: C.green }));
+    const ship = g(sMod);
+    dashed(rect(ship, 75, 340, 1050, 115, { fill: "none", stroke: C.muted, rx: 14 }));
+    mid(ship, 600, 440, "one deployment unit", { fill: C.muted, weight: 600 });
+    const down = mid(sMod, 600, 292, "combined at deployment", { fill: C.muted });
+    const good = mid(sMod, 600, 500, "works well when modules are largely independent of each other", { fill: C.green, weight: 600 });
+    hide(repos, jars, copies, ship, down, good);
+
+    /* ---------- scenes 4 and 5: modules talking ---------- */
+    const sTalk = g();
+    const Ac = box(sTalk, 180, 130, 200, 70, "access", "grants permissions", { size: 17 });
+    const As = box(sTalk, 820, 130, 200, 70, "assets", "laptops and servers", { size: 17 });
+    const Ti = box(sTalk, 180, 380, 200, 70, "tickets", "helpdesk requests", { size: 17 });
+    const No = box(sTalk, 820, 380, 200, 70, "notify", "messages to staff", { size: 17 });
+    const direct = g(sTalk);
+    const calls = [[386, 165, 814, 165, 600, 153, "check the laptop", "middle"],
+                   [280, 206, 280, 374, 294, 295, "close the ticket", "start"],
+                   [386, 195, 814, 395, 620, 282, "tell the user", "start"]].map(([a, b, c, d, x, y, s, anchor]) => {
+      const o = g(direct);
+      arrow(o, a, b, c, d, C.orange);
+      txt(o, x, y, s, { size: 14, anchor, fill: C.orange });
+      return o;
+    });
+    const ends = [
+      mid(sTalk, 600, 494, "one code base: too much of this drifts to a Big Ball of Mud", { fill: C.red }),
+      mid(sTalk, 600, 524, "separate artifacts: too much of this is JAR Hell (DLL Hell in .NET)", { fill: C.red }),
+    ];
+    const Me = box(sTalk, 500, 255, 200, 70, "mediator", "orchestrates", { stroke: C.yellow, size: 17 });
+    const req = g(sTalk);
+    chip(req, 130, 275, 250, "“8 hours of admin rights”");
+    arrow(req, 386, 290, 494, 290);
+    const spokes = [[508, 253, 386, 196, 462, 214, "1 record grant", "start"],
+                    [692, 253, 814, 196, 738, 214, "2 check laptop", "end"],
+                    [508, 327, 386, 384, 462, 376, "3 close ticket", "start"],
+                    [692, 327, 814, 384, 738, 376, "4 tell user", "end"]].map(([a, b, c, d, x, y, s, anchor]) => {
+      const o = g(sTalk);
+      arrow(o, a, b, c, d, C.yellow);
+      txt(o, x, y, s, { size: 13, anchor });
+      return o;
+    });
+    const price = mid(sTalk, 600, 500, "no module knows another, and all four are tied to the mediator", { fill: C.muted });
+    hide(Ac, As, Ti, No, calls, ends, Me, req, spokes, price);
+
+    /* ---------- scene 6: data ---------- */
+    const sData = g();
+    function db(parent, cx, y, w, h, label, color = C.muted) {
+      const d = g(parent), a = { fill: C.panel, stroke: color, "stroke-width": 1.5 };
+      el("path", Object.assign({ d: `M${cx - w / 2} ${y} v${h} a${w / 2} 11 0 0 0 ${w} 0 v${-h}` }, a), d);
+      el("ellipse", Object.assign({ cx, cy: y, rx: w / 2, ry: 11 }, a), d);
+      mid(d, cx, y + h / 2 + 12, label, { size: 13 });
+      return d;
+    }
+    const oneT = mid(sData, 300, 110, "shared database: the usual choice", { weight: 600 });
+    const manyT = mid(sData, 900, 110, "a database per module", { weight: 600 });
+    const sep = line(sData, 600, 95, 600, 500, { stroke: C.line });
+    const three = ["tickets", "access", "assets"];
+    const oneM = three.map((s, i) => box(sData, 90 + i * 150, 160, 120, 55, s));
+    const oneA = [[150, 230], [300, 300], [450, 370]].map(([a, b]) => arrow(sData, a, 221, b, 329));
+    const oneDb = db(sData, 300, 345, 220, 80, "all the data");
+    const oneNote = mid(sData, 300, 480, "access reads the laptop record itself", { size: 14, fill: C.green });
+    const manyM = three.map((s, i) => box(sData, 690 + i * 150, 160, 120, 55, s));
+    const manyA = three.map((s, i) => arrow(sData, 750 + i * 150, 221, 750 + i * 150, 329));
+    const manyDb = three.map((s, i) => db(sData, 750 + i * 150, 345, 110, 80, s + " data"));
+    const manyNote = mid(sData, 900, 480, "for independent modules with specific jobs", { size: 14, fill: C.muted });
+    hide(oneT, manyT, sep, oneM, oneA, oneDb, oneNote, manyM, manyA, manyDb, manyNote);
+
+    /* ---------- scene 7: risks ---------- */
+    const sRisk = g();
+    const panels = [["too big", 50], ["too much shared code", 425], ["too much talking", 800]].map(([s, x]) => {
+      const p = g(sRisk);
+      rect(p, x, 90, 350, 420, { fill: "none" });
+      mid(p, x + 175, 122, s, { size: 17, weight: 600, fill: C.red });
+      return p;
+    });
+    const growth = Array.from({ length: 12 }, (_, i) =>
+      rect(sRisk, 95 + (i % 4) * 66, 148 + Math.floor(i / 4) * 38, 56, 28, { rx: 4, stroke: C.muted }));
+    const signs = [["changes take too long"], ["a change in one area", "breaks another"],
+                   ["people get in each other's way"], ["startup takes too long"]].map((lines, i) => {
+      const o = g(sRisk), y = [306, 348, 410, 452][i];
+      lines.forEach((s, k) => mid(o, 225, y + k * 20, s, { size: 14 }));
+      return o;
+    });
+    const twoMods = g(sRisk);
+    box(twoMods, 450, 150, 140, 200, "");
+    box(twoMods, 610, 150, 140, 200, "");
+    mid(twoMods, 505, 178, "access", { size: 14, weight: 600 });
+    mid(twoMods, 695, 178, "tickets", { size: 14, weight: 600 });
+    const shared = ["user model", "date helpers", "audit code", "validators"].map((s, i) =>
+      chip(sRisk, 535, 196 + i * 37, 130, s, { stroke: C.red }));
+    const blur = para(sRisk, 600, 396, 300, "boundaries blur until the code cannot be untangled", { anchor: "middle", size: 14 });
+    const chatMods = g(sRisk);
+    box(chatMods, 820, 150, 100, 200, "access");
+    box(chatMods, 1030, 150, 100, 200, "tickets");
+    const chat = Array.from({ length: 8 }, (_, i) =>
+      arrow(sRisk, i % 2 ? 1026 : 924, 166 + i * 24, i % 2 ? 924 : 1026, 166 + i * 24, C.red));
+    const redraw = g(sRisk);
+    para(redraw, 975, 396, 300, "likely cause: the domains are wrong", { anchor: "middle", size: 14 });
+    mid(redraw, 975, 448, "fix: redraw them", { size: 14, fill: C.green, weight: 600 });
+    hide(panels, growth, signs, twoMods, shared, blur, chatMods, chat, redraw);
+
+    /* ---------- scene 8: one crash, whole unit ---------- */
+    const sCrash = g();
+    const app = dashed(rect(sCrash, 70, 130, 640, 290, { fill: "none", stroke: C.muted, rx: 14 }));
+    const appLabel = txt(sCrash, 70, 115, "one deployment unit", { fill: C.muted, weight: 600 });
+    const running = [["tickets", 110, 170], ["access", 440, 170], ["assets", 110, 300], ["notify", 440, 300]]
+      .map(([s, x, y]) => box(sCrash, x, y, 230, 75, s, null, { size: 17 }));
+    const [tk, ac, at, nt] = running;
+    const oom = mid(sCrash, 225, 397, "out of memory", { fill: C.red, weight: 600 });
+    const dead = mid(sCrash, 390, 450, "the whole application is down", { fill: C.red, weight: 600 });
+    const restart = g(sCrash);
+    txt(restart, 70, 490, "restarting", { size: 13, fill: C.muted });
+    rect(restart, 150, 480, 560, 10, { rx: 5 });
+    mid(restart, 430, 516, "usually minutes", { size: 13, fill: C.muted });
+    const fill = rect(restart, 150, 480, 560, 10, { rx: 5, fill: C.yellow, stroke: C.yellow });
+    gsap.set(fill, { scaleX: 0, transformOrigin: "0% 50%" });
+    const ratings = [["scalability", "★☆☆☆☆"], ["elasticity", "★☆☆☆☆"], ["fault tolerance", "not supported"]].map(([a, b], i) => {
+      const o = g(sCrash), y = 185 + i * 62;
+      txt(o, 780, y, a, { size: 17 });
+      txt(o, 1140, y, b, { size: 17, anchor: "end", fill: C.red });
+      line(o, 780, y + 22, 1140, y + 22, { stroke: C.line });
+      return o;
+    });
+    const also = para(sCrash, 780, 390, 360, "Deployability and testability get two stars: low, though a little above layered.", { size: 14, fill: C.muted });
+    hide(app, appLabel, running, oom, dead, restart, ratings, also);
+
+    /* ---------- scene 9: when ---------- */
+    const sWhen = g();
+    function mini(x0, title, color, isHot) {
+      const m = g(sWhen), cells = [];
+      mid(m, x0 + 210, 92, title, { weight: 600 });
+      three.forEach((s, i) => {
+        mid(m, x0 + 70 + i * 140, 122, s, { size: 13, fill: C.muted });
+        ["screens", "rules", "tables"].forEach((part, j) => {
+          const c = box(m, x0 + 5 + i * 140, 133 + j * 36, 130, 30, "");
+          mid(c, x0 + 70 + i * 140, 153 + j * 36, part, { size: 12 });
+          if (isHot(i, j)) cells.push(c._rect);
+        });
+      });
+      return { m, cells, color };
+    }
+    const dom = mini(100, "business change: access expires", C.green, (i) => i === 1);
+    const tech = mini(680, "technical change: new database", C.red, (i, j) => j === 2);
+    const domV = mid(sWhen, 310, 262, "one module, one team", { fill: C.green, size: 14 });
+    const techV = mid(sWhen, 890, 262, "every module, every team", { fill: C.red, size: 14 });
+    const fit = g(sWhen);
+    txt(fit, 105, 318, "Fits", { size: 18, weight: 600, fill: C.green });
+    ["tight budget or deadline", "a new system, direction still unclear", "domain teams, domain-driven design (DDD)",
+     "strengths: cost, simplicity, modularity"].forEach((s, i) => txt(fit, 105, 356 + i * 34, s, { fill: i === 3 ? C.muted : C.ink }));
+    const unfit = g(sWhen);
+    txt(unfit, 685, 318, "Does not fit", { size: 18, weight: 600, fill: C.red });
+    ["needs high scalability or elasticity", "needs high availability or fault tolerance",
+     "needs high performance or responsiveness", "mostly technical changes: use layers"]
+      .forEach((s, i) => txt(unfit, 685, 356 + i * 34, s));
+    hide(dom.m, tech.m, domV, techV, fit, unfit);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["cut by domain", "ship as one unit"], ["guard the boundaries", "little shared code, few calls"], ["cheap and simple", "weak at scale and faults"]]
+      .map(([a, b], i) => {
+        const o = g(sRecap), x = 100 + i * 345;
+        box(o, x, 92, 310, 80, a, b, { size: 17, subSize: 13, stroke: i === 1 ? C.yellow : C.line });
+        return o;
+      });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to([...bands, ...tiles], { autoAlpha: 1, duration: 0.3, stagger: 0.07 }, "<")
+      .to(ask, { autoAlpha: 1 }, "+=0.4")
+      .to(hot.map((t) => t._rect), { stroke: C.yellow, fill: C.yellowBg, duration: 0.4, stagger: 0.5 }, "+=0.2")
+      .to([scattered, nsOld], { autoAlpha: 1 });
+
+    step();
+    tl.to([bands, scattered], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(tiles, { x: (i, t) => t._to.x, y: (i, t) => t._to.y, duration: 1.4, ease: "power2.inOut", stagger: 0.05 }, "+=0.2")
+      .to(cols, { autoAlpha: 1, duration: 0.4 }, "-=0.4")
+      .to(nsOld, { autoAlpha: 0, duration: 0.3 }, "+=0.2")
+      .to([nsNew, nsNote], { autoAlpha: 1 })
+      .to(ask, { autoAlpha: 0, duration: 0.3 }, "+=0.3")
+      .to([unit, unitLabel], { autoAlpha: 1 });
+
+    step();
+    tl.to(sCut, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([repo, repoLabel, ...folders], { autoAlpha: 1, duration: 0.3, stagger: 0.08 })
+      .to(tangle, { autoAlpha: 1, duration: 0.3, stagger: 0.3 }, "+=0.6")
+      .to(folders.map((f) => f._rect), { stroke: C.red, duration: 0.4 })
+      .to(mud, { autoAlpha: 1 }, "<");
+
+    step();
+    tl.to(sMono, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([...repos, ...jars], { autoAlpha: 1, duration: 0.3, stagger: 0.07 })
+      .to(ship, { autoAlpha: 1 }, "+=0.4")
+      .to(copies, { autoAlpha: 1, duration: 0.2 })
+      .to(copies, { y: 210, duration: 1.2, ease: "power2.inOut", stagger: 0.2 })
+      .to(down, { autoAlpha: 1 }, "<0.4")
+      .to(good, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sMod, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([Ac, As, Ti, No], { autoAlpha: 1, duration: 0.3, stagger: 0.08 })
+      .to(calls, { autoAlpha: 1, duration: 0.4, stagger: 0.7 }, "+=0.3")
+      .to(ends, { autoAlpha: 1, stagger: 0.6 }, "+=0.5");
+
+    step();
+    tl.to([calls, ends], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(Me, { autoAlpha: 1 }, "+=0.2")
+      .to(req, { autoAlpha: 1 }, "+=0.3")
+      .to(spokes, { autoAlpha: 1, duration: 0.4, stagger: 0.7 }, "+=0.3")
+      .to(price, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sTalk, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([oneT, ...oneM, oneDb], { autoAlpha: 1, duration: 0.3, stagger: 0.08 })
+      .to(oneA, { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(oneNote, { autoAlpha: 1 })
+      .to([sep, manyT, ...manyM], { autoAlpha: 1, duration: 0.3, stagger: 0.08 }, "+=0.8")
+      .to([...manyA, ...manyDb], { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to(manyNote, { autoAlpha: 1 });
+
+    step();
+    tl.to(sData, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(panels[0], { autoAlpha: 1 })
+      .to(growth, { autoAlpha: 1, duration: 0.1, stagger: 0.07 })
+      .to(signs, { autoAlpha: 1, duration: 0.25, stagger: 0.15 })
+      .to([panels[1], twoMods], { autoAlpha: 1 })
+      .to(shared, { autoAlpha: 1, duration: 0.25, stagger: 0.2 })
+      .to(blur, { autoAlpha: 1 })
+      .to([panels[2], chatMods], { autoAlpha: 1 })
+      .to(chat, { autoAlpha: 1, duration: 0.15, stagger: 0.12 })
+      .to(redraw, { autoAlpha: 1 });
+
+    step();
+    tl.to(sRisk, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([app, appLabel, ...running], { autoAlpha: 1, duration: 0.3, stagger: 0.08 })
+      .to(at._rect, { stroke: C.red, fill: C.redBg, duration: 0.4 }, "+=0.5")
+      .to(oom, { autoAlpha: 1 }, "<")
+      .to([tk, ac, nt].map((b) => b._rect), { stroke: C.red, fill: C.redBg, duration: 0.3, stagger: 0.15 }, "+=0.6")
+      .to(app, { stroke: C.red, duration: 0.3 })
+      .to(dead, { autoAlpha: 1 }, "<")
+      .to(restart, { autoAlpha: 1 })
+      .to(fill, { scaleX: 1, duration: 1.4, ease: "none" })
+      .to(ratings, { autoAlpha: 1, duration: 0.3, stagger: 0.3 }, "-=0.8")
+      .to(also, { autoAlpha: 1 });
+
+    step();
+    tl.to(sCrash, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(dom.m, { autoAlpha: 1 })
+      .to(dom.cells, { stroke: dom.color, fill: C.greenBg, duration: 0.3, stagger: 0.15 })
+      .to(domV, { autoAlpha: 1 }, "<")
+      .to(fit, { autoAlpha: 1 })
+      .to(tech.m, { autoAlpha: 1 }, "+=0.6")
+      .to(tech.cells, { stroke: tech.color, fill: C.redBg, duration: 0.3, stagger: 0.25 })
+      .to(techV, { autoAlpha: 1 }, "<")
+      .to(unfit, { autoAlpha: 1 });
+
+    step();
+    tl.to(sWhen, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 });
+  },
+});
+</script>
+</body>
+</html>

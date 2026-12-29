@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Backend for frontend</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s5-18-backend-for-frontend",
+  minutes: 6,
+  credit: "After Richards, Ford & Gandhi, Software Architecture Patterns, Antipatterns, and Pitfalls, ch. 7. The deploy tool and its three clients are invented.",
+  steps: [
+    { title: "One question, four calls from a phone",
+      text: "Your deploy tool has one general-purpose API, shaped around its web console. An on-call phone app now uses it too. To learn whether a release is healthy it opens four requests, which drains the battery, drags on a weak network and can fail when the signal drops." },
+    { title: "One backend, every client’s demands",
+      text: "Add partner teams’ bots, which need a stable, versioned contract. One backend now serves three very different clients. It fills with client-by-client branches, its team’s backlog balloons, any change can hit everyone, and one reliability target has to fit all." },
+    { title: "Give each client its own backend",
+      text: "The <em>backend for frontend</em> (BFF) pattern puts a dedicated backend between each client and the services underneath, built for that client alone. REST, GraphQL or gRPC all work. GraphQL helps shape data, but it does not settle who owns what." },
+    { title: "One request in, one small answer out",
+      text: "The phone now asks once. Its BFF calls for builds, deploys, health checks and incidents, keeps only what a small screen needs and returns one compact answer. There is less chatter on the weak link, and the services can stay generic." },
+    { title: "An adapter, not a home for business rules",
+      text: "A BFF can also push alerts, cache, rate-limit, run feature flags and A/B tests, and log for its client. “No deploys during a freeze” is business logic, so it lives in the backing service. As with the microservices API layer, keep business rules out." },
+    { title: "Sign-in and permissions, per client",
+      text: "Each BFF does <em>authentication</em> (who you are) and <em>authorization</em> (what you may do) its client’s way. Say the phone takes a password or biometrics, native to the device, and the web a password only. The partner BFF sets its own rate limit." },
+    { title: "Let the client’s team own its BFF",
+      text: "One BFF for all phones suits a single mobile team. With separate iOS and Android teams it becomes shared code they negotiate over: a queue again, ideal for neither. Give each platform its own BFF, built by the team that builds that app." },
+    { title: "A failure stays with one client",
+      text: "Each BFF handles errors its way: if a service below fails, the phone can show cached status while the web asks you to retry. If the phone BFF itself goes down, web and partners carry on. Each also releases on its own schedule, with its own reliability targets." },
+    { title: "The price: one more hop, more to run",
+      text: "Requests now cross one more service, which adds latency; caching and leaner payloads win some back. Each BFF needs its own pipeline, dashboards, incident playbook and compute. For a small team with simple clients, one backend may be cheaper." },
+    { title: "Copied code: three ways to hold it",
+      text: "Access checks, logging and error handling now live in three places and can drift: here a permission fix reaches two BFFs and misses the third. You can accept the copies, share a library or run a shared service. Sharing trades independence for less copying." },
+    { title: "What to remember",
+      text: "Everything is a trade-off, as stage 4 said. A BFF per client buys focus and isolation and costs a hop, a bigger bill and copied code. Match the split to your teams and keep business rules below. For a small team with simple clients, one backend may do." },
+  ],
+  quiz: [
+    { q: "A change puts “no deploys during a freeze” in the phone BFF. Your review?",
+      options: ["Fine, phones are where rollbacks get approved", "Move it to the backing service; a BFF only adapts", "Copy it into all three BFFs so they agree"], answer: 1,
+      why: "Business logic belongs in the backing services, not in an adapter." },
+    { q: "iOS and Android teams keep queuing for changes to one mobile BFF. Best move?",
+      options: ["A BFF per platform, owned by each app team", "Put GraphQL on the shared BFF", "Hand the shared BFF to a central backend team"], answer: 0,
+      why: "Ownership removes the bottleneck. A query language does not." },
+    { q: "You have split into three BFFs. Which risk now needs a plan?",
+      options: ["One BFF crashing takes every client down", "Backing services must carry more client code", "An access-check fix reaching only some BFFs"], answer: 2,
+      why: "Cross-cutting code copied into each BFF can drift apart." },
+    { q: "Two engineers, a web app and a simple mobile app with similar needs. What fits?",
+      options: ["A BFF per platform from day one", "One backend for both, for now", "A separate BFF for every screen"], answer: 1,
+      why: "Small team and simple, similar clients: one backend is often cheaper." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, hide, tl, step }) {
+    const rows = [105, 235, 365];
+    const clientNames = ["web console", "on-call phone app", "partner bots"];
+    const bffNames = ["web BFF", "phone BFF", "partner BFF"];
+
+    /* ---------- scene 0: the phone on a general-purpose API ---------- */
+    const s0 = g();
+    const phone = g(s0);
+    rect(phone, 80, 100, 230, 390, { rx: 28, sw: 2 });
+    txt(phone, 195, 148, "on-call phone app", { anchor: "middle", weight: 600 });
+    txt(phone, 195, 250, "is my release", { anchor: "middle", size: 19, fill: C.yellow });
+    txt(phone, 195, 276, "healthy?", { anchor: "middle", size: 19, fill: C.yellow });
+    txt(phone, 195, 420, "battery", { anchor: "middle", size: 13, fill: C.muted });
+    el("rect", { x: 140, y: 434, width: 110, height: 22, rx: 4, fill: "none", stroke: C.muted }, phone);
+    const charge = el("rect", { x: 144, y: 438, width: 102, height: 14, rx: 2, fill: C.green }, phone);
+    const api = box(s0, 870, 140, 270, 310, "one general-purpose API", "shaped around the web console", { size: 16, subSize: 13 });
+    const calls = ["latest build?", "deploy state?", "health checks?", "open incidents?"].map((s, i) => {
+      const o = g(s0), y = 175 + i * 80;
+      const a = arrow(o, 318, y, 862, y);
+      const t = txt(o, 590, y - 10, `request ${i + 1}:  ${s}`, { anchor: "middle" });
+      return { o, a, t };
+    });
+    const lost = txt(s0, 590, 450, "✕ signal lost, start again", { anchor: "middle", fill: C.red, weight: 600 });
+    hide(phone, api, calls.map((c) => c.o), lost);
+
+    /* ---------- scene 1: one backend for three clients ---------- */
+    const s1 = g();
+    const c1 = [["web console", "diffs and full logs"], ["on-call phone app", "short answers, push alerts"], ["partner bots", "stable, versioned API"]]
+      .map(([a, b], i) => box(s1, 50, rows[i], 270, 76, a, b));
+    const mono = g(s1);
+    rect(mono, 440, 90, 340, 390, { sw: 2 });
+    txt(mono, 610, 122, "one backend", { anchor: "middle", weight: 600, size: 17 });
+    const a1 = rows.map((y) => arrow(s1, 326, y + 38, 434, y + 38));
+    const ifs = ["if phone: cut the logs", "if partner: keep old field names", "if web: send the full diff",
+      "if phone: send a push alert", "if partner: stay on v1", "if web: allow log search"]
+      .map((s, i) => chip(s1, 470, 145 + i * 52, 280, s, { h: 36 }));
+    const logHead = txt(s1, 995, 108, "its team’s backlog", { anchor: "middle", fill: C.muted });
+    const backlog = ["web: bigger diff view", "phone: smaller payloads", "partners: do not break v1",
+      "phone: offline retry", "web: faster log search", "partners: new webhook"]
+      .map((s, i) => chip(s1, 850, 405 - i * 48, 290, s, { h: 36 }));
+    const lcd = txt(s1, 610, 522, "one change can touch all three clients · one reliability target for all", { anchor: "middle", fill: C.yellow });
+    hide(c1, mono, a1, ifs, logHead, backlog, lcd);
+
+    /* ---------- scene 2: the split ---------- */
+    const s2 = g();
+    const c2 = clientNames.map((s, i) => box(s2, 50, rows[i], 270, 76, s));
+    const old = box(s2, 450, 105, 300, 336, "one backend", "", { size: 17 });
+    const bffs = bffNames.map((s, i) => box(s2, 450, rows[i], 300, 76, s, "built for this client only", { stroke: C.yellow, size: 16 }));
+    bffs.forEach((b, i) => gsap.set(b, { y: (1 - i) * 130 }));
+    const svc = g(s2);
+    rect(svc, 900, 105, 240, 336);
+    txt(svc, 1020, 140, "backing services", { anchor: "middle", weight: 600 });
+    ["builds", "deploys", "health checks", "incidents"].forEach((s, i) => chip(svc, 935, 170 + i * 62, 170, s, { h: 36 }));
+    const inA = rows.map((y) => arrow(s2, 326, y + 38, 444, y + 38));
+    const outA = rows.map((y) => arrow(s2, 756, y + 38, 894, y + 38));
+    const proto = txt(s2, 600, 505, "REST, GraphQL or gRPC: the pattern does not care", { anchor: "middle", fill: C.muted });
+    hide(c2, old, bffs, svc, inA, outA, proto);
+
+    /* ---------- scene 3: one request, fanned out on the server side ---------- */
+    const s3 = g();
+    const ph3 = box(s3, 40, 240, 210, 80, "on-call phone app");
+    const b3 = box(s3, 520, 190, 230, 180, "phone BFF", "calls, combines, trims", { stroke: C.yellow, size: 17, subSize: 13 });
+    const sv3 = ["build service", "deploy service", "health service", "incident service"].map((s, i) => box(s3, 930, 95 + i * 105, 210, 64, s));
+    const link = arrow(s3, 256, 280, 514, 280);
+    const ask = chip(s3, 275, 228, 220, "is release 4.2 healthy?", { stroke: C.yellow, h: 34 });
+    const fan = [[225, 127], [262, 232], [298, 337], [335, 442]].map(([y1, y2]) => arrow(s3, 756, y1, 924, y2));
+    const facts = ["built", "deployed", "1 check failing", "no open incidents"]
+      .map((s, i) => txt(s3, 1035, 179 + i * 105, s, { anchor: "middle", size: 14, fill: i === 2 ? C.red : C.green }));
+    const answer = chip(s3, 275, 298, 220, "no: 1 check is failing", { stroke: C.green, h: 34 });
+    const count = txt(s3, 520, 525, "1 request over the weak link, 4 calls on the server side", { anchor: "middle", fill: C.muted });
+    hide(ph3, b3, sv3, link, ask, fan, facts, answer, count);
+
+    /* ---------- scene 4: what goes in, what stays out ---------- */
+    const s4 = g();
+    const shell = g(s4);
+    rect(shell, 60, 90, 680, 420, { fill: "none", stroke: C.yellow, rx: 14 });
+    txt(shell, 90, 126, "phone BFF: an adapter for one client", { weight: 600, size: 17, fill: C.yellow });
+    const duties = ["shape and trim payloads", "orchestrate service calls", "push notifications", "sign-in and permissions",
+      "rate limits and caching", "feature flags, A/B tests", "its own logs and metrics"]
+      .map((s, i) => chip(s4, 90 + Math.floor(i / 4) * 330, 155 + (i % 4) * 52, 290, s, { h: 36 }));
+    const owner = box(s4, 860, 150, 280, 250, "", "", {});
+    const ownerText = g(s4);
+    txt(ownerText, 1000, 190, "deploy service", { anchor: "middle", weight: 600, size: 16 });
+    txt(ownerText, 1000, 214, "business logic lives here", { anchor: "middle", size: 13, fill: C.muted });
+    const rule = chip(s4, 275, 400, 250, "no deploys during a freeze", { h: 40, size: 14 });
+    const nope = txt(s4, 400, 470, "✕ does not belong in the BFF", { anchor: "middle", fill: C.red, weight: 600 });
+    hide(shell, duties, owner, ownerText, rule, nope);
+
+    /* ---------- scene 5: sign-in per client ---------- */
+    const s5 = g();
+    const c5 = clientNames.map((s, i) => box(s5, 50, rows[i], 220, 76, s));
+    const b5 = bffNames.map((s, i) => box(s5, 570, rows[i], 220, 76, s, "checks its own client", { stroke: C.yellow, size: 16 }));
+    const in5 = rows.map((y) => arrow(s5, 276, y + 38, 564, y + 38));
+    const how = ["password", "password or biometrics", "own permissions and rate limit"]
+      .map((s, i) => txt(s5, 420, rows[i] + 26, s, { anchor: "middle", fill: C.green, size: 14 }));
+    const native = txt(s5, 420, rows[1] + 62, "native to the device", { anchor: "middle", fill: C.muted, size: 13 });
+    const sv5 = box(s5, 940, 105, 200, 336, "backing services");
+    const out5 = rows.map((y) => arrow(s5, 796, y + 38, 934, y + 38));
+    const dots = [0, 1, 2, 3].map(() => el("circle", { cx: 284, cy: 403, r: 7, fill: C.blue }, s5));
+    const over = txt(s5, 470, 432, "✕ over its limit", { anchor: "middle", fill: C.red, size: 14, weight: 600 });
+    const gloss = txt(s5, 600, 505, "In a browser, passkeys work differently and biometrics need web authentication APIs.", { anchor: "middle", fill: C.muted });
+    hide(c5, b5, in5, how, native, sv5, out5, dots, over, gloss);
+
+    /* ---------- scene 6: granularity and ownership ---------- */
+    const s6 = g();
+    const teams = ["iOS app team", "Android app team"].map((s, i) => box(s6, 90, 150 + i * 210, 230, 80, s));
+    const sv6 = box(s6, 920, 255, 220, 80, "backing services");
+    const shared = g(s6);
+    box(shared, 490, 255, 240, 80, "one mobile BFF", "shared by both teams", { stroke: C.red, size: 16 });
+    arrow(shared, 326, 195, 484, 283);
+    arrow(shared, 326, 395, 484, 307);
+    arrow(shared, 736, 295, 914, 295);
+    const queue = ["iOS: widget data", "Android: new alerts", "iOS: ship on Friday"].map((s, i) => chip(s6, 495, 205 - i * 40, 230, s));
+    const pain = txt(s6, 610, 375, "a queue, a compromise, wider testing", { anchor: "middle", fill: C.red, size: 14 });
+    const split = ["iOS BFF", "Android BFF"].map((s, i) => box(s6, 490, 150 + i * 210, 240, 80, s, "fitted to one app", { stroke: C.green, size: 16 }));
+    split.forEach((b, i) => gsap.set(b, { y: i ? -105 : 105 }));
+    const links6 = [arrow(s6, 326, 190, 484, 190), arrow(s6, 326, 400, 484, 400), arrow(s6, 736, 190, 914, 280), arrow(s6, 736, 400, 914, 310)];
+    const bounds = ["owned by the iOS team", "owned by the Android team"].map((s, i) => {
+      const o = g(s6), y = 122 + i * 210;
+      rect(o, 62, y, 696, 130, { fill: "none", stroke: C.green, rx: 14 }).setAttribute("stroke-dasharray", "7 6");
+      txt(o, 76, y - 8, s, { size: 13, fill: C.green, weight: 600 });
+      return o;
+    });
+    hide(teams, sv6, shared, queue, pain, split, links6, bounds);
+
+    /* ---------- scene 7: isolation ---------- */
+    const s7 = g();
+    const c7 = clientNames.map((s, i) => box(s7, 50, rows[i], 220, 76, s));
+    const b7 = bffNames.map((s, i) => box(s7, 520, rows[i], 240, 76, s, "", { size: 16 }));
+    const in7 = rows.map((y) => arrow(s7, 276, y + 38, 514, y + 38));
+    const sv7 = box(s7, 930, 105, 210, 336, "backing services");
+    const out7 = rows.map((y) => arrow(s7, 766, y + 38, 924, y + 38));
+    const state = [["still serving", C.green, 0], ["✕ down", C.red, 1], ["still serving", C.green, 2]]
+      .map(([s, c, i]) => txt(s7, 640, rows[i] + 98, s, { anchor: "middle", fill: c, size: 14, weight: 600 }));
+    const svcDown = txt(s7, 1035, 310, "✕ health data down", { anchor: "middle", fill: C.red, size: 14, weight: 600 });
+    const replies = [["“please retry”", 0], ["cached status", 1]]
+      .map(([s, i]) => txt(s7, 393, rows[i] + 26, s, { anchor: "middle", fill: C.yellow, size: 14, weight: 600 }));
+    const own = txt(s7, 600, 515, "each BFF: own releases, own reliability targets, own error handling", { anchor: "middle", fill: C.muted });
+    hide(c7, b7, in7, sv7, out7, state, svcDown, replies, own);
+
+    /* ---------- scene 8: the price ---------- */
+    const s8 = g();
+    const hop1 = g(s8);
+    txt(hop1, 60, 100, "one backend: 1 hop", { fill: C.muted, size: 14 });
+    box(hop1, 60, 110, 120, 44, "client");
+    arrow(hop1, 186, 132, 494, 132);
+    box(hop1, 500, 110, 140, 44, "backend");
+    const hop2 = g(s8);
+    txt(hop2, 60, 190, "with a BFF: 2 hops", { fill: C.yellow, size: 14 });
+    box(hop2, 60, 200, 120, 44, "client");
+    arrow(hop2, 186, 222, 274, 222);
+    box(hop2, 280, 200, 120, 44, "BFF", "", { stroke: C.yellow });
+    arrow(hop2, 406, 222, 494, 222);
+    box(hop2, 500, 200, 140, 44, "services");
+    const stars = g(s8);
+    txt(stars, 730, 100, "the book’s stars, without → with", { fill: C.muted, size: 14 });
+    [["availability", "★☆☆☆☆", "★★★★★", C.green], ["responsiveness", "★★★★☆", "★★★☆☆", C.red], ["reusability", "★★★★★", "★★☆☆☆", C.red]]
+      .forEach(([name, a, b, c], i) => {
+        const y = 140 + i * 40;
+        txt(stars, 730, y, name);
+        txt(stars, 890, y, a, { size: 17, fill: C.muted });
+        txt(stars, 992, y, "→", { fill: C.muted });
+        txt(stars, 1020, y, b, { size: 17, fill: c });
+      });
+    const billHead = g(s8);
+    line(billHead, 60, 275, 1140, 275, { stroke: C.line });
+    txt(billHead, 60, 310, "what you run", { weight: 600 });
+    txt(billHead, 345, 310, "one backend", { anchor: "middle", fill: C.muted, size: 14 });
+    txt(billHead, 620, 310, "three BFFs", { anchor: "middle", fill: C.yellow, size: 14 });
+    const items = ["deploy pipeline", "monitoring dashboards", "incident playbook", "compute, load balancer"];
+    const single = items.map((s, i) => {
+      const o = g(s8), y = 325 + i * 46;
+      txt(o, 60, y + 22, s, { size: 14 });
+      chip(o, 300, y, 90, "1", { h: 34 });
+      return o;
+    });
+    const triple = items.flatMap((s, i) => ["web", "phone", "partner"].map((n, j) =>
+      chip(s8, 470 + j * 102, 325 + i * 46, 96, n, { h: 34, stroke: C.yellow })));
+    const cheap = para(s8, 830, 350, 300, "Small team, simple clients: one backend may cost less. Large, specialised teams often earn the bill back in speed.", { size: 15 });
+    hide(hop1, hop2, stars, billHead, single, triple, cheap);
+
+    /* ---------- scene 9: copies and drift ---------- */
+    const s9 = g();
+    const tops = bffNames.map((s, i) => {
+      const o = g(s9), x = 60 + i * 380;
+      const r = rect(o, x, 90, 320, 90);
+      txt(o, x + 160, 124, s, { anchor: "middle", weight: 600, size: 16 });
+      return { o, r, x };
+    });
+    const v1 = tops.map((t) => txt(s9, t.x + 160, 156, "permission check: old", { anchor: "middle", size: 14, fill: C.muted }));
+    const v2 = tops.slice(0, 2).map((t) => txt(s9, t.x + 160, 156, "permission check: fixed", { anchor: "middle", size: 14, fill: C.green }));
+    const stale = txt(s9, 980, 205, "drift: the hole is still open here", { anchor: "middle", fill: C.red, size: 14, weight: 600 });
+    const ways = [["accept the copies", "Teams stay fully independent.", "More upkeep, and copies drift apart."],
+                  ["shared library", "Written once.", "BFFs are coupled through it, must track versions and use languages it supports."],
+                  ["shared service", "No copies inside the BFFs.", "One more service to build and run, and someone has to own it."]]
+      .map(([t, plus, minus], i) => {
+        const o = g(s9), x = 60 + i * 380;
+        rect(o, x, 240, 320, 240);
+        txt(o, x + 20, 276, t, { weight: 600, size: 17 });
+        txt(o, x + 20, 312, "you get", { size: 13, fill: C.green, weight: 600 });
+        para(o, x + 20, 336, 280, plus);
+        txt(o, x + 20, 388, "you pay", { size: 13, fill: C.red, weight: 600 });
+        para(o, x + 20, 412, 280, minus);
+        return o;
+      });
+    hide(tops.map((t) => t.o), v1, v2, stale, ways);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const s10 = g();
+    const recap = [["one backend per client", false], ["owned by that client’s team", true], ["adapter only, rules stay below", false]].map(([s, hot], i) => {
+      const o = g(s10), x = 100 + i * 345;
+      rect(o, x, 96, 310, 62, { stroke: hot ? C.yellow : C.line, sw: hot ? 2.5 : 1.5 });
+      txt(o, x + 155, 133, s, { anchor: "middle", size: 17, weight: hot ? 600 : 400, fill: hot ? C.yellow : C.ink });
+      if (i) arrow(o, x - 31, 127, x - 5, 127);
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to([phone, api], { autoAlpha: 1 }, "<");
+    calls.forEach((c, i) => {
+      tl.to(c.o, { autoAlpha: 1, duration: 0.4 }, "+=0.35")
+        .to(charge, { attr: { width: 102 - (i + 1) * 22 }, fill: i > 1 ? C.red : C.yellow, duration: 0.4 }, "<");
+    });
+    tl.to(calls[3].a.querySelector("line"), { stroke: C.red, attr: { "stroke-dasharray": "7 7" }, duration: 0.3 }, "+=0.5")
+      .to(calls[3].a.querySelector("polygon"), { fill: C.red, duration: 0.3 }, "<")
+      .to(lost, { autoAlpha: 1 }, "<");
+
+    step();
+    tl.to(s0, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([...c1, mono, ...a1], { autoAlpha: 1, duration: 0.3, stagger: 0.07 })
+      .to(ifs, { autoAlpha: 1, duration: 0.3, stagger: 0.25 })
+      .to(logHead, { autoAlpha: 1, duration: 0.3 })
+      .to(backlog, { autoAlpha: 1, duration: 0.25, stagger: 0.2 }, "<")
+      .to(c1.map((b) => b._rect), { stroke: C.yellow, duration: 0.4 }, "+=0.3")
+      .to(lcd, { autoAlpha: 1 }, "<");
+
+    step();
+    tl.to(s1, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([...c2, old, svc], { autoAlpha: 1, duration: 0.3, stagger: 0.07 })
+      .to(old, { autoAlpha: 0, duration: 0.4 }, "+=0.7")
+      .to(bffs, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(bffs, { y: 0, duration: 1, ease: "power2.inOut" })
+      .to([...inA, ...outA], { autoAlpha: 1, duration: 0.3, stagger: 0.08 })
+      .to(proto, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(s2, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([ph3, b3, ...sv3, link], { autoAlpha: 1, duration: 0.3, stagger: 0.06 })
+      .to(ask, { autoAlpha: 1 })
+      .to(fan, { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "+=0.5")
+      .to(facts, { autoAlpha: 1, duration: 0.3, stagger: 0.25 }, "+=0.2")
+      .to(answer, { autoAlpha: 1 }, "+=0.5")
+      .to(count, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(s3, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([shell, owner, ownerText], { autoAlpha: 1 })
+      .to(duties, { autoAlpha: 1, duration: 0.3, stagger: 0.22 })
+      .to(rule, { autoAlpha: 1 }, "+=0.3")
+      .to(rule._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "+=0.3")
+      .to(nope, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(rule, { x: 600, y: -120, duration: 1, ease: "power2.inOut" }, "+=0.7")
+      .to(rule._rect, { stroke: C.green, fill: C.greenBg, duration: 0.3 });
+
+    step();
+    tl.to(s4, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([...c5, ...b5, sv5, ...in5, ...out5], { autoAlpha: 1, duration: 0.3, stagger: 0.04 })
+      .to(how, { autoAlpha: 1, duration: 0.35, stagger: 0.55 })
+      .to(native, { autoAlpha: 1, duration: 0.3 }, "-=0.6")
+      .to(gloss, { autoAlpha: 1, duration: 0.3 });
+    dots.slice(0, 3).forEach((d, i) => {
+      tl.to(d, { autoAlpha: 1, duration: 0.05 }, i ? "<0.2" : "+=0.2")
+        .to(d, { attr: { cx: 556 }, duration: 0.6, ease: "none" }, "<")
+        .to(d, { autoAlpha: 0, duration: 0.1 }, ">");
+      if (i < 2) tl.to({}, { duration: 0.01 }, "<-0.45");
+    });
+    tl.to(dots[3], { autoAlpha: 1, duration: 0.05 }, "+=0.1")
+      .to(dots[3], { attr: { cx: 470 }, duration: 0.45, ease: "none" })
+      .to(dots[3], { fill: C.red, duration: 0.2 })
+      .to(over, { autoAlpha: 1, duration: 0.3 }, "<");
+
+    step();
+    tl.to(s5, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([...teams, sv6, shared], { autoAlpha: 1, duration: 0.3, stagger: 0.08 })
+      .to(queue, { autoAlpha: 1, duration: 0.3, stagger: 0.3 })
+      .to(pain, { autoAlpha: 1, duration: 0.3 })
+      .to([shared, ...queue, pain], { autoAlpha: 0, duration: 0.4 }, "+=1.1")
+      .to(split, { autoAlpha: 1, duration: 0.2 }, "<")
+      .to(split, { y: 0, duration: 0.8, ease: "power2.inOut" })
+      .to(links6, { autoAlpha: 1, duration: 0.3 })
+      .to(bounds, { autoAlpha: 1, stagger: 0.25 });
+
+    step();
+    tl.to(s6, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([...c7, ...b7, sv7, ...in7, ...out7], { autoAlpha: 1, duration: 0.3, stagger: 0.04 })
+      .to(sv7._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "+=0.3")
+      .to(svcDown, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(replies, { autoAlpha: 1, duration: 0.3, stagger: 0.4 }, "+=0.2")
+      .to([svcDown, ...replies], { autoAlpha: 0, duration: 0.3 }, "+=1.2")
+      .to(sv7._rect, { stroke: C.line, fill: C.panel, duration: 0.3 }, "<")
+      .to(b7[1]._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "+=0.2")
+      .to(state[1], { autoAlpha: 1, duration: 0.3 }, "<")
+      .to([b7[0]._rect, b7[2]._rect], { stroke: C.green, duration: 0.3 }, "+=0.3")
+      .to([state[0], state[2]], { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(own, { autoAlpha: 1, duration: 0.3 });
+
+    step();
+    tl.to(s7, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(hop1, { autoAlpha: 1 })
+      .to(hop2, { autoAlpha: 1 }, "+=0.3")
+      .to(stars, { autoAlpha: 1 }, "+=0.3")
+      .to([billHead, ...single], { autoAlpha: 1, duration: 0.3, stagger: 0.08 }, "+=0.4")
+      .to(triple, { autoAlpha: 1, duration: 0.25, stagger: 0.12 })
+      .to(cheap, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(s8, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([...tops.map((t) => t.o), ...v1], { autoAlpha: 1, duration: 0.3, stagger: 0.05 })
+      .to(v1.slice(0, 2), { autoAlpha: 0, duration: 0.3 }, "+=0.6")
+      .to(v2, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(tops[2].r, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "+=0.3")
+      .to(v1[2], { fill: C.red, duration: 0.3 }, "<")
+      .to(stale, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(ways, { autoAlpha: 1, stagger: 0.7 }, "+=0.4");
+
+    step();
+    tl.to(s9, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 });
+  },
+});
+</script>
+</body>
+</html>

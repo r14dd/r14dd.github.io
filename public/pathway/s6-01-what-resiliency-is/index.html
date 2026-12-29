@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What resiliency is</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s6-01-what-resiliency-is",
+  minutes: 6,
+  credit: "After Newman, Building Resilient Distributed Systems, ch. 1. The helpdesk assistant and payment tool examples are invented.",
+  steps: [
+    { title: "A computer you never heard of",
+      text: "Staff ask the helpdesk assistant to open a ticket and get an endless spinner. Your code is fine. A directory server you never knew about has died. Computers talking over a network form a <em>distributed system</em>, and this is one way they fail." },
+    { title: "Resiliency: three abilities",
+      text: "A resilient system rides out trouble, gets back up when knocked down, and keeps changing as its circumstances do. It matters because work now runs on software: in late 2025, outages at AWS and Cloudflare took down systems and major sites around the world." },
+    { title: "People are part of the system",
+      text: "Code and machines are only part of it. People build, run and use the system, inside a culture and under laws. Where raising a safety worry is punished, faults that could have been caught reach users. People plus technology make a <em>sociotechnical</em> system." },
+    { title: "Three golden rules",
+      text: "Besides the fallacies you met earlier, this book has three rules of its own. Sending information takes time. Some calls will not get through. CPU, memory, bandwidth, GPUs and money all run out. For resiliency, the second is arguably the worst headache." },
+    { title: "Failure is inevitable",
+      text: "Say a part has a 1% chance of breaking today. With three such parts, the chance of some failure is just under 3%. Keep adding machines, services, network gear and people, and it heads towards certain. So build to keep working through it." },
+    { title: "From fewer wrongs to more rights",
+      text: "Old safety thinking, <em>Safety-I</em>, aims for as few failures as possible. <em>Safety-II</em> aims for as much as possible to go right, even as conditions vary. It contains the first. <em>Resilience engineering</em> is the discipline that delivers it." },
+    { title: "For expected trouble: absorb or recover",
+      text: "David Woods names four concepts. Two mostly deal with what you can foresee. <em>Robustness</em> absorbs it: retry a call, or drop a minor feature to save the main one. <em>Rebound</em> is recovery after a bad event, prepared before the stress of an outage." },
+    { title: "For surprise: graceful extensibility",
+      text: "<em>Graceful extensibility</em> is how well you cope with the unexpected. Automation cannot handle surprise. People with skill and freedom to act can. Cut them, bind them to strict rules, or let them lose track of how it works, and the system turns brittle." },
+    { title: "For the long run: sustained adaptability",
+      text: "<em>Sustained adaptability</em> means never assuming you are done: a good record says little about the future. People share freely without fear, study surprises and change how they work. It is a continuing investment that takes time away from features." },
+    { title: "How resilient do you need to be?",
+      text: "Resiliency is not a yes or no. More of it costs money, engineer time or convenience, so weigh that against the harm a failure does. And say which faults you can handle: \"fault tolerant\" alone says little. The rest of this stage brings the patterns." },
+    { title: "What to remember",
+      text: "Parts will fail, so aim for things to keep going right. Absorb what you expect, recover from what gets through, stretch for surprises and keep learning. How far to go is a trade-off between cost and harm." },
+  ],
+  quiz: [
+    { q: "Something happens that no playbook covers. What helps most?",
+      options: ["People with skill and room to decide", "Replacing the on-call team with scripts", "A stricter set of rules"], answer: 0,
+      why: "Automation and fixed rules run out where the surprise begins." },
+    { q: "What does Safety-II add to preventing failures?",
+      options: ["A promise that nothing will break", "Fewer people in the loop", "Aiming for as much as possible to go right"], answer: 2,
+      why: "Preventing failures stays useful, as one part of a wider goal." },
+    { q: "Your system keeps gaining parts. What should the design assume?",
+      options: ["Careful work can prevent every failure", "Something will fail, so keep working", "Only the hardware is likely to fail"], answer: 1,
+      why: "More parts make some failure on a given day ever more likely." },
+    { q: "A vendor says its service is fault tolerant. Your reply?",
+      options: ["Accept it and move on", "Buy a second copy to be sure", "Ask which faults, and to what degree"], answer: 2,
+      why: "A network timeout and a lost data centre are very different faults." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, prepDraw, tl, step }) {
+    const path = (parent, d, color, sw = 3) =>
+      prepDraw(el("path", { d, fill: "none", stroke: color, "stroke-width": sw, "stroke-linecap": "round", "stroke-linejoin": "round" }, parent));
+    const dot = (parent, cx, cy, fill) => el("circle", { cx, cy, r: 8, fill }, parent);
+
+    /* ---------- scene 0: the hidden dependency ---------- */
+    const sHidden = g();
+    const known = rect(sHidden, 50, 108, 830, 390, { fill: "none", rx: 14 });
+    known.setAttribute("stroke-dasharray", "8 6");
+    const knownLabel = txt(sHidden, 66, 96, "what your team knows about", { fill: C.muted });
+    const browser = box(sHidden, 80, 265, 180, 80, "staff browser", "open me a ticket");
+    const backend = box(sHidden, 370, 265, 200, 80, "assistant backend", "your code", { stroke: C.blue });
+    const model = box(sHidden, 660, 135, 190, 70, "model server", "answering", { stroke: C.green });
+    const search = box(sHidden, 660, 270, 190, 70, "search index", "answering", { stroke: C.green });
+    const tickets = box(sHidden, 660, 405, 190, 70, "ticket system", "another team's");
+    const wires = [arrow(sHidden, 266, 305, 364, 305), arrow(sHidden, 574, 288, 654, 180),
+                   arrow(sHidden, 574, 305, 654, 305), arrow(sHidden, 574, 322, 654, 430)];
+    const hidden = g(sHidden);
+    const hiddenWire = arrow(hidden, 854, 440, 934, 440);
+    const directory = box(hidden, 940, 405, 200, 70, "directory server", "never on your diagram");
+    const dead = txt(hidden, 1040, 508, "✕ stopped answering", { anchor: "middle", fill: C.red, weight: 600 });
+    const spin = txt(sHidden, 170, 376, "spinner, forever", { anchor: "middle", fill: C.red, weight: 600 });
+    hide(known, knownLabel, browser, backend, model, search, tickets, wires, hidden, dead, spin);
+
+    /* ---------- scene 1: the three abilities, as one line over time ---------- */
+    const sDef = g();
+    const axis = g(sDef);
+    line(axis, 80, 420, 1140, 420, { stroke: C.line });
+    txt(axis, 1140, 442, "time", { anchor: "end", size: 13, fill: C.muted });
+    txt(axis, 80, 140, "how well the helpdesk assistant serves staff", { fill: C.muted });
+    const need = g(sDef);
+    line(need, 80, 232, 790, 232, { stroke: C.muted, dash: "6 6" });
+    txt(need, 80, 216, "what staff need", { size: 13, fill: C.muted });
+    const need2 = g(sDef);
+    line(need2, 790, 232, 850, 172, { stroke: C.yellow, dash: "6 6" });
+    line(need2, 850, 172, 1140, 172, { stroke: C.yellow, dash: "6 6" });
+    txt(need2, 1140, 154, "their needs change", { anchor: "end", size: 13, fill: C.yellow });
+    const run1 = path(sDef, "M80 232 L260 232 L280 244 L300 232 L430 232", C.green);
+    const run2 = path(sDef, "M430 232 L480 232 L520 372 L600 372 L690 232 L800 232", C.green);
+    const run3 = path(sDef, "M800 232 L860 232 L950 172 L1140 172", C.green);
+    const hit1 = g(sDef);
+    arrow(hit1, 280, 172, 280, 226, C.red);
+    txt(hit1, 280, 164, "a small fault", { anchor: "middle", size: 13, fill: C.red });
+    const hit2 = g(sDef);
+    arrow(hit2, 500, 172, 500, 260, C.red);
+    txt(hit2, 500, 164, "a knockdown", { anchor: "middle", size: 13, fill: C.red });
+    const abil = [[255, "withstand", "rides it out"], [590, "recover", "gets back up"], [965, "keep evolving", "changes with the times"]].map(([x, a, b]) => {
+      const o = g(sDef);
+      txt(o, x, 478, a, { anchor: "middle", size: 20, weight: 600 });
+      txt(o, x, 504, b, { anchor: "middle", fill: C.muted });
+      return o;
+    });
+    hide(axis, need, need2, run1, run2, run3, hit1, hit2, abil);
+
+    /* ---------- scene 2: technology and people ---------- */
+    const sSocio = g();
+    const tech = g(sSocio);
+    rect(tech, 60, 82, 520, 108);
+    txt(tech, 80, 112, "technology", { weight: 600 });
+    ["code", "hardware", "cloud services", "AI"].forEach((s, i) => chip(tech, [80, 168, 278, 420][i], 135, [76, 98, 130, 56][i], s));
+    const people = g(sSocio);
+    rect(people, 620, 82, 520, 108);
+    txt(people, 640, 112, "people and society", { weight: 600 });
+    [["those who build, run, use", 640, 200], ["culture", 850, 90], ["law", 950, 60], ["politics", 1020, 100]]
+      .forEach(([s, x, w]) => chip(people, x, 135, w, s));
+    const plus = txt(sSocio, 600, 144, "+", { anchor: "middle", size: 26, weight: 600, fill: C.yellow });
+    const lane = (y, title, color) => {
+      const o = g(sSocio);
+      txt(o, 60, y - 12, title, { fill: color, weight: 600 });
+      box(o, 60, y, 230, 70, "engineer", "spots a risk in a change");
+      line(o, 290, y + 35, 910, y + 35, { stroke: C.line, sw: 2 });
+      o._users = box(o, 910, y, 230, 70, "users");
+      return o;
+    };
+    const bad = lane(260, "raising a worry gets you punished", C.red);
+    const good = lane(422, "raising a worry is welcome", C.green);
+    const silent = txt(sSocio, 320, 282, "says nothing", { size: 13, fill: C.muted });
+    const risk1 = chip(sSocio, 300, 280, 130, "risky change", { stroke: C.yellow, h: 30 });
+    const hurt = txt(sSocio, 1025, 352, "the fault reaches them", { anchor: "middle", size: 13, fill: C.red });
+    const gate = box(sSocio, 535, 428, 130, 58, "raised", "and fixed", { stroke: C.green });
+    const risk2 = chip(sSocio, 300, 442, 130, "risky change", { stroke: C.yellow, h: 30 });
+    const caught = txt(sSocio, 600, 512, "caught before it reaches anyone", { anchor: "middle", size: 13, fill: C.green });
+    hide(tech, people, plus, bad, good, silent, risk1, hurt, gate, risk2, caught);
+
+    /* ---------- scene 3: three golden rules ---------- */
+    const sRules = g();
+    const panels = ["information takes time", "some calls don't get through", "every pool has a bottom"].map((s, i) => {
+      const o = g(sRules), x = 50 + i * 375;
+      rect(o, x, 82, 350, 440);
+      txt(o, x + 175, 118, s, { anchor: "middle", size: 17, weight: 600, fill: i === 1 ? C.yellow : C.ink });
+      return o;
+    });
+    /* rule 1: two copies hear the same news at different moments */
+    const one = g(sRules);
+    box(one, 160, 150, 130, 52, "new policy");
+    line(one, 205, 202, 140, 328);
+    line(one, 245, 202, 310, 328);
+    const copyA = box(one, 80, 330, 120, 66, "copy A", "old");
+    const copyB = box(one, 250, 330, 120, 66, "copy B", "old");
+    const dA = dot(one, 205, 202, C.yellow), dB = dot(one, 245, 202, C.yellow);
+    const newA = txt(sRules, 140, 418, "updated", { anchor: "middle", fill: C.green, size: 13, weight: 600 });
+    const lagB = txt(sRules, 310, 418, "not yet", { anchor: "middle", fill: C.yellow, size: 13, weight: 600 });
+    const foot1 = para(sRules, 225, 462, 310, "Two places can disagree for a while, and a user may see it.", { anchor: "middle", fill: C.muted });
+    /* rule 2: the call stops halfway */
+    const two = g(sRules);
+    box(two, 525, 150, 150, 52, "assistant", null, { stroke: C.blue });
+    line(two, 600, 202, 600, 338);
+    box(two, 525, 340, 150, 52, "ticket system");
+    const dC = dot(two, 600, 202, C.yellow);
+    const cut = txt(sRules, 600, 284, "✕", { anchor: "middle", fill: C.red, size: 34, weight: 700 });
+    const foot2 = para(sRules, 600, 440, 310, "A crashed program, broken hardware, a pulled cable, rabbits chewing the line. You can lower the odds, never to zero.", { anchor: "middle", fill: C.muted });
+    /* rule 3: eight slots, then one request too many */
+    const three = g(sRules);
+    txt(three, 975, 164, "GPU slots on the model server", { anchor: "middle", size: 13, fill: C.muted });
+    const slots = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => rect(three, 867 + (i % 4) * 56, 184 + Math.floor(i / 4) * 56, 48, 48, { rx: 4 }));
+    const extra = chip(sRules, 905, 370, 140, "one more request", { stroke: C.yellow });
+    const refused = txt(sRules, 975, 422, "turned away", { anchor: "middle", fill: C.red, size: 13, weight: 600 });
+    const foot3 = para(sRules, 975, 462, 310, "Turn work away, or risk the whole system. Fast work frees its slot sooner.", { anchor: "middle", fill: C.muted });
+    hide(panels, one, two, three, newA, lagB, foot1, cut, foot2, extra, refused, foot3, dA, dB, dC);
+
+    /* ---------- scene 4: more parts, more certain failure ---------- */
+    const sOdds = g();
+    const cells = [];
+    for (let i = 0; i < 240; i++) cells.push(rect(sOdds, 420 + (i % 24) * 30, 112 + Math.floor(i / 24) * 30, 22, 22, { rx: 3 }));
+    const odds = [["1 part", "1% a day", C.ink], ["3 parts", "just under 3%", C.ink], ["keep adding", "heads towards certain", C.yellow]].map(([a, b, c], i) => {
+      const o = g(sOdds), y = 150 + i * 90;
+      txt(o, 60, y, a, { fill: C.muted });
+      txt(o, 60, y + 30, b, { size: 24, weight: 600, fill: c });
+      return o;
+    });
+    const broken = [31, 89, 140, 198].map((i) => cells[i]);
+    const serving = g(sOdds);
+    rect(serving, 420, 442, 712, 52, { stroke: C.green });
+    txt(serving, 776, 474, "the helpdesk assistant keeps answering while they are swapped", { anchor: "middle", fill: C.green, weight: 600 });
+    hide(cells, odds, serving);
+
+    /* ---------- scene 5: Safety-I inside Safety-II ---------- */
+    const sSafe = g();
+    const outer = g(sSafe);
+    rect(outer, 60, 94, 1080, 346, { stroke: C.green, rx: 16 });
+    txt(outer, 84, 126, "Safety-II: as many things as possible go right", { size: 18, weight: 600, fill: C.green });
+    const inner = g(sSafe);
+    rect(inner, 100, 160, 440, 240, { stroke: C.muted, rx: 12 });
+    txt(inner, 120, 194, "Safety-I: as few things as possible go wrong", { weight: 600 });
+    const stops = ["patch the crash", "buy sturdier hardware", "test before release"].map((s, i) => chip(sSafe, 120, 216 + i * 56, 400, s, { h: 38, size: 15 }));
+    const rights = ["staff get answers while tickets are down", "a heavy Monday still goes fine", "someone solves a case nobody planned for"]
+      .map((s, i) => chip(sSafe, 600, 216 + i * 56, 500, s, { h: 38, size: 15, stroke: C.green }));
+    const eng = txt(sSafe, 600, 488, "resilience engineering: how you deliver Safety-II", { anchor: "middle", size: 17, weight: 600, fill: C.yellow });
+    hide(outer, inner, stops, rights, eng);
+
+    /* ---------- scene 6: robustness and rebound ---------- */
+    const sExp = g();
+    const side = (x, title, sub) => {
+      const o = g(sExp);
+      txt(o, x, 100, title, { size: 20, weight: 600 });
+      txt(o, x, 126, sub, { fill: C.muted });
+      line(o, x, 252, x + 500, 252, { stroke: C.line });
+      return o;
+    };
+    const rob = side(60, "Robustness", "absorb it: service holds"), reb = side(640, "Rebound", "recover: service dips, then returns");
+    const robLine = path(sExp, "M60 188 L560 188", C.green);
+    const rebLine = path(sExp, "M640 188 L770 188 L810 240 L900 240 L980 188 L1140 188", C.green);
+    const robHit = g(sExp);
+    arrow(robHit, 310, 142, 310, 180, C.red);
+    txt(robHit, 322, 158, "a machine dies", { size: 13, fill: C.red });
+    const rebHit = g(sExp);
+    arrow(rebHit, 790, 142, 790, 200, C.red);
+    txt(rebHit, 802, 158, "an outage", { size: 13, fill: C.red });
+    const robDo = ["start a replacement machine", "retry the failed call", "pause ticket creation, keep answering", "name a backup for the on-call person"]
+      .map((s, i) => chip(sExp, 60, 276 + i * 46, 500, s, { h: 36, size: 15 }));
+    const rebDo = ["keep backups, and test them", "write a playbook for known failures", "agree who leads when it happens", "make failed parts quick to swap"]
+      .map((s, i) => chip(sExp, 640, 276 + i * 46, 500, s, { h: 36, size: 15 }));
+    const price = txt(sExp, 600, 506, "Every safeguard adds complexity, which can break in new ways.", { anchor: "middle", fill: C.orange, weight: 600 });
+    hide(rob, reb, robLine, rebLine, robHit, rebHit, robDo, rebDo, price);
+
+    /* ---------- scene 7: graceful extensibility ---------- */
+    const sExt = g();
+    const plan = rect(sExt, 60, 118, 500, 310, { fill: "none", stroke: C.green, rx: 16 });
+    const planLabel = txt(sExt, 60, 102, "what you can cope with", { fill: C.green, weight: 600 });
+    const expected = ["a disk dies", "the network drops", "traffic spikes"].map((s, i) => chip(sExt, 100, 160 + i * 84, 250, s, { h: 40, size: 15 }));
+    const surprise = g(sExt);
+    const sBoxR = rect(surprise, 740, 180, 340, 156, { stroke: C.red, sw: 2 });
+    txt(surprise, 760, 214, "nobody saw this coming", { weight: 600 });
+    para(surprise, 760, 246, 300, "The bank reorganises overnight. Half the help articles now point to teams that no longer exist.", { fill: C.muted });
+    const script = g(sExt);
+    txt(script, 60, 474, "✕ automation: it has no step for this", { fill: C.red, weight: 600 });
+    const humans = g(sExt);
+    txt(humans, 640, 474, "✓ people with skill and authority adapt", { fill: C.green, weight: 600 });
+    const flat = txt(sExt, 640, 502, "spreading responsibility often helps here", { fill: C.muted, size: 13 });
+    hide(plan, planLabel, expected, surprise, script, humans, flat);
+
+    /* ---------- scene 8: sustained adaptability, a loop that never ends ---------- */
+    const sAdapt = g();
+    const nodes = [[470, 86, "something surprises you"], [800, 223, "share it openly, no fear"], [470, 360, "dig out the lesson"], [140, 223, "change how you work"]]
+      .map(([x, y, s]) => box(sAdapt, x, y, 260, 62, s));
+    const links = [arrow(sAdapt, 736, 130, 850, 217), arrow(sAdapt, 850, 291, 736, 385),
+                   arrow(sAdapt, 464, 385, 350, 291), arrow(sAdapt, 350, 217, 464, 130)];
+    const token = dot(sAdapt, 600, 165, C.yellow);
+    const never = txt(sAdapt, 600, 262, "never finished", { anchor: "middle", size: 22, weight: 600, fill: C.yellow });
+    const balance = g(sAdapt);
+    line(balance, 320, 486, 880, 486, { stroke: C.line, sw: 4 });
+    txt(balance, 300, 491, "features now", { anchor: "end" });
+    txt(balance, 900, 491, "adapting for later");
+    txt(balance, 600, 526, "the balance point keeps moving", { anchor: "middle", size: 13, fill: C.muted });
+    const knob = el("circle", { cx: 600, cy: 486, r: 11, fill: C.yellow }, balance);
+    hide(nodes, links, token, never, balance);
+
+    /* ---------- scene 9: how much ---------- */
+    const sMuch = g();
+    const costTitle = txt(sMuch, 60, 100, "what more resiliency can cost", { fill: C.orange, weight: 600 });
+    const costs = [["redundant hardware", 60, 210], ["experienced people on call", 290, 250], ["time not spent on features", 560, 250], ["a clunkier work phone", 830, 210]]
+      .map(([s, x, w]) => chip(sMuch, x, 116, w, s, { h: 36, size: 14, stroke: C.orange }));
+    const dial = g(sMuch);
+    line(dial, 80, 292, 1120, 292, { stroke: C.muted, sw: 3 });
+    txt(dial, 80, 270, "less resilient", { fill: C.muted });
+    txt(dial, 1120, 270, "more resilient", { anchor: "end", fill: C.muted });
+    const mark = (title, sub, color) => {
+      const o = g(sMuch);
+      el("circle", { cx: 200, cy: 292, r: 12, fill: color }, o);
+      txt(o, 200, 338, title, { anchor: "middle", weight: 600, fill: color });
+      txt(o, 200, 362, sub, { anchor: "middle", size: 13, fill: C.muted });
+      return o;
+    };
+    const help = mark("helpdesk assistant", "a lost ticket gets filed again", C.blue);
+    const pay = mark("payment release tool", "a wrong payment hurts customers", C.yellow);
+    const vague = g(sMuch);
+    rect(vague, 250, 412, 700, 100);
+    txt(vague, 600, 446, "“Our system is fault tolerant.”", { anchor: "middle", size: 17, weight: 600 });
+    txt(vague, 600, 482, "To which faults? A network timeout, or a whole data centre?", { anchor: "middle", fill: C.yellow });
+    hide(costTitle, costs, dial, help, pay, vague);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["Robustness", "absorb the expected"], ["Rebound", "recover afterwards"], ["Graceful extensibility", "cope with surprise"], ["Sustained adaptability", "keep learning"]]
+      .map(([a, b], i) => box(sRecap, 60 + i * 275, 86, 255, 66, a, b, { size: 16, subSize: 13 }));
+    const moral = txt(sRecap, 600, 186, "Failure is certain enough to plan for. How much you prepare is a trade-off.", { anchor: "middle", fill: C.yellow, weight: 600 });
+    hide(recap, moral);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to([knownLabel, known, browser], { autoAlpha: 1 }, "<")
+      .to([wires[0], backend], { autoAlpha: 1, duration: 0.3 })
+      .to([...wires.slice(1), model, search, tickets], { autoAlpha: 1, duration: 0.3 })
+      .to(hidden, { autoAlpha: 1 }, "+=0.6")
+      .to(directory._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "+=0.3")
+      .to(dead, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(tickets._rect, { stroke: C.red, duration: 0.3 }, "+=0.2")
+      .to(backend._rect, { stroke: C.red, duration: 0.3 }, "+=0.2")
+      .to(browser._rect, { stroke: C.red, duration: 0.3 }, "+=0.2")
+      .to(spin, { autoAlpha: 1 });
+
+    step();
+    tl.to(sHidden, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([axis, need], { autoAlpha: 1 })
+      .set(run1, { autoAlpha: 1 })
+      .to(run1, { strokeDashoffset: 0, duration: 1, ease: "none" })
+      .to(hit1, { autoAlpha: 1, duration: 0.3 }, "<0.3")
+      .to(abil[0], { autoAlpha: 1, duration: 0.3 }, ">-0.2")
+      .set(run2, { autoAlpha: 1 })
+      .to(run2, { strokeDashoffset: 0, duration: 1.4, ease: "none" })
+      .to(hit2, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(abil[1], { autoAlpha: 1, duration: 0.3 }, ">-0.2")
+      .to(need2, { autoAlpha: 1, duration: 0.4 })
+      .set(run3, { autoAlpha: 1 })
+      .to(run3, { strokeDashoffset: 0, duration: 1, ease: "none" })
+      .to(abil[2], { autoAlpha: 1, duration: 0.3 });
+
+    step();
+    tl.to(sDef, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(tech, { autoAlpha: 1 })
+      .to([plus, people], { autoAlpha: 1, stagger: 0.15 })
+      .to([bad, risk1, silent], { autoAlpha: 1 }, "+=0.3")
+      .to(risk1, { x: 476, duration: 1.2, ease: "power1.inOut" })
+      .to([risk1._rect, bad._users._rect], { stroke: C.red, fill: C.redBg, duration: 0.3 })
+      .to(hurt, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to([good, risk2], { autoAlpha: 1 }, "+=0.3")
+      .to(gate, { autoAlpha: 1, duration: 0.3 })
+      .to(risk2, { x: 100, duration: 0.6, ease: "power1.out" })
+      .to(risk2._rect, { stroke: C.green, fill: C.greenBg, duration: 0.3 })
+      .to(caught, { autoAlpha: 1, duration: 0.3 }, "<");
+
+    step();
+    tl.to(sSocio, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([panels[0], one], { autoAlpha: 1 })
+      .set([dA, dB], { autoAlpha: 1 })
+      .to(dA, { attr: { cx: 140, cy: 328 }, duration: 0.5, ease: "none" })
+      .to(dB, { attr: { cx: 310, cy: 328 }, duration: 1.4, ease: "none" }, "<")
+      .to(copyA._rect, { stroke: C.green, duration: 0.2 }, "<0.5")
+      .set(copyA._sub, { textContent: "new" }, "<")
+      .to([newA, lagB], { autoAlpha: 1, duration: 0.2 }, "<")
+      .to(foot1, { autoAlpha: 1 })
+      .to([panels[1], two], { autoAlpha: 1 })
+      .set(dC, { autoAlpha: 1 })
+      .to(dC, { attr: { cy: 258 }, duration: 0.6, ease: "none" })
+      .to(dC, { fill: C.red, duration: 0.15 })
+      .to([cut, foot2], { autoAlpha: 1, duration: 0.3 }, "<")
+      .to([panels[2], three], { autoAlpha: 1 }, "+=0.3")
+      .to(slots, { fill: C.blue, duration: 0.1, stagger: 0.09 })
+      .to(extra, { autoAlpha: 1, duration: 0.3 })
+      .to(extra._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "+=0.2")
+      .to([refused, foot3], { autoAlpha: 1, duration: 0.3 }, "<");
+
+    step();
+    tl.to(sRules, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([cells[0], odds[0]], { autoAlpha: 1 })
+      .to([cells[1], cells[2], odds[1]], { autoAlpha: 1 }, "+=0.5")
+      .to(cells.slice(3), { autoAlpha: 1, duration: 0.2, stagger: 0.006 }, "+=0.5")
+      .to(odds[2], { autoAlpha: 1 }, "<0.6")
+      .to(broken, { fill: C.redBg, stroke: C.red, duration: 0.3, stagger: 0.25 }, "+=0.2")
+      .to(serving, { autoAlpha: 1 })
+      .to(broken, { fill: C.greenBg, stroke: C.green, duration: 0.3, stagger: 0.25 }, "+=0.3");
+
+    step();
+    tl.to(sOdds, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(inner, { autoAlpha: 1 })
+      .to(stops, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(outer, { autoAlpha: 1 }, "+=0.5")
+      .to(rights, { autoAlpha: 1, duration: 0.3, stagger: 0.3 })
+      .to(eng, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sSafe, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(rob, { autoAlpha: 1, duration: 0.3 })
+      .set(robLine, { autoAlpha: 1 })
+      .to(robLine, { strokeDashoffset: 0, duration: 0.8, ease: "none" })
+      .to(robHit, { autoAlpha: 1, duration: 0.3 }, "<0.3")
+      .to(robDo, { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(reb, { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .set(rebLine, { autoAlpha: 1 })
+      .to(rebLine, { strokeDashoffset: 0, duration: 1, ease: "none" })
+      .to(rebHit, { autoAlpha: 1, duration: 0.3 }, "<0.2")
+      .to(rebDo, { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(price, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sExp, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([plan, planLabel], { autoAlpha: 1 })
+      .to(expected, { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(surprise, { autoAlpha: 1 }, "+=0.3")
+      .to(script, { autoAlpha: 1 }, "+=0.5")
+      .to(humans, { autoAlpha: 1 }, "+=0.6")
+      .to(plan, { attr: { width: 1060 }, duration: 1.2, ease: "power2.inOut" })
+      .to(sBoxR, { stroke: C.green, fill: C.greenBg, duration: 0.3 })
+      .to(flat, { autoAlpha: 1, duration: 0.3 });
+
+    step();
+    tl.to(sExt, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(nodes[0], { autoAlpha: 1, duration: 0.3 })
+      .to([links[0], nodes[1]], { autoAlpha: 1, duration: 0.3 })
+      .to([links[1], nodes[2]], { autoAlpha: 1, duration: 0.3 })
+      .to([links[2], nodes[3]], { autoAlpha: 1, duration: 0.3 })
+      .to([links[3], never], { autoAlpha: 1, duration: 0.3 })
+      .set(token, { autoAlpha: 1 })
+      .to(token, { attr: { cx: 770, cy: 254 }, duration: 0.4, ease: "none" })
+      .to(token, { attr: { cx: 600, cy: 343 }, duration: 0.4, ease: "none" })
+      .to(token, { attr: { cx: 430, cy: 254 }, duration: 0.4, ease: "none" })
+      .to(token, { attr: { cx: 600, cy: 165 }, duration: 0.4, ease: "none" })
+      .to(token, { autoAlpha: 0, duration: 0.2 })
+      .to(balance, { autoAlpha: 1, duration: 0.3 })
+      .to(knob, { attr: { cx: 430 }, duration: 0.6, ease: "power1.inOut" })
+      .to(knob, { attr: { cx: 700 }, duration: 0.8, ease: "power1.inOut" });
+
+    step();
+    tl.to(sAdapt, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([costTitle, ...costs], { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(dial, { autoAlpha: 1 })
+      .to([help, pay], { autoAlpha: 1, duration: 0.3 })
+      .to(help, { x: 220, duration: 0.9, ease: "power2.inOut" })
+      .to(pay, { x: 700, duration: 1.3, ease: "power2.inOut" }, "<")
+      .to(vague, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(sMuch, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 })
+      .to(moral, { autoAlpha: 1 });
+  },
+});
+</script>
+</body>
+</html>

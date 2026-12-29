@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Improving an agent: accuracy and cost</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s3-11-improving",
+  minutes: 6,
+  credit: "After Shankar & Husain, Evals for AI Engineers, ch. 12. The helpdesk example is invented.",
+  steps: [
+    { title: "A list of failures and a large bill",
+      text: "Error analysis on a bank's helpdesk assistant left a counted list of failures, and the model bill is high. Fix accuracy first, then cost. The loop is the same for both: find the biggest item, make a targeted change, and let your evaluators say whether it helped." },
+    { title: "Low effort: say what you meant",
+      text: "A <em>specification error</em>: the prompt never said what “access” means, so the model made a sensible guess that was wrong. One added line fixes it. Read your worst traces and ask whether the prompt really said what you wanted. These failures are the cheapest to fix." },
+    { title: "Add examples of failures, not your tests",
+      text: "Put two or three input and output pairs in the prompt, aimed at failures you saw. Keep them apart from the CI test cases: copying a test into the prompt raises the score without making the agent better on new inputs. With many examples, fetch the closest ones per query." },
+    { title: "Medium effort: split one big call",
+      text: "When prompt edits are not enough, change how the agent is built. Small steps can each be checked, so a bad answer points to one of them. Here it is search, and retrieval often matters more than the writing. Tune the query, the chunks and the ranking." },
+    { title: "Check the answer before it leaves",
+      text: "A code check, such as a pattern match, is cheap and fast, so it can run on every reply. A second model call that reviews the first, or asking three times and taking the majority, costs more time and money. Save those for the outputs that matter most." },
+    { title: "High effort: change the model",
+      text: "<em>Fine-tuning</em> means continuing to train a ready-made model on your own example inputs and outputs. It needs good labelled data, and then you have to serve and maintain the result. Try it only after the cheaper fixes have failed: it is harder to debug." },
+    { title: "Let the failure pick the fix",
+      text: "Your error analysis already says which lever to pull. A missing rule is a prompt edit, a wrong source is retrieval, a badly formed tool call is the tool description. Exhaust the cheaper option before paying for a heavier one." },
+    { title: "Cost: the smallest model that passes",
+      text: "Once accuracy is good enough, cut the bill. Give each task the smallest model that still passes its evals. A <em>router</em>, a classifier that picks the model up front, sends easy messages to the small one. It has to be reliable: a misrouted message gets no second try." },
+    { title: "Send fewer tokens",
+      text: "You pay for tokens going in and coming out. If several calls read the same long document, have a cheaper model summarise it once and pass on the summary. Keep instructions short, retrieve only the documents you need, and ask for brief output where that is enough." },
+    { title: "Same work, lower price",
+      text: "Providers can reuse work on an identical start of a prompt, so put fixed text first and changing text last. Even a changed space breaks the match from that point on. Work nobody is waiting for can be sent as a <em>batch</em>, which some providers discount." },
+    { title: "What to remember",
+      text: "Accuracy before cost, cheap fixes before heavy ones, and every change proven by your evaluators. The list of counted failures tells you where to start. Now try the four questions." },
+  ],
+  quiz: [
+    { q: "The assistant grants edit rights when people only want to view. First fix?",
+      options: ["Fine-tune on past access requests", "Say in the prompt what “access” means", "Move to a larger model"], answer: 1,
+      why: "It is a specification error, and a prompt edit is the cheapest fix." },
+    { q: "Why keep CI test cases out of the prompt's examples?",
+      options: ["Scores rise while new inputs get no better", "The prompt gets too long to be cached", "Test cases are never realistic enough"], answer: 0,
+      why: "The agent has seen the answers, so the score stops measuring it." },
+    { q: "Your prompt opens with the user's name. What happens to caching?",
+      options: ["Only the name itself is recomputed", "Nothing, since the rules are unchanged", "The shared start breaks, so little is reused"], answer: 2,
+      why: "Reuse stops at the first difference. Put changing text last." },
+    { q: "Which job suits batching?",
+      options: ["A reply to an employee in a live chat", "Scoring yesterday's traces overnight", "A check that runs before a reply is shown"], answer: 1,
+      why: "Batching is for work where nobody is waiting on the answer." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, tl, step }) {
+    const mid = { anchor: "middle" };
+    const small = (o) => Object.assign({ size: 13, fill: C.muted }, o);
+
+    /* ---------- effort marker: stays on stage through the accuracy steps ---------- */
+    const sEffort = g();
+    const effort = ["low", "medium", "high"].map((s, i) => chip(sEffort, 868 + i * 100, 74, 92, s, { h: 26 }));
+    const effortLabel = txt(sEffort, 856, 92, "effort", small({ anchor: "end" }));
+    hide(sEffort);
+
+    /* ---------- scene 0: the failure list and the bill ---------- */
+    const sStart = g();
+    const listHead = txt(sStart, 60, 130, "helpdesk assistant: failed traces, by failure mode", { weight: 600 });
+    const fails = [["grants edit rights when view was meant", 21],
+                   ["answers from last year's VPN page", 14],
+                   ["sends “next Tuesday” to the booking tool", 9],
+                   ["puts tickets in the wrong queue", 6]].map(([s, n], i) => {
+      const gg = g(sStart), y = 180 + i * 64;
+      txt(gg, 60, y, s);
+      const bar = rect(gg, 390, y - 15, n * 9, 20, { fill: C.red, stroke: C.red, rx: 3 });
+      txt(gg, 400 + n * 9, y, String(n), { fill: C.red, weight: 600 });
+      gsap.set(bar, { scaleX: 0, transformOrigin: "0% 50%" });
+      return { g: gg, bar };
+    });
+    const bill = g(sStart);
+    rect(bill, 700, 110, 440, 270);
+    txt(bill, 724, 146, "monthly model bill: too high", { weight: 600, size: 17, fill: C.yellow });
+    ["every message goes to the largest model", "the full travel policy rides along on each call", "nightly scoring is paid at the live price"].forEach((s, i) => {
+      line(bill, 724, 176 + i * 68, 1116, 176 + i * 68, { stroke: C.line });
+      txt(bill, 724, 216 + i * 68, s, { size: 14 });
+    });
+    const order = g(sStart);
+    chip(order, 260, 440, 190, "1. accuracy", { h: 38, size: 15, stroke: C.yellow });
+    arrow(order, 456, 459, 514, 459);
+    chip(order, 520, 440, 190, "2. then cost", { h: 38, size: 15 });
+    const proof = chip(sStart, 730, 440, 320, "evaluators confirm each change", { h: 38, size: 15, stroke: C.green });
+    hide(listHead, fails.map((f) => f.g), bill, order, proof);
+
+    /* ---------- scene 1: the specification error ---------- */
+    const sSpec = g();
+    const ask = g(sSpec);
+    rect(ask, 60, 150, 320, 62);
+    txt(ask, 220, 186, "“get me into the Q3 budget folder”", mid);
+    const sa1 = arrow(sSpec, 386, 181, 474, 181);
+    const bot = box(sSpec, 480, 146, 220, 70, "assistant", "reads the prompt", { stroke: C.blue, size: 16 });
+    const sa2 = arrow(sSpec, 706, 181, 794, 181);
+    const res = g(sSpec);
+    const resRect = rect(res, 800, 150, 340, 62, { stroke: C.red });
+    const bad = txt(res, 970, 186, "granted: view and edit", { anchor: "middle", fill: C.red, weight: 600 });
+    const good = txt(res, 970, 186, "granted: view only", { anchor: "middle", fill: C.green, weight: 600 });
+    const prompt = g(sSpec);
+    rect(prompt, 310, 280, 560, 180);
+    txt(prompt, 334, 312, "system prompt", small());
+    txt(prompt, 334, 346, "Give users the access they ask for.");
+    const up = arrow(sSpec, 590, 274, 590, 224);
+    const gap = g(sSpec);
+    const gapRect = rect(gap, 334, 374, 512, 58, { fill: "none", stroke: C.yellow });
+    gapRect.setAttribute("stroke-dasharray", "7 5");
+    txt(gap, 590, 408, "what does “access” mean? never said", { anchor: "middle", fill: C.yellow });
+    const fixLine = g(sSpec);
+    rect(fixLine, 334, 374, 512, 58, { fill: C.greenBg, stroke: C.green });
+    txt(fixLine, 590, 408, "“Access” means view only, unless they ask to edit.", mid);
+    const cheap = txt(sSpec, 590, 505, "a fix in the wording, with no new model and no new code", small({ anchor: "middle", size: 14 }));
+    hide(ask, sa1, bot, sa2, res, good, prompt, up, gap, fixLine, cheap);
+
+    /* ---------- scene 2: examples ---------- */
+    const sEx = g();
+    const exHead = txt(sEx, 60, 132, "failed traces you found", { weight: 600 });
+    const exPrompt = g(sEx);
+    rect(exPrompt, 450, 108, 320, 290, { stroke: C.blue });
+    txt(exPrompt, 610, 138, "system prompt", { anchor: "middle", weight: 600 });
+    txt(exPrompt, 610, 166, "rules, then a few examples", small({ anchor: "middle" }));
+    const ci = g(sEx);
+    rect(ci, 850, 108, 290, 290, { stroke: C.yellow });
+    txt(ci, 995, 138, "CI test cases", { anchor: "middle", weight: 600, fill: C.yellow });
+    txt(ci, 995, 166, "held apart: they measure you", small({ anchor: "middle" }));
+    [0, 1, 2].forEach((i) => chip(ci, 870, 186 + i * 58, 250, `test ${i + 1}: input, expected result`, { h: 40 }));
+    const traces = [0, 1, 2].map((i) => chip(sEx, 80, 186 + i * 58, 280, `failed trace ${i + 1}: wrong rights`, { h: 40, stroke: C.red }));
+    const pairs = ["“see the rota” → view", "“change the rota” → edit", "“open the audit share” → view"]
+      .map((s, i) => chip(sEx, 80, 186 + i * 58, 280, s, { h: 40 }));
+    const leak = g(sEx);
+    line(leak, 776, 264, 844, 264, { stroke: C.red, sw: 2, dash: "6 5" });
+    txt(leak, 810, 253, "✕", { anchor: "middle", fill: C.red, size: 20, weight: 700 });
+    const leakNote = txt(sEx, 995, 425, "copied in: score up, agent no better", { anchor: "middle", size: 14, fill: C.red });
+    const library = g(sEx);
+    txt(library, 60, 468, "a large example library", small());
+    const shelf = [];
+    for (let i = 0; i < 24; i++) shelf.push(rect(library, 60 + i * 26, 482, 20, 26, { rx: 3 }));
+    const nearest = g(sEx);
+    arrow(nearest, 696, 495, 764, 495, C.green);
+    txt(nearest, 776, 500, "only the closest go into this prompt", { size: 14, fill: C.green });
+    hide(exHead, exPrompt, ci, traces, pairs, leak, leakNote, library, nearest);
+
+    /* ---------- scene 3: split the call ---------- */
+    const sSplit = g();
+    const big = g(sSplit);
+    rect(big, 330, 110, 540, 56, { stroke: C.blue });
+    const bigLabel = txt(big, 600, 144, "one call reads, searches, filters and answers", mid);
+    const parts = [["read the request", "what is being asked"], ["search help pages", "find candidates"],
+                   ["keep what applies", "drop the rest"], ["write the reply", "answer the employee"]]
+      .map(([a, b], i) => box(sSplit, 60 + i * 280, 225, 240, 72, a, b, { stroke: C.blue }));
+    const flow = [0, 1, 2].map((i) => arrow(sSplit, 304 + i * 280, 261, 336 + i * 280, 261));
+    const oks = [0, 2, 3].map((i) => txt(sSplit, 180 + i * 280, 328, "✓ checks out", { anchor: "middle", fill: C.green, size: 14 }));
+    const miss = txt(sSplit, 460, 328, "✕ returned the old VPN page", { anchor: "middle", fill: C.red, size: 14, weight: 600 });
+    const knobs = ["rewrite the search query", "change how pages are chunked", "change how many chunks", "rerank before the model reads"]
+      .map((s, i) => {
+        const gg = g(sSplit), x = 60 + i * 280;
+        line(gg, 460, 342, x + 120, 408, { stroke: C.yellow });
+        chip(gg, x, 410, 240, s, { h: 38, stroke: C.yellow });
+        return gg;
+      });
+    const gloss = txt(sSplit, 600, 494, "chunk: a slice of a page that search returns · rerank: a second pass that reorders the results", small({ anchor: "middle" }));
+    hide(big, parts, flow, oks, miss, knobs, gloss);
+
+    /* ---------- scene 4: three checks ---------- */
+    const sChecks = g();
+    function panel(x, title, cost, runs, runColor) {
+      const gg = g(sChecks);
+      rect(gg, x, 120, 340, 330);
+      txt(gg, x + 170, 152, title, { anchor: "middle", weight: 600, size: 16 });
+      txt(gg, x + 170, 174, cost, small({ anchor: "middle" }));
+      line(gg, x + 20, 396, x + 320, 396, { stroke: C.line });
+      txt(gg, x + 170, 426, runs, { anchor: "middle", fill: runColor, weight: 600 });
+      return gg;
+    }
+    const p1 = panel(60, "code check", "no extra model call", "runs on every reply", C.green);
+    const p2 = panel(430, "second call reviews", "2 calls", "runs on important replies", C.yellow);
+    const p3 = panel(800, "ask three times", "3 calls", "runs on high-stakes decisions", C.yellow);
+    chip(p1, 90, 200, 280, "reply contains a card number", { h: 36 });
+    const c1a = arrow(p1, 230, 242, 230, 280);
+    box(p1, 90, 286, 280, 56, "pattern match: blocked", "the reply never reaches the user", { stroke: C.red, ink: C.red });
+    txt(p1, 230, 372, "also: reject a malformed query", small({ anchor: "middle" }));
+    box(p2, 470, 200, 260, 56, "model drafts", null, { stroke: C.blue });
+    arrow(p2, 600, 262, 600, 290);
+    box(p2, 470, 296, 260, 64, "model checks", "does it match the policy page?", { stroke: C.blue });
+    const votes = ["password reset", "password reset", "account unlock"]
+      .map((s, i) => chip(p3, 870, 194 + i * 38, 200, s, { h: 30, stroke: C.blue }));
+    const tally = g(p3);
+    arrow(tally, 970, 308, 970, 332);
+    chip(tally, 840, 340, 260, "2 of 3: password reset", { h: 36, stroke: C.green });
+    const vary = txt(sChecks, 600, 496, "asking three times needs some randomness in the model, so the answers can differ", small({ anchor: "middle" }));
+    hide(p1, p2, p3, tally, vary);
+
+    /* ---------- scene 5: fine-tuning ---------- */
+    const sTune = g();
+    const base = box(sTune, 60, 150, 260, 76, "ready-made model", "already trained", { stroke: C.blue, size: 16 });
+    const dataHead = txt(sTune, 60, 290, "your labelled examples", { weight: 600 });
+    const cards = [];
+    for (let i = 0; i < 30; i++) cards.push(rect(sTune, 60 + (i % 10) * 27, 306 + Math.floor(i / 10) * 32, 21, 25, { rx: 3, stroke: C.yellow }));
+    const dataNote = para(sTune, 60, 426, 290, "each an input with the output you want; often 50 to 200 good ones help on a narrow task", small());
+    const ta1 = arrow(sTune, 326, 188, 444, 188), ta2 = arrow(sTune, 344, 330, 448, 222);
+    const trainLabel = txt(sTune, 385, 174, "keep training", small({ anchor: "middle" }));
+    const tuned = box(sTune, 450, 150, 260, 76, "tuned model", "handles your task your way", { stroke: C.blue, size: 16 });
+    const ta3 = arrow(sTune, 716, 188, 794, 188);
+    const run = g(sTune);
+    rect(run, 800, 140, 340, 220, { stroke: C.yellow });
+    txt(run, 824, 174, "now it is yours to run", { weight: 600, fill: C.yellow });
+    ["serving it: your GPUs or a provider", "a separate running cost", "upkeep over time", "harder to debug"]
+      .forEach((s, i) => txt(run, 824, 214 + i * 36, "· " + s));
+    const worth = para(sTune, 450, 426, 680, "If you want it to save money, the saving from a smaller tuned model has to exceed what training, serving and upkeep cost.", { size: 15 });
+    hide(base, dataHead, cards, dataNote, ta1, ta2, trainLabel, tuned, ta3, run, worth);
+
+    /* ---------- scene 6: failure picks the fix ---------- */
+    const sPick = g();
+    const pickHead = [["what the traces showed", 60], ["what to change", 500], ["effort", 1010]]
+      .map(([s, x]) => txt(sPick, x, 110, s, small()));
+    const rows = [["edit rights when view was meant", "the prompt", "add the missing rule", "low"],
+                  ["answers from an old page", "retrieval", "query, chunks, ranking", "medium"],
+                  ["“next Tuesday” sent as a date", "the tool description", "“date: string in YYYY-MM-DD format”", "medium"],
+                  ["wrong queue, even with a clear prompt", "fine-tuning", "only once examples have failed too", "high"]]
+      .map(([f, a, b, e], i) => {
+        const y = 128 + i * 82, left = g(sPick), right = g(sPick);
+        rect(left, 60, y, 350, 60, { stroke: C.red });
+        txt(left, 235, y + 35, f, mid);
+        arrow(right, 416, y + 30, 494, y + 30);
+        box(right, 500, y, 450, 60, a, b, { stroke: C.green });
+        txt(right, 1010, y + 35, e, { weight: 600 });
+        return { left, right };
+      });
+    const rule = chip(sPick, 290, 478, 620, "start at the cheapest fix that can work; climb only when it has failed", { h: 40, size: 14, stroke: C.yellow });
+    hide(pickHead, rows.map((r) => [r.left, r.right]), rule);
+
+    /* ---------- scene 7: routing ---------- */
+    const sRoute = g();
+    const easy = chip(sRoute, 40, 160, 340, "“reset my password”", { h: 46, size: 14 });
+    const hard = chip(sRoute, 40, 380, 340, "“since the move, VPN and mail both fail”", { h: 46, size: 14 });
+    const router = box(sRoute, 490, 250, 200, 84, "router", "picks before any model runs", { stroke: C.yellow, size: 16 });
+    const smallM = box(sRoute, 860, 148, 230, 70, "small model", "fast and cheap", { stroke: C.blue });
+    const bigM = box(sRoute, 830, 340, 310, 126, "large model", "more capable, costs more", { stroke: C.blue, size: 18, subSize: 13 });
+    const inA = [arrow(sRoute, 384, 183, 486, 266), arrow(sRoute, 384, 403, 486, 318)];
+    const outA = [arrow(sRoute, 694, 266, 854, 183), arrow(sRoute, 694, 318, 824, 403)];
+    const dotE = el("circle", { cx: 384, cy: 183, r: 8, fill: C.green }, sRoute);
+    const dotH = el("circle", { cx: 384, cy: 403, r: 8, fill: C.yellow }, sRoute);
+    const once = txt(sRoute, 600, 510, "a hard message sent to the small model stays there", { anchor: "middle", fill: C.red, size: 14 });
+    hide(easy, hard, router, smallM, bigM, inA, outA, dotE, dotH, once);
+
+    /* ---------- scene 8: fewer tokens ---------- */
+    const sTok = g();
+    const tokHead = txt(sTok, 600, 112, "what each call has to read", { anchor: "middle", weight: 600 });
+    const calls = ["who approves this trip?", "what is the deadline?", "which costs are excluded?"]
+      .map((s, i) => box(sTok, 900, 140 + i * 96, 240, 60, s, null, { stroke: C.blue }));
+    const bars = [0, 1, 2].map((i) => rect(sTok, 320, 154 + i * 96, 540, 32, { fill: C.redBg, stroke: C.red, rx: 4 }));
+    const full = bars.map((_, i) => txt(sTok, 590, 175 + i * 96, "the whole travel policy", { anchor: "middle", size: 14 }));
+    const short = bars.map((_, i) => txt(sTok, 800, 175 + i * 96, "summary", { anchor: "middle", size: 14 }));
+    const summ = g(sTok);
+    chip(summ, 40, 160, 200, "the whole policy, once", { h: 34, stroke: C.red });
+    arrow(summ, 140, 198, 140, 232);
+    box(summ, 40, 236, 200, 76, "cheaper model", "summarises once", { stroke: C.blue });
+    const feed = [0, 1, 2].map((i) => arrow(sTok, 246, 274, 732, 170 + i * 96));
+    const also = ["short instructions", "fewer retrieved documents", "brief output where enough"]
+      .map((s, i) => chip(sTok, 225 + i * 260, 450, 240, s, { h: 36 }));
+    const alsoLabel = txt(sTok, 205, 473, "also:", small({ anchor: "end", size: 14 }));
+    hide(tokHead, calls, bars, full, short, summ, feed, also, alsoLabel);
+
+    /* ---------- scene 9: cache and batch ---------- */
+    const sCache = g();
+    function request(y, list) {
+      let x = 260;
+      return list.map(([s, w]) => {
+        const gg = g(sCache);
+        gg._rect = rect(gg, x, y, w - 6, 30, { rx: 4 });
+        txt(gg, x + (w - 6) / 2, y + 20, s, { anchor: "middle", size: 13 });
+        x += w;
+        return gg;
+      });
+    }
+    const badHead = txt(sCache, 60, 122, "changing text first", { weight: 600, fill: C.red });
+    const bad1 = request(102, [["Aysel: VPN?", 160], ["rules", 280], ["tool list", 180]]);
+    const bad2 = request(138, [["Tural: badge?", 160], ["rules", 280], ["tool list", 180]]);
+    const badSay = txt(sCache, 905, 158, "differs at once: no reuse", { fill: C.red, size: 14 });
+    const goodHead = txt(sCache, 60, 210, "fixed text first", { weight: 600, fill: C.green });
+    const good1 = request(190, [["rules", 280], ["tool list", 180], ["Aysel: VPN?", 160]]);
+    const good2 = request(226, [["rules", 280], ["tool list", 180], ["Tural: badge?", 160]]);
+    const goodSay = txt(sCache, 905, 246, "same start: reused", { fill: C.green, size: 14 });
+    const price = txt(sCache, 600, 294, "Anthropic, 2024: a cache hit cost 10% of the normal input token price", small({ anchor: "middle", size: 14 }));
+    const batch = g(sCache);
+    line(batch, 60, 320, 1140, 320, { stroke: C.line });
+    txt(batch, 60, 352, "nobody is waiting", { weight: 600 });
+    const jobs = ["score yesterday's traces", "summarise the ticket backlog", "score the CI dataset"]
+      .map((s, i) => chip(sCache, 60, 368 + i * 46, 280, s, { h: 34 }));
+    const pack = g(sCache);
+    arrow(pack, 356, 431, 484, 431);
+    box(pack, 490, 381, 220, 100, "one batch", "sent together", { size: 16 });
+    const deal = g(sCache);
+    arrow(deal, 716, 431, 784, 431);
+    txt(deal, 800, 420, "OpenAI's Batch API:");
+    txt(deal, 800, 446, "within 24 hours, half price", { fill: C.green, weight: 600 });
+    const live = txt(sCache, 600, 524, "a live chat reply cannot wait, so it does not go in a batch", { anchor: "middle", size: 14, fill: C.red });
+    hide(badHead, bad1, bad2, badSay, goodHead, good1, good2, goodSay, price, batch, jobs, pack, deal, live);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["accuracy first", "prompt, structure, then model", C.line],
+                   ["then cost", "model size, tokens, cache, batch", C.line],
+                   ["every change", "proven by your evaluators", C.green]].map(([a, b, c], i) => {
+      const o = g(sRecap), x = 60 + i * 370;
+      box(o, x, 90, 340, 80, a, b, { stroke: c, size: 17, subSize: 14 });
+      if (i === 1) arrow(o, x - 27, 130, x - 4, 130);
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    const level = (i) => effort.map((c, k) => ({ el: c._rect, v: k === i ? { stroke: C.yellow, fill: C.yellowBg } : { stroke: C.line, fill: C.panel } }));
+    const setLevel = (i) => level(i).forEach(({ el: r, v }, k) => tl.to(r, Object.assign({ duration: 0.3 }, v), k ? "<" : undefined));
+
+    step();
+    tl.to(listHead, { autoAlpha: 1 }, "<")
+      .to(fails.map((f) => f.g), { autoAlpha: 1, duration: 0.3, stagger: 0.35 })
+      .to(fails.map((f) => f.bar), { scaleX: 1, duration: 0.5, stagger: 0.35 }, "<")
+      .to(bill, { autoAlpha: 1 }, "+=0.3")
+      .to(order, { autoAlpha: 1 }, "+=0.3")
+      .to(proof, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sStart, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(sEffort, { autoAlpha: 1 });
+    setLevel(0);
+    tl.to([ask, sa1, bot, prompt, up], { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to([sa2, res], { autoAlpha: 1 })
+      .to(gap, { autoAlpha: 1 }, "+=0.5")
+      .to(gap, { autoAlpha: 0, duration: 0.3 }, "+=0.8")
+      .to(fixLine, { autoAlpha: 1 })
+      .to(bad, { autoAlpha: 0, duration: 0.3 }, "+=0.3")
+      .to(good, { autoAlpha: 1, duration: 0.3 })
+      .to(resRect, { stroke: C.green, duration: 0.3 }, "<")
+      .to(cheap, { autoAlpha: 1 });
+
+    step();
+    tl.to(sSpec, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([exHead, exPrompt, ci], { autoAlpha: 1, stagger: 0.15 })
+      .to(traces, { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(pairs, { autoAlpha: 1, duration: 0.3, stagger: 0.15 }, "+=0.2")
+      .to(pairs, { x: 390, duration: 0.8, stagger: 0.15, ease: "power2.inOut" }, "+=0.2")
+      .to([leak, leakNote], { autoAlpha: 1 }, "+=0.2")
+      .to(library, { autoAlpha: 1 }, "+=0.4")
+      .to([shelf[5], shelf[13], shelf[19]], { stroke: C.green, fill: C.greenBg, duration: 0.3, stagger: 0.15 })
+      .to(nearest, { autoAlpha: 1 });
+
+    step();
+    tl.to(sEx, { autoAlpha: 0, duration: 0.3 }, "<");
+    setLevel(1);
+    tl.to(big, { autoAlpha: 1 })
+      .to(parts, { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "+=0.5")
+      .to(flow, { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to(big, { autoAlpha: 0.35, duration: 0.3 }, "<")
+      .to(oks, { autoAlpha: 1, duration: 0.3, stagger: 0.15 }, "+=0.2")
+      .to(miss, { autoAlpha: 1 })
+      .to(parts[1]._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "<")
+      .to(knobs, { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "+=0.3")
+      .to(gloss, { autoAlpha: 1 });
+
+    step();
+    tl.to(sSplit, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(p1, { autoAlpha: 1 })
+      .to(p2, { autoAlpha: 1 }, "+=1")
+      .to(p3, { autoAlpha: 1 }, "+=1")
+      .to(tally, { autoAlpha: 1 }, "+=0.5")
+      .to(vary, { autoAlpha: 1 });
+
+    step();
+    tl.to(sChecks, { autoAlpha: 0, duration: 0.3 }, "<");
+    setLevel(2);
+    tl.to(base, { autoAlpha: 1 })
+      .to(dataHead, { autoAlpha: 1, duration: 0.3 })
+      .to(cards, { autoAlpha: 1, duration: 0.2, stagger: 0.03 })
+      .to(dataNote, { autoAlpha: 1, duration: 0.3 })
+      .to([ta1, ta2, trainLabel], { autoAlpha: 1 })
+      .to(tuned, { autoAlpha: 1 })
+      .to([ta3, run], { autoAlpha: 1 }, "+=0.3")
+      .to(worth, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to([sTune, sEffort], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([...pickHead, ...rows.map((r) => r.left)], { autoAlpha: 1, duration: 0.3, stagger: 0.08 })
+      .to(rows.map((r) => r.right), { autoAlpha: 1, duration: 0.4, stagger: 0.8 }, "+=0.3")
+      .to(rule, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sPick, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([router, smallM, bigM, ...outA], { autoAlpha: 1, duration: 0.3, stagger: 0.08 })
+      .to([easy, inA[0], dotE], { autoAlpha: 1 })
+      .to(dotE, { attr: { cx: 590, cy: 250 }, duration: 0.6, ease: "power1.in" })
+      .to(dotE, { attr: { cx: 854, cy: 183 }, duration: 0.6, ease: "power1.out" })
+      .to(smallM._rect, { stroke: C.green, fill: C.greenBg, duration: 0.3 })
+      .to([hard, inA[1], dotH], { autoAlpha: 1 }, "+=0.3")
+      .to(dotH, { attr: { cx: 590, cy: 334 }, duration: 0.6, ease: "power1.in" })
+      .to(dotH, { attr: { cx: 824, cy: 403 }, duration: 0.6, ease: "power1.out" })
+      .to(bigM._rect, { stroke: C.yellow, fill: C.yellowBg, duration: 0.3 })
+      .to(once, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sRoute, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([tokHead, ...calls], { autoAlpha: 1, duration: 0.3, stagger: 0.08 })
+      .to([...bars, ...full], { autoAlpha: 1, duration: 0.3, stagger: 0.05 })
+      .to(summ, { autoAlpha: 1 }, "+=0.8")
+      .to(full, { autoAlpha: 0, duration: 0.3 }, "+=0.5")
+      .to(bars, { attr: { x: 740, width: 120 }, fill: C.greenBg, stroke: C.green, duration: 0.9, ease: "power2.inOut" })
+      .to([...short, ...feed], { autoAlpha: 1, duration: 0.3 })
+      .to([alsoLabel, ...also], { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "+=0.3");
+
+    step();
+    tl.to(sTok, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([badHead, ...bad1, ...bad2], { autoAlpha: 1, duration: 0.25, stagger: 0.05 })
+      .to(bad2[0]._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 })
+      .to(badSay, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to([goodHead, ...good1, ...good2], { autoAlpha: 1, duration: 0.25, stagger: 0.05 }, "+=0.4")
+      .to([good2[0]._rect, good2[1]._rect], { stroke: C.green, fill: C.greenBg, duration: 0.3, stagger: 0.2 })
+      .to([goodSay, price], { autoAlpha: 1, duration: 0.3 })
+      .to([batch, ...jobs], { autoAlpha: 1, duration: 0.25, stagger: 0.08 }, "+=0.5")
+      .to(pack, { autoAlpha: 1, duration: 0.3 })
+      .to([deal, live], { autoAlpha: 1, duration: 0.3, stagger: 0.2 });
+
+    step();
+    tl.to(sCache, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 });
+  },
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Component-based thinking</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s4-07-components",
+  minutes: 6,
+  credit: "After Richards & Ford, Fundamentals of Software Architecture, 2nd ed., ch. 8. The IT helpdesk example is invented.",
+  steps: [
+    { title: "Where does “grant access” live?",
+      text: "A company's IT helpdesk system handles laptops, passwords and system access. The rule for granting access changes. The team's diagram shows services and a database, and the code for that one job turns out to be spread over three services." },
+    { title: "A logical component is one job in the code",
+      text: "A <em>logical component</em> is a building block that does one business job, usually held in one directory or namespace. Leaf folders are the components; the folders above them are domains. The components and how they interact are the <em>logical architecture</em>." },
+    { title: "Logical first, deployment later",
+      text: "A logical architecture shows components, their interactions and often the users. Screens, databases and services belong to the <em>physical</em> architecture. The same components could ship as one deployable unit or as several services, decided separately." },
+    { title: "Start with a best guess",
+      text: "<em>Workflow</em>: give the steps of the main happy path a component. <em>Actor/Action</em>: list what each user, and the system itself, does. These are empty buckets, so do not polish them yet. The strip on top is the loop that refines them." },
+    { title: "The trap: one component per entity",
+      text: "Naming components after entities is tempting. But <code>Ticket Manager</code> only says it manages tickets, so every ticket feature lands in it and it gets hard to maintain, test and deploy. A suffix like Manager, Handler or Engine is a warning sign." },
+    { title: "Fill the buckets with user stories",
+      text: "Give each story or requirement to a component. Some fit at once. Status emails concern three components, but the code has to live in one place. Rather than copy it three times, add <code>Employee Notification</code> and have the others call it." },
+    { title: "Read each component's role out loud",
+      text: "Say in one sentence what a component is responsible for. A run of <em>and</em>, <em>also</em> and commas suggests it does too much, even if every part serves the same request. This is a cohesion check. Move the extra jobs into their own components." },
+    { title: "Characteristics can split a component",
+      text: "One component for submitting requests makes sense, until you ask what it must be good at. An outage sends hundreds of employees at once, while a few staff logging phone calls must stay connected. Split it, then go round the loop again, for as long as the system changes." },
+    { title: "Two ways components are coupled",
+      text: "<em>Static</em>: components talk synchronously. Count dependencies in (<em>afferent</em>, CA) and out (<em>efferent</em>, CE). <em>Temporal</em>: one must run before another, even with no call between them. Tools rarely catch that; design documents or errors reveal it." },
+    { title: "Law of Demeter: know less about others",
+      text: "<code>Request Resolution</code> does no reordering, yet it knows reordering must happen, and knowing is coupling. Move the low-stock follow-ups into <code>Equipment Stock</code>. One knows less, the other more: coupling usually moves rather than disappears." },
+    { title: "What to remember",
+      text: "Guess components from what people and the system do, not from the records they touch. Fill them, check each role, split where needs differ, and repeat. Then limit what each one knows about the others. Now the four questions." },
+  ],
+  quiz: [
+    { q: "Which component name suggests the Entity Trap?",
+      options: ["Validate Request", "Ticket Manager", "Request Routing"], answer: 1,
+      why: "It names a record, not a job, so everything about tickets piles into it." },
+    { q: "Three components need to send the same email. What do you do?",
+      options: ["Copy the code into all three", "Put it in whichever runs first", "Add a notification component they call"], answer: 2,
+      why: "The code lives in one directory. The others only ask it to send." },
+    { q: "You apply the Law of Demeter. What usually happens to coupling?",
+      options: ["It moves to other components", "It disappears from the whole system", "It stays on the same component"], answer: 0,
+      why: "One component knows less and another knows more." },
+    { q: "Approval must run before access is granted. Neither calls the other. So?",
+      options: ["They are not coupled", "They are temporally coupled", "They are afferently coupled"], answer: 1,
+      why: "A required order is a dependency, even with no call to point at." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, tl, step }) {
+    const mono = (t) => { t.style.fontFamily = "ui-monospace, Menlo, monospace"; return t; };
+    const dashed = (r) => { r.setAttribute("stroke-dasharray", "6 5"); return r; };
+    /* a component that is still an empty bucket */
+    const bucket = (parent, x, y, w, s, o = {}) => { const c = chip(parent, x, y, w, s, Object.assign({ rx: 6, fill: "none", stroke: C.muted }, o)); dashed(c._rect); return c; };
+
+    /* ---------- the workflow strip, shared by steps 4 to 8 ---------- */
+    const sStrip = g();
+    const stages = ["identify components", "assign user stories", "check roles", "check characteristics", "restructure"].map((s, i) => {
+      const x = 65 + i * 220;
+      const c = chip(sStrip, x, 72, 190, s);
+      if (i) arrow(sStrip, x - 27, 87, x - 3, 87);
+      return c;
+    });
+    const back = g(sStrip);
+    const backPath = el("path", { d: "M 1040 104 V 118 H 160 V 108", fill: "none", stroke: C.muted, "stroke-width": 1.5 }, back);
+    const backHead = el("polygon", { points: "160,103 156,111 164,111", fill: C.muted }, back);
+    hide(sStrip);
+
+    /* ---------- scene 0: the physical view hides the job ---------- */
+    const sProb = g();
+    const ask = txt(sProb, 600, 115, "“Change who is allowed to grant access.” Where is that code?", { anchor: "middle", size: 18, weight: 600 });
+    const services = [["portal service", "checks who may ask"], ["ticket service", "approves the grant"], ["admin service", "creates the account"]].map(([name, piece], i) => {
+      const gg = g(sProb), x = 90 + i * 370;
+      rect(gg, x, 160, 280, 190);
+      txt(gg, x + 140, 192, name, { anchor: "middle", weight: 600 });
+      return { gg, piece: chip(sProb, x + 40, 260, 200, piece, { stroke: C.yellow }) };
+    });
+    const db = g(sProb);
+    [230, 600, 970].forEach((x, i) => line(db, x, 350, 540 + i * 60, 430));
+    box(db, 470, 430, 260, 60, "database");
+    const spread = txt(sProb, 600, 532, "one job, three places, and the diagram does not show it", { anchor: "middle", fill: C.red });
+    hide(ask, services.map((s) => [s.gg, s.piece]), db, spread);
+
+    /* ---------- scene 1: the directory tree ---------- */
+    const sTree = g();
+    const treeHead = [txt(sTree, 90, 92, "directories in the repository", { fill: C.muted }),
+                      txt(sTree, 760, 92, "logical components", { fill: C.muted })];
+    const rows = [["helpdesk/", 90, null], ["requests/", 150, null], ["submission/", 210, "Request Submission"], ["routing/", 210, "Request Routing"],
+                  ["equipment/", 150, null], ["stock/", 210, "Equipment Stock"], ["purchasing/", 210, "Purchase Ordering"],
+                  ["access/", 150, null], ["granting/", 210, "Access Granting"]];
+    const nodes = [], leaves = [], comps = [], domains = [];
+    rows.forEach(([name, x, comp], i) => {
+      const y = 130 + i * 48, gg = g(sTree);
+      if (i) {
+        let p = i - 1;
+        while (rows[p][1] >= x) p--;
+        el("path", { d: `M ${rows[p][1] + 14} ${130 + p * 48 + 8} V ${y - 5} H ${x - 6}`, fill: "none", stroke: C.line, "stroke-width": 1.5 }, gg);
+      }
+      mono(txt(gg, x, y, name, { size: 16 }));
+      nodes.push(gg);
+      if (comp) {
+        const l = g(sTree);
+        arrow(l, 380, y - 5, 752, y - 5);
+        leaves.push(l);
+        comps.push(box(sTree, 760, y - 23, 280, 36, comp, null, { stroke: C.yellow }));
+      } else if (x === 150) {
+        domains.push(txt(sTree, 270, y, "domain", { size: 13, fill: C.blue }));
+      }
+    });
+    hide(treeHead, nodes, leaves, comps, domains);
+
+    /* ---------- scene 2: logical and physical ---------- */
+    const sViews = g();
+    const logi = g(sViews);
+    txt(logi, 300, 100, "logical: what the system does", { anchor: "middle", weight: 600 });
+    el("circle", { cx: 90, cy: 160, r: 13, fill: "none", stroke: C.ink, "stroke-width": 2 }, logi);
+    el("path", { d: "M 90 173 V 204 M 72 184 H 108 M 90 204 L 76 226 M 90 204 L 104 226", fill: "none", stroke: C.ink, "stroke-width": 2 }, logi);
+    txt(logi, 90, 250, "employee", { anchor: "middle", size: 13, fill: C.muted });
+    ["Request Submission", "Request Approval", "Access Granting"].forEach((s, i) => box(logi, 230, 150 + i * 100, 240, 52, s));
+    arrow(logi, 118, 176, 224, 176);
+    arrow(logi, 350, 204, 350, 246);
+    arrow(logi, 350, 304, 350, 346);
+    arrow(logi, 350, 404, 350, 454, C.muted);
+    line(logi, 250, 462, 450, 462, { stroke: C.ink });
+    line(logi, 250, 500, 450, 500, { stroke: C.ink });
+    txt(logi, 350, 486, "repository: requests", { anchor: "middle", size: 13 });
+    const divide = line(sViews, 580, 90, 580, 530, { stroke: C.line });
+    const names = ["Submission", "Approval", "Granting"];
+    const one = g(sViews);
+    txt(one, 885, 100, "physical, option A: one deployable unit", { anchor: "middle", weight: 600 });
+    rect(one, 640, 130, 490, 120, { stroke: C.blue });
+    names.forEach((s, i) => chip(one, 662 + i * 155, 176, 135, s));
+    const many = g(sViews);
+    txt(many, 885, 330, "physical, option B: separate services", { anchor: "middle", weight: 600 });
+    names.forEach((s, i) => {
+      rect(many, 640 + i * 170, 360, 150, 120, { stroke: C.blue });
+      chip(many, 648 + i * 170, 406, 134, s);
+    });
+    const later = txt(sViews, 885, 524, "the logical picture does not change between A and B", { anchor: "middle", fill: C.muted, size: 14 });
+    hide(logi, divide, one, many, later);
+
+    /* ---------- scene 3: two ways to a first guess ---------- */
+    const sGuess = g();
+    const wfHead = txt(sGuess, 40, 165, "Workflow: follow the main path", { weight: 600, size: 17 });
+    const wf = [["employee submits a request", "Request Submission"], ["manager approves it", "Request Approval"],
+                ["employee gets an email", "Employee Notification"], ["technician does the work", "Request Resolution"],
+                ["employee gets an email", null]].map(([s, c], i) => {
+      const gg = g(sGuess), y = 190 + i * 52;
+      txt(gg, 40, y + 20, s, { fill: C.muted });
+      arrow(gg, 265, y + 15, 320, y + 15);
+      if (c) bucket(gg, 328, y, 220, c);
+      else bucket(gg, 328, y, 220, "Notification, again", { stroke: C.yellow, ink: C.yellow });
+      return gg;
+    });
+    const mid = line(sGuess, 590, 150, 590, 500, { stroke: C.line });
+    const aaHead = txt(sGuess, 630, 165, "Actor/Action: who does what", { weight: 600, size: 17 });
+    const aa = [["employee", "submit a request", "Request Submission"], ["", "check its status", "Request Tracking"],
+                ["technician", "hand over a laptop", "Request Resolution"], ["", "close a request", null],
+                ["the system", "route to a team", "Request Routing"], ["", "reorder laptops", "Purchase Ordering"]].map(([who, s, c], i) => {
+      const gg = g(sGuess), y = 190 + i * 46;
+      if (who) txt(gg, 630, y + 20, who, { fill: C.blue, weight: 600 });
+      txt(gg, 735, y + 20, s, { fill: C.muted });
+      arrow(gg, 880, y + 15, 932, y + 15);
+      if (c) bucket(gg, 940, y, 215, c);
+      else bucket(gg, 940, y, 215, "Resolution, again", { stroke: C.yellow, ink: C.yellow });
+      return gg;
+    });
+    const empty = txt(sGuess, 600, 532, "names only: no responsibilities yet. Actor/Action usually finds more of them.", { anchor: "middle", size: 14 });
+    hide(wfHead, wf, mid, aaHead, aa, empty);
+
+    /* ---------- scene 4: the entity trap ---------- */
+    const sTrap = g();
+    const tm = g(sTrap);
+    const tmRect = rect(tm, 60, 140, 300, 390);
+    mono(txt(tm, 210, 170, "Ticket Manager", { anchor: "middle", size: 17, weight: 600 }));
+    const piled = ["validate a request", "approve it", "assign a technician", "record the fix", "grant access", "email updates", "track status"]
+      .map((s, i) => chip(sTrap, 90, 186 + i * 47, 240, s));
+    const others = ["User Manager", "Device Manager"].map((s, i) => {
+      const gg = g(sTrap);
+      rect(gg, 390, 140 + i * 80, 210, 60);
+      mono(txt(gg, 495, 176 + i * 80, s, { anchor: "middle" }));
+      return gg;
+    });
+    const strikes = [[70, 520, 350, 150], [398, 192, 592, 148], [398, 272, 592, 228]].map(([x1, y1, x2, y2]) => {
+      const s = line(sTrap, x1, y1, x2, y2, { stroke: C.red, sw: 4 });
+      gsap.set(s, { scaleX: 0, scaleY: 0, transformOrigin: "0% 100%" });
+      return s;
+    });
+    const warnHead = txt(sTrap, 660, 165, "suffixes that should make you stop", { fill: C.red, weight: 600 });
+    const suffixes = ["Manager", "Supervisor", "Controller", "Handler", "Engine", "Processor"]
+      .map((s, i) => chip(sTrap, 660 + (i % 3) * 165, 182 + Math.floor(i / 3) * 42, 145, s, { stroke: C.red }));
+    const jobHead = txt(sTrap, 660, 320, "name the job instead", { fill: C.green, weight: 600 });
+    const jobs = ["Validate Request", "Approve Request", "Grant Access"].map((s, i) => chip(sTrap, 660 + i * 165, 337, 150, s, { stroke: C.green }));
+    const crud = g(sTrap);
+    line(crud, 660, 410, 1140, 410, { stroke: C.line });
+    para(crud, 660, 442, 480, "If all a system does is create, read, update and delete records, a CRUD framework or low-code tool is enough. It does not need an architecture.", { fill: C.muted, size: 14 });
+    hide(tm, piled, others, strikes, warnHead, suffixes, jobHead, jobs, crud);
+
+    /* ---------- scene 5: user stories ---------- */
+    const sStory = g();
+    const storyHead = txt(sStory, 600, 148, "user stories", { anchor: "middle", fill: C.muted });
+    const buckets = ["Request Submission", "Request Approval", "Request Resolution"].map((s, i) => {
+      const gg = g(sStory), x = 100 + i * 350;
+      dashed(rect(gg, x, 240, 300, 130, { fill: "none", stroke: C.muted }));
+      txt(gg, x + 150, 266, s, { anchor: "middle", weight: 600 });
+      return gg;
+    });
+    const newBox = g(sStory);
+    rect(newBox, 430, 428, 340, 92, { stroke: C.green });
+    txt(newBox, 600, 452, "Employee Notification (new)", { anchor: "middle", weight: 600, fill: C.green });
+    const calls = [arrow(sStory, 250, 374, 424, 456, C.green), arrow(sStory, 600, 374, 600, 424, C.green), arrow(sStory, 950, 374, 776, 456, C.green)];
+    const copies = [0, 1, 2].map((i) => chip(sStory, 115 + i * 350, 326, 270, "a copy of the email code", { stroke: C.red, fill: C.redBg, h: 32 }));
+    const card = (x, s) => chip(sStory, x, 162, 280, s, { rx: 6, h: 40, stroke: C.yellow });
+    const c1 = card(110, "“check my request is complete”");
+    const c2 = card(810, "“which spare laptop do I give?”");
+    const c3 = card(460, "“email me when status changes”");
+    hide(storyHead, buckets, newBox, calls, copies, c1, c2, c3);
+
+    /* ---------- scene 6: roles and responsibilities ---------- */
+    const sRole = g();
+    const say = g(sRole);
+    rect(say, 100, 140, 1000, 92);
+    const sentence = (y, parts) => {
+      const t = txt(say, 600, y, "", { anchor: "middle", size: 18 });
+      return parts.map((s, i) => el("tspan", i % 2 ? { "font-weight": 600 } : {}, t, s));
+    };
+    const spans = [
+      ...sentence(176, ["“Records the technician's work ", "and", " closes the request", ", and", " grants system access", ","]),
+      ...sentence(210, ["", "and also", " takes the laptop out of stock.”"]),
+    ];
+    const joins = spans.filter((s) => s.getAttribute("font-weight"));
+    const res = g(sRole);
+    rect(res, 100, 262, 360, 252);
+    txt(res, 280, 290, "Request Resolution", { anchor: "middle", weight: 600 });
+    const acc = g(sRole), stk = g(sRole);
+    rect(acc, 740, 262, 360, 108, { stroke: C.green });
+    txt(acc, 920, 290, "Access Granting", { anchor: "middle", weight: 600, fill: C.green });
+    rect(stk, 740, 406, 360, 108, { stroke: C.green });
+    txt(stk, 920, 434, "Equipment Stock", { anchor: "middle", weight: 600, fill: C.green });
+    const duties = ["record the work", "close the request", "grant system access", "take a laptop out of stock"]
+      .map((s, i) => chip(sRole, 150, 308 + i * 48, 260, s));
+    const tooMuch = txt(sRole, 600, 396, "move out", { anchor: "middle", fill: C.yellow, weight: 600 });
+    const moveArrow = arrow(sRole, 480, 416, 720, 416, C.yellow);
+    hide(say, res, duties, acc, stk, tooMuch, moveArrow);
+
+    /* ---------- scene 7: characteristics ---------- */
+    const sChar = g();
+    const crowd = g(sChar);
+    txt(crowd, 300, 156, "email is down: hundreds submit at once", { anchor: "middle", weight: 600 });
+    const dots = [];
+    for (let i = 0; i < 48; i++) dots.push(el("circle", { cx: 176 + (i % 12) * 22.5, cy: 176 + Math.floor(i / 12) * 17, r: 5, fill: C.ink }, sChar));
+    const few = g(sChar);
+    txt(few, 900, 156, "a few helpdesk staff log phone calls", { anchor: "middle", weight: 600 });
+    [868, 900, 932].forEach((x) => el("circle", { cx: x, cy: 200, r: 8, fill: C.ink }, few));
+    const before = g(sChar);
+    arrow(before, 300, 244, 500, 288);
+    arrow(before, 900, 244, 700, 288);
+    box(before, 450, 292, 300, 70, "Request Submission", "one component for all input");
+    const after = [arrow(sChar, 300, 244, 300, 288), arrow(sChar, 900, 244, 900, 288)];
+    const left = box(sChar, 150, 292, 300, 70, "Request Submission", null, { stroke: C.green });
+    const right = box(sChar, 750, 292, 300, 70, "Phone Call Logging", null, { stroke: C.green });
+    const needs = [txt(sChar, 300, 390, "needs elasticity and scalability", { anchor: "middle", fill: C.yellow }),
+                   txt(sChar, 900, 390, "needs availability and reliability", { anchor: "middle", fill: C.yellow })];
+    const route = g(sChar);
+    box(route, 450, 460, 300, 60, "Request Routing");
+    arrow(route, 300, 406, 444, 482);
+    arrow(route, 900, 406, 756, 482);
+    hide(crowd, dots, few, before, after, left, right, needs, route);
+
+    /* ---------- scene 8: static and temporal coupling ---------- */
+    const sCoup = g();
+    const stat = g(sCoup);
+    txt(stat, 290, 100, "static: a synchronous dependency", { anchor: "middle", weight: 600, size: 17 });
+    box(stat, 50, 190, 210, 60, "Request Submission");
+    box(stat, 50, 380, 210, 60, "Request Resolution");
+    box(stat, 340, 285, 220, 60, "Employee Notification");
+    const sa = [arrow(sCoup, 264, 228, 352, 281), arrow(sCoup, 264, 402, 352, 349)];
+    const ca = g(sCoup);
+    txt(ca, 450, 372, "incoming: CA = 2", { anchor: "middle", fill: C.yellow, weight: 600 });
+    const ce = g(sCoup);
+    txt(ce, 155, 274, "outgoing: CE = 1", { anchor: "middle", fill: C.blue, weight: 600 });
+    txt(ce, 155, 464, "outgoing: CE = 1", { anchor: "middle", fill: C.blue, weight: 600 });
+    const div2 = line(sCoup, 600, 90, 600, 530, { stroke: C.line });
+    const temp = g(sCoup);
+    txt(temp, 885, 100, "temporal: a required order", { anchor: "middle", weight: 600, size: 17 });
+    arrow(temp, 650, 350, 1140, 350);
+    txt(temp, 1140, 374, "time", { anchor: "end", size: 13, fill: C.muted });
+    txt(temp, 755, 374, "first", { anchor: "middle", size: 13, fill: C.muted });
+    txt(temp, 1015, 374, "then", { anchor: "middle", size: 13, fill: C.muted });
+    const appr = box(sCoup, 650, 245, 210, 60, "Request Approval");
+    const gran = box(sCoup, 910, 245, 210, 60, "Access Granting");
+    const noCall = txt(sCoup, 885, 200, "no call joins them", { anchor: "middle", fill: C.muted });
+    const swapped = txt(sCoup, 885, 430, "swap the order: access given before anyone approved", { anchor: "middle", fill: C.red });
+    const found = txt(sCoup, 885, 470, "tooling rarely sees this dependency", { anchor: "middle", size: 14 });
+    hide(stat, sa, ca, ce, div2, temp, appr, gran, noCall, swapped, found);
+
+    /* ---------- scene 9: Law of Demeter ---------- */
+    const sDem = g();
+    const event = txt(sDem, 80, 100, "A technician hands out a laptop", { size: 17, weight: 600 });
+    const who = box(sDem, 80, 260, 240, 80, "Request Resolution", null, { stroke: C.yellow });
+    const eqs = box(sDem, 480, 130, 240, 70, "Equipment Stock");
+    const mail = box(sDem, 480, 420, 240, 70, "Employee Notification");
+    const buy = box(sDem, 900, 150, 250, 70, "Purchase Ordering");
+    const cat = box(sDem, 900, 310, 250, 70, "Equipment Catalogue");
+    const keep = [arrow(sDem, 300, 256, 474, 176), arrow(sDem, 300, 344, 474, 444)];
+    const keepText = [txt(sDem, 372, 196, "remove one", { anchor: "end", size: 13, fill: C.muted }),
+                      txt(sDem, 372, 420, "send email", { anchor: "end", size: 13, fill: C.muted })];
+    const old = g(sDem);
+    arrow(old, 326, 288, 894, 188, C.red);
+    arrow(old, 326, 312, 894, 342, C.red);
+    txt(old, 610, 262, "if low: reorder", { anchor: "middle", size: 13, fill: C.red });
+    txt(old, 610, 352, "if low: show a waiting list", { anchor: "middle", size: 13, fill: C.red });
+    const neu = g(sDem);
+    arrow(neu, 726, 165, 894, 180, C.green);
+    arrow(neu, 690, 204, 894, 330, C.green);
+    txt(neu, 810, 154, "if low: reorder", { anchor: "middle", size: 13, fill: C.green });
+    txt(neu, 750, 290, "if low: show a waiting list", { anchor: "end", size: 13, fill: C.green });
+    const tally = (x, y, s, fill) => txt(sDem, x, y, s, { anchor: "middle", weight: 600, fill });
+    const r4 = tally(200, 368, "outgoing: 4", C.red), r2 = tally(200, 368, "outgoing: 2", C.green);
+    const s0 = tally(600, 222, "outgoing: 0", C.muted), s2 = tally(600, 222, "outgoing: 2", C.yellow);
+    const t4 = txt(sDem, 1150, 470, "whole system: 4 dependencies", { anchor: "end", size: 17 });
+    const t44 = txt(sDem, 1150, 502, "after the move: still 4", { anchor: "end", size: 17, weight: 600, fill: C.yellow });
+    hide(event, who, eqs, mail, buy, cat, keep, keepText, old, neu, r4, r2, s0, s2, t4, t44);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["guess from actions", false], ["fill, check, split, repeat", true], ["limit what each one knows", false]].map(([s, hot], i) => {
+      const o = g(sRecap), x = 100 + i * 345;
+      rect(o, x, 96, 310, 62, { stroke: hot ? C.yellow : C.line, sw: hot ? 2.5 : 1.5 });
+      txt(o, x + 155, 133, s, { anchor: "middle", size: 17, weight: hot ? 600 : 400, fill: hot ? C.yellow : C.ink });
+      if (i) arrow(o, x - 31, 127, x - 5, 127);
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    const light = (i, at) => {
+      tl.to(stages.map((s) => s._rect), { stroke: C.line, fill: C.panel, duration: 0.3 }, at)
+        .to(stages[i]._rect, { stroke: C.yellow, fill: C.yellowBg, duration: 0.3 });
+    };
+
+    step();
+    tl.to(ask, { autoAlpha: 1 }, "<")
+      .to(services.map((s) => s.gg), { autoAlpha: 1, stagger: 0.2 })
+      .to(db, { autoAlpha: 1 })
+      .to(services.map((s) => s.piece), { autoAlpha: 1, duration: 0.4, stagger: 0.7 }, "+=0.5")
+      .to(spread, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sProb, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(treeHead[0], { autoAlpha: 1 })
+      .to(nodes, { autoAlpha: 1, duration: 0.25, stagger: 0.14 })
+      .to(domains, { autoAlpha: 1, stagger: 0.2 }, "+=0.2")
+      .to(treeHead[1], { autoAlpha: 1 }, "+=0.2")
+      .to(leaves, { autoAlpha: 1, duration: 0.25, stagger: 0.2 }, "<")
+      .to(comps, { autoAlpha: 1, duration: 0.35, stagger: 0.2 }, "<0.2");
+
+    step();
+    tl.to(sTree, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(logi, { autoAlpha: 1 })
+      .to(divide, { autoAlpha: 1 }, "+=0.8")
+      .to(one, { autoAlpha: 1 })
+      .to(many, { autoAlpha: 1 }, "+=0.7")
+      .to(later, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(sViews, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(sStrip, { autoAlpha: 1 });
+    light(0);
+    tl.to(wfHead, { autoAlpha: 1 })
+      .to(wf, { autoAlpha: 1, duration: 0.35, stagger: 0.3 })
+      .to([mid, aaHead], { autoAlpha: 1 }, "+=0.4")
+      .to(aa, { autoAlpha: 1, duration: 0.3, stagger: 0.25 })
+      .to(empty, { autoAlpha: 1 });
+
+    step();
+    tl.to(sGuess, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(tm, { autoAlpha: 1 })
+      .to(others, { autoAlpha: 1, stagger: 0.15 })
+      .to(piled, { autoAlpha: 1, duration: 0.3, stagger: 0.22 })
+      .to(tmRect, { stroke: C.red, fill: C.redBg, duration: 0.3 })
+      .to([warnHead, ...suffixes], { autoAlpha: 1, duration: 0.3, stagger: 0.08 })
+      .to(strikes, { autoAlpha: 1, scaleX: 1, scaleY: 1, duration: 0.4, stagger: 0.15 }, "+=0.3")
+      .to([jobHead, ...jobs], { autoAlpha: 1, duration: 0.3, stagger: 0.15 }, "+=0.3")
+      .to(crud, { autoAlpha: 1 });
+
+    step();
+    tl.to(sTrap, { autoAlpha: 0, duration: 0.3 }, "<");
+    light(1);
+    tl.to(buckets, { autoAlpha: 1, stagger: 0.12 })
+      .to([storyHead, c1, c3, c2], { autoAlpha: 1, duration: 0.3, stagger: 0.12 })
+      .to(c1, { y: 122, duration: 0.7, ease: "power2.inOut" }, "+=0.3")
+      .to(c2, { y: 122, duration: 0.7, ease: "power2.inOut" }, "+=0.1")
+      .to(copies, { autoAlpha: 1, duration: 0.3, stagger: 0.25 }, "+=0.4")
+      .to(copies, { autoAlpha: 0, duration: 0.3 }, "+=0.7")
+      .to(newBox, { autoAlpha: 1 })
+      .to(c3, { y: 300, duration: 0.8, ease: "power2.inOut" })
+      .to(calls, { autoAlpha: 1, stagger: 0.15 });
+
+    step();
+    tl.to(sStory, { autoAlpha: 0, duration: 0.3 }, "<");
+    light(2);
+    tl.to([res, ...duties], { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to(say, { autoAlpha: 1 })
+      .to(joins, { fill: C.yellow, duration: 0.3, stagger: 0.35 }, "+=0.4")
+      .to([duties[2]._rect, duties[3]._rect], { stroke: C.yellow, duration: 0.3 }, "+=0.3")
+      .to([tooMuch, moveArrow, acc, stk], { autoAlpha: 1, duration: 0.4 })
+      .to(duties[2], { x: 640, y: -96, duration: 0.8, ease: "power2.inOut" })
+      .to(duties[3], { x: 640, y: 0, duration: 0.8, ease: "power2.inOut" }, "<0.3")
+      .to([duties[2]._rect, duties[3]._rect], { stroke: C.green, duration: 0.3 });
+
+    step();
+    tl.to(sRole, { autoAlpha: 0, duration: 0.3 }, "<");
+    light(3);
+    tl.to(before, { autoAlpha: 1 })
+      .to(crowd, { autoAlpha: 1 })
+      .to(dots, { autoAlpha: 1, duration: 0.1, stagger: 0.02 })
+      .to(few, { autoAlpha: 1 }, "+=0.2")
+      .to(needs, { autoAlpha: 1, stagger: 0.3 }, "+=0.3")
+      .to(before, { autoAlpha: 0, duration: 0.3 }, "+=0.5")
+      .to([...after, left, right], { autoAlpha: 1, duration: 0.4 })
+      .to(route, { autoAlpha: 1 });
+    light(4);
+    tl.to(backPath, { stroke: C.yellow, duration: 0.3 }, "<")
+      .to(backHead, { fill: C.yellow, duration: 0.3 }, "<");
+
+    step();
+    tl.to([sChar, sStrip], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(stat, { autoAlpha: 1 })
+      .to(sa, { autoAlpha: 1, stagger: 0.2 })
+      .to(ca, { autoAlpha: 1 })
+      .to(ce, { autoAlpha: 1 }, "+=0.2")
+      .to([div2, temp, appr, gran, noCall], { autoAlpha: 1, stagger: 0.1 }, "+=0.5")
+      .to(appr, { x: 260, duration: 0.8, ease: "power2.inOut" }, "+=0.7")
+      .to(gran, { x: -260, duration: 0.8, ease: "power2.inOut" }, "<")
+      .to([appr._rect, gran._rect], { stroke: C.red, fill: C.redBg, duration: 0.3 })
+      .to(swapped, { autoAlpha: 1 }, "<")
+      .to(found, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sCoup, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([event, who, eqs, mail, buy, cat], { autoAlpha: 1, duration: 0.3, stagger: 0.08 })
+      .to([keep[0], keepText[0], keep[1], keepText[1]], { autoAlpha: 1, duration: 0.3, stagger: 0.12 })
+      .to(old, { autoAlpha: 1 })
+      .to([r4, s0, t4], { autoAlpha: 1 })
+      .to(old, { autoAlpha: 0, duration: 0.4 }, "+=1")
+      .to(neu, { autoAlpha: 1 })
+      .to([r4, s0], { autoAlpha: 0, duration: 0.2 }, "<")
+      .to([r2, s2], { autoAlpha: 1, duration: 0.3 })
+      .to(who._rect, { stroke: C.green, duration: 0.3 }, "<")
+      .to(eqs._rect, { stroke: C.yellow, duration: 0.3 }, "<")
+      .to(t44, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sDem, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 });
+  },
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Specs: intent plus a check</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s1-05-specs",
+  minutes: 6,
+  credit: "After Osmani, Agentic Engineering, ch. 5. The deploy-rollback example is invented.",
+  steps: [
+    { title: "One ticket, five different features",
+      text: "Five agents each take the same one-line ticket. All five pull requests compile and do what it asks, yet they agree on little else. The line left decisions open, and each agent settled them its own way without asking." },
+    { title: "Vague phrases hide forks",
+      text: "The risky phrases sound precise. \"The previous version\" means two different builds if the last deploy was already broken. An agent takes one branch and never mentions the other. The more agents you run, the more private guesses you collect." },
+    { title: "A spec is intent plus a check",
+      text: "Intent names the outcome, who benefits and what has to stay untouched. The check is how a person, or a test runner nobody is watching, can tell it worked. If you cannot state done as pass or fail, or a number to cross, do not hand it over yet." },
+    { title: "Write the intent, leave the how",
+      text: "Describe the result you want and anything that may not break, then read the route the agent proposes. It often knows the local code patterns better than you remember them, and it will faithfully follow a prescription that is subtly wrong." },
+    { title: "What goes in the brief",
+      text: "Call the written spec a <em>brief</em>. It always has the first four parts; bigger work adds three. Acceptance criteria are what must be true when done, each with its check. Give open questions a first move, or the agent settles them silently. A shorter spec gets followed better." },
+    { title: "Write the check before the code",
+      text: "Name it while no code exists: an end-to-end flow seen as a user sees it; a property, a rule that must hold for any input; or the system you are replacing, fed the same inputs. Let the agent type the test if you like; you decide what it asserts." },
+    { title: "Close the shortcuts",
+      text: "Expect the agent to pass a criterion the cheapest way, even one that solves nothing. Close that door with a named flow, a number or a rule. Leave a loop unread only if its check costs little, runs all the time and is hard to fool." },
+    { title: "Agree on done before any code",
+      text: "A wrong line in a plan can become hundreds in the code. So ask for a plan first, in a file: steps, files touched, assumptions, open questions. Push back, then sign it. That is the <em>sprint contract</em>, and it does not change quietly mid-run." },
+    { title: "Small phases, each one checked",
+      text: "A clear, pleasant plan may still build badly, and past 150 to 200 instructions a model grows less consistent. Move in phases: product intent, then design, then vertical slices (thin pieces that work end to end). Confirm each before stacking on it." },
+    { title: "Keep the history, report against it",
+      text: "A spec's Git history keeps what you rejected and why; the code drops that. Have the agent report each criterion as met or not, and where in the diff. A stale spec looks fresh to an agent, so update it and re-plan first." },
+    { title: "What to remember",
+      text: "Write the intent and its check, agree on done, and hold the result against what you wrote. A spec cannot carry your taste: whether the result clears your bar is still your call. Then try the four questions." },
+  ],
+  quiz: [
+    { q: "Five agents get the same one-line ticket. What do you expect?",
+      options: ["The same design five times", "Five working guesses that differ", "Five agents stopping to ask you"], answer: 1,
+      why: "Each gap in the ticket gets closed privately by whoever hits it." },
+    { q: "Which criterion is hardest for an agent to game?",
+      options: ["“All tests pass”", "“Performance is acceptable”", "“Never picks an unhealthy build”"], answer: 2,
+      why: "It is a rule that generated inputs can try to break." },
+    { q: "The plan reads your spec correctly but heads where you do not want. Why?",
+      options: ["You asked for the wrong thing", "The agent misread a clear spec", "The plan should have been longer"], answer: 0,
+      why: "Fix the spec. Better execution cannot rescue a wrong request." },
+    { q: "Where does the spec for one feature belong?",
+      options: ["In AGENTS.md, read every session", "In docs/specs/, loaded while live", "Nowhere, once the code is merged"], answer: 1,
+      why: "In AGENTS.md it would cost every session that does not need it." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, hide, prepDraw, tl, step }) {
+    /* a line that strikes something out, drawn on with scaleX */
+    const strike = (parent, x1, x2, y) => {
+      const s = line(parent, x1, y, x2, y, { stroke: C.red, sw: 2.5 });
+      gsap.set(s, { scaleX: 0, transformOrigin: "0% 50%" });
+      return s;
+    };
+
+    /* ---------- scene 0: one ticket, five pull requests ---------- */
+    const sFive = g();
+    const ticket = g(sFive);
+    rect(ticket, 360, 76, 480, 54, { stroke: C.yellow });
+    txt(ticket, 600, 109, "“Add a rollback button to the deploy tool.”", { anchor: "middle", size: 17 });
+    const colX = (k) => 280 + k * 220;
+    const heads = ["which build?", "who may press it?", "the database?", "second approval?"]
+      .map((s, k) => txt(sFive, colX(k) + 100, 174, s, { anchor: "middle", fill: C.muted, size: 14 }));
+    const VAR = [C.line, C.yellow, C.orange];
+    const prs = [
+      [["previous one", 0], ["any developer", 0], ["reverted", 0], ["none", 0]],
+      [["last healthy one", 1], ["on-call only", 1], ["left alone", 1], ["required", 1]],
+      [["you pick it", 2], ["admins only", 2], ["left alone", 1], ["none", 0]],
+      [["previous one", 0], ["on-call only", 1], ["blocks rollback", 2], ["none", 0]],
+      [["last healthy one", 1], ["any developer", 0], ["reverted", 0], ["required", 1]],
+    ];
+    const prLabels = prs.map((_, i) => {
+      const o = g(sFive), y = 192 + i * 62;
+      txt(o, 60, y + 29, "agent " + (i + 1), { fill: C.blue, weight: 600 });
+      txt(o, 144, y + 29, "✓ compiles", { fill: C.green, size: 13 });
+      return o;
+    });
+    const cells = [0, 1, 2, 3].map((k) => prs.map((row, i) => chip(sFive, colX(k), 192 + i * 62, 200, row[k][0], { h: 46, rx: 8, stroke: VAR[row[k][1]], size: 14 })));
+    hide(ticket, heads, prLabels, cells);
+
+    /* ---------- scene 1: forks ---------- */
+    const sFork = g();
+    const forkHeads = [txt(sFork, 240, 84, "sounds precise", { anchor: "middle", fill: C.muted, size: 14 }),
+                       txt(sFork, 850, 84, "can mean either", { anchor: "middle", fill: C.muted, size: 14 })];
+    const forks = [
+      ["“go back to the previous version”", "the last deploy, even a broken one", "the last deploy that was healthy", 0],
+      ["“only on-call may use it”", "on-call for the application", "on-call for the database", 1],
+      ["“handle errors the usual way”", "as the old shell script does", "as the newest service does", 0],
+    ].map(([phrase, a, b, pick], i) => {
+      const y = 96 + i * 135;
+      const ask = chip(sFork, 60, y + 18, 360, phrase, { h: 60, rx: 8, size: 16, stroke: C.yellow });
+      const ways = [a, b].map((s, k) => chip(sFork, 680, y + k * 54, 340, s, { h: 42, rx: 8, size: 14 }));
+      const arrows = [arrow(sFork, 426, y + 48, 674, y + 21), arrow(sFork, 426, y + 48, 674, y + 75)];
+      const dot = el("circle", { cx: 426, cy: y + 48, r: 9, fill: C.blue }, sFork);
+      return { ask, ways, arrows, dot, pick };
+    });
+    const silent = txt(sFork, 600, 524, "the agent picks (blue dot) and does not say there was a choice", { anchor: "middle", fill: C.red, size: 15 });
+    hide(forkHeads, forks.map((f) => [f.ask, f.ways, f.arrows, f.dot]), silent);
+
+    /* ---------- scene 2: two halves ---------- */
+    const sHalf = g();
+    const half = (x, title, sub, color, rows) => {
+      const o = g(sHalf);
+      rect(o, x, 90, 480, 270, { stroke: color, sw: 2 });
+      txt(o, x + 30, 132, title, { size: 24, weight: 600, fill: color });
+      txt(o, x + 30, 158, sub, { fill: C.muted, size: 14 });
+      const chips = rows.map((s, i) => chip(o, x + 30, 180 + i * 54, 420, s, { h: 40, rx: 8, size: 14 }));
+      return { o, chips };
+    };
+    const intent = half(80, "intent", "what the work is for", C.yellow,
+      ["outcome: a bad release is gone in minutes", "serves: the on-call engineer, mid-incident", "must not disturb: customer data"]);
+    const check = half(640, "check", "how anyone knows it is done", C.green,
+      ["a named test that fails today", "a rule that must never break", "a number: old build live within 2 minutes"]);
+    const plus = txt(sHalf, 600, 235, "+", { anchor: "middle", size: 34, fill: C.ink });
+    const only = [[80, "intent with no check", "confident guesses, each one verified by reading it"],
+                  [640, "check with no intent", "tests go green on a slightly different problem"]].map(([x, a, b]) => {
+      const o = g(sHalf);
+      txt(o, x + 240, 420, a, { anchor: "middle", fill: C.muted });
+      txt(o, x + 240, 450, "✕ " + b, { anchor: "middle", fill: C.red, size: 16 });
+      return o;
+    });
+    gsap.set(intent.o, { x: -50 });
+    gsap.set(check.o, { x: 50 });
+    hide(intent.o, check.o, intent.chips, check.chips, plus, only);
+
+    /* ---------- scene 3: intent, not implementation ---------- */
+    const sHow = g();
+    const dictate = g(sHow);
+    rect(dictate, 100, 90, 440, 240);
+    txt(dictate, 124, 126, "a spec that dictates the how", { weight: 600, size: 17 });
+    const orders = ["name the function rollback_v2()", "loop over the last 5 image tags", "poll the status every 10 seconds"]
+      .map((s, i) => chip(dictate, 124, 150 + i * 54, 392, s, { h: 40, rx: 8, size: 14 }));
+    const orderStrikes = orders.map((_, i) => strike(sHow, 140, 500, 170 + i * 54));
+    const state = g(sHow);
+    rect(state, 660, 90, 440, 240, { stroke: C.green });
+    txt(state, 684, 126, "a spec that states the intent", { weight: 600, size: 17 });
+    ["success: users are served by a healthy build", "must not break: customer data", "reason: bad releases lock staff out"]
+      .forEach((s, i) => chip(state, 684, 150 + i * 54, 392, s, { h: 40, rx: 8, size: 14, stroke: C.green }));
+    const tooMuch = para(sHow, 124, 366, 392, "Fill in every detail and you have written the program yourself, slowly, in a language that cannot run.", { fill: C.muted });
+    const down = arrow(sHow, 880, 336, 880, 374);
+    const proposes = box(sHow, 660, 380, 250, 66, "agent proposes the how", "it knows the code around it", { stroke: C.blue });
+    const reads = box(sHow, 960, 380, 140, 66, "you read it", "before it builds");
+    const toYou = arrow(sHow, 916, 413, 954, 413);
+    hide(dictate, orders, state, tooMuch, down, proposes, reads, toYou);
+
+    /* ---------- scene 4: the parts of a brief ---------- */
+    const sBrief = g();
+    const parts = [
+      ["outcome", "On-call can take a bad release out of service without help."],
+      ["constraints", "Rollback never touches customer data."],
+      ["non-goals", "No automatic rollback. No scheduled rollback."],
+      ["acceptance criteria", "Old build live in 2 minutes. Check: end-to-end test."],
+      ["evidence", "Test output, and where in the diff each criterion is met."],
+      ["context, prior art", "Read the deploy script first. Reusing image tags failed before."],
+      ["open questions", "Queued jobs? First move: read the worker, default to draining."],
+    ].map(([k, v], i) => {
+      const o = g(sBrief), y = 76 + i * 56 + (i > 3 ? 36 : 0), extra = i > 3;
+      rect(o, 60, y, 760, 46, { stroke: extra ? C.line : C.yellow });
+      txt(o, 78, y + 28, k, { weight: 600, fill: extra ? C.ink : C.yellow });
+      txt(o, 260, y + 28, v, { size: 14, fill: C.muted });
+      return o;
+    });
+    const adds = txt(sBrief, 60, 320, "anything bigger than a one-shot fix adds three", { size: 13, fill: C.muted });
+    const sizeTitle = txt(sBrief, 870, 110, "length tracks the work", { weight: 600, size: 17 });
+    const sizes = [["one agent, one pull request", 70, "100 to 300 words"],
+                   ["several pull requests and agents", 160, "500 to 1,000 words"],
+                   ["weeks of work", 270, "a design doc"]].map(([a, w, b], i) => {
+      const o = g(sBrief), y = 160 + i * 96;
+      txt(o, 870, y, a, { size: 13, fill: C.muted });
+      rect(o, 870, y + 12, w, 16, { fill: C.blueBg, stroke: C.blue, rx: 4 });
+      txt(o, 870, y + 52, b, { size: 14 });
+      return o;
+    });
+    hide(parts, adds, sizeTitle, sizes);
+
+    /* ---------- scene 5: three kinds of check ---------- */
+    const sKinds = g();
+    const kind = (x, title, sub) => {
+      const o = g(sKinds);
+      txt(o, x, 96, title, { anchor: "middle", weight: 600, size: 18, fill: C.green });
+      txt(o, x, 120, sub, { anchor: "middle", size: 13, fill: C.muted });
+      return o;
+    };
+    const flowHead = kind(230, "end-to-end flow", "only what the user sees");
+    const flow = ["on-call presses roll back", "the old build starts", "staff can sign in again"]
+      .map((s, i) => box(sKinds, 100, 146 + i * 94, 260, 56, s));
+    const flowArrows = [0, 1].map((i) => arrow(sKinds, 230, 206 + i * 94, 230, 236 + i * 94));
+    const propHead = kind(600, "property", "what must never happen");
+    const ruleBox = g(sKinds);
+    rect(ruleBox, 450, 146, 300, 62, { stroke: C.yellow });
+    para(ruleBox, 600, 172, 270, "rollback never lands on a build that failed its health check", { anchor: "middle", size: 14 });
+    const dots = [];
+    for (let j = 0; j < 6; j++) for (let i = 0; i < 12; i++) dots.push(el("circle", { cx: 462 + i * 25, cy: 236 + j * 25, r: 6, fill: C.muted }, sKinds));
+    const bad = dots[43];
+    const badRing = el("circle", { cx: bad.getAttribute("cx"), cy: bad.getAttribute("cy"), r: 12, fill: "none", stroke: C.red, "stroke-width": 2 }, sKinds);
+    const propFoot = g(sKinds);
+    txt(propFoot, 600, 408, "thousands of generated deploy histories", { anchor: "middle", size: 13, fill: C.muted });
+    txt(propFoot, 600, 432, "one of them breaks the rule", { anchor: "middle", size: 13, fill: C.red });
+    const oracleHead = kind(970, "the old system", "it already is the spec");
+    const same = box(sKinds, 850, 146, 240, 52, "same deploy history");
+    const oracle = g(sKinds);
+    arrow(oracle, 920, 204, 890, 244);
+    arrow(oracle, 1020, 204, 1050, 244);
+    box(oracle, 810, 250, 150, 52, "old script");
+    box(oracle, 980, 250, 150, 52, "new tool", null, { stroke: C.blue });
+    arrow(oracle, 890, 308, 930, 344);
+    arrow(oracle, 1050, 308, 1010, 344);
+    const compare = box(sKinds, 850, 350, 240, 52, "compare the results", null, { stroke: C.yellow });
+    const diff = g(sKinds);
+    txt(diff, 970, 432, "each difference is a bug, or a change", { anchor: "middle", size: 13 });
+    txt(diff, 970, 452, "you meant, listed with its reason", { anchor: "middle", size: 13 });
+    const pickEasy = txt(sKinds, 600, 514, "left to choose its own examples, an agent chooses ones its code passes", { anchor: "middle", fill: C.muted });
+    hide(flowHead, flow, flowArrows, propHead, ruleBox, dots, badRing, propFoot, oracleHead, same, oracle, compare, diff, pickEasy);
+
+    /* ---------- scene 6: shortcuts ---------- */
+    const sGame = g();
+    const gameHeads = [["criterion as first written", 200], ["a shortcut it leaves open", 585], ["rewritten", 985]]
+      .map(([s, x]) => txt(sGame, x, 100, s, { anchor: "middle", fill: C.muted, size: 14 }));
+    const games = [
+      ["“all tests pass”", "weaken the tests until they do", "named flow passes, assertions unchanged"],
+      ["“picks the right version”", "decide for itself what right is", "never a build that failed health checks"],
+      ["“rollback is fast”", "accept whatever time it took", "old build live within 2 minutes"],
+    ].map(([vague, cheat, firm], i) => {
+      const y = 126 + i * 96;
+      const v = chip(sGame, 60, y, 280, vague, { h: 56, rx: 8, size: 16 });
+      const a = arrow(sGame, 346, y + 28, 446, y + 28, C.red);
+      const c = txt(sGame, 585, y + 33, cheat, { anchor: "middle", fill: C.red });
+      const s = strike(sGame, 90, 310, y + 28);
+      const b = arrow(sGame, 724, y + 28, 814, y + 28, C.green);
+      const f = chip(sGame, 820, y, 330, firm, { h: 56, rx: 8, size: 14, stroke: C.green });
+      return { v, a, c, s, b, f };
+    });
+    const unread = g(sGame);
+    txt(unread, 404, 485, "before a loop runs unread, its check is", { anchor: "end" });
+    [[424, 130, "cheap"], [570, 150, "run often"], [736, 160, "hard to fake"]]
+      .forEach(([x, w, s]) => chip(unread, x, 465, w, s, { stroke: C.yellow, size: 14 }));
+    hide(gameHeads, games.map((r) => [r.v, r.a, r.c, r.b, r.f]), unread);
+
+    /* ---------- scene 7: the sprint contract ---------- */
+    const sDeal = g();
+    const spec = box(sDeal, 60, 140, 180, 66, "spec", "intent plus checks", { stroke: C.yellow });
+    const plan = box(sDeal, 320, 140, 280, 66, "PLAN.md", "steps, files, assumptions, questions", { stroke: C.blue });
+    const you = box(sDeal, 690, 140, 180, 66, "you", "read and push back");
+    const code = box(sDeal, 970, 140, 170, 66, "code", "starts after sign-off");
+    const d1 = arrow(sDeal, 246, 173, 314, 173), d2 = arrow(sDeal, 606, 173, 684, 173), d3 = arrow(sDeal, 876, 173, 964, 173, C.green);
+    const backArc = g(sDeal);
+    el("path", { d: "M 780 136 C 740 92, 540 92, 484 130", fill: "none", stroke: C.muted, "stroke-width": 2 }, backArc);
+    el("polygon", { points: "478,135 481.6,126.2 487.6,132.4", fill: C.muted }, backArc);
+    txt(backArc, 632, 90, "push back", { anchor: "middle", size: 13, fill: C.muted });
+    const signed = chip(sDeal, 824, 92, 200, "signed, now frozen", { stroke: C.green });
+    const seed = g(sDeal);
+    rect(seed, 452, 234, 16, 16, { fill: C.red, stroke: C.red, rx: 2 });
+    txt(seed, 442, 247, "1 wrong line in the plan", { anchor: "end", fill: C.red, size: 14 });
+    const grow = line(sDeal, 478, 242, 956, 242, { stroke: C.red, dash: "5 5" });
+    const spread = [];
+    for (let j = 0; j < 5; j++) for (let i = 0; i < 12; i++) spread.push(el("rect", { x: 972 + i * 14, y: 222 + j * 14, width: 10, height: 10, rx: 2, fill: C.red }, sDeal));
+    const spreadLabel = txt(sDeal, 1054, 312, "hundreds in the code", { anchor: "middle", fill: C.red, size: 14 });
+    const fails = [[80, "the plan misreads a clear spec", "the agent misread you: correct its reading"],
+                   [620, "the plan reads it right, heads somewhere wrong", "you asked for the wrong thing: fix the spec"]].map(([x, a, b]) => {
+      const o = g(sDeal);
+      rect(o, x, 344, 500, 86);
+      txt(o, x + 250, 378, a, { anchor: "middle", weight: 600 });
+      txt(o, x + 250, 408, b, { anchor: "middle", size: 14, fill: C.green });
+      return o;
+    });
+    const skip = g(sDeal);
+    txt(skip, 600, 484, "Skip the contract for work under half an hour, under three files, or with no public interface change.", { anchor: "middle", size: 14, fill: C.muted });
+    txt(skip, 600, 508, "There, one line of intent plus one named check is enough.", { anchor: "middle", size: 14, fill: C.muted });
+    hide(spec, plan, you, code, d1, d2, d3, backArc, signed, seed, grow, spread, spreadLabel, fails, skip);
+
+    /* ---------- scene 8: phases ---------- */
+    const sPhase = g();
+    const lump = g(sPhase);
+    chip(lump, 60, 90, 220, "one huge ask", { h: 40, rx: 8, stroke: C.red, size: 14 });
+    arrow(lump, 286, 110, 336, 110, C.red);
+    el("path", { d: "M 350 108 C 420 70, 440 150, 390 130 S 350 80, 430 92 S 470 140, 410 118 S 380 100, 465 112", fill: "none", stroke: C.red, "stroke-width": 2 }, lump);
+    txt(lump, 482, 115, "comes back jumbled, hard to untangle", { size: 14, fill: C.red });
+    const stairs = [["product intent", "what and for whom", 60, 308], ["architecture and design", "how it fits together", 440, 242], ["vertical slices", "each works end to end", 820, 176]]
+      .map(([a, b, x, y]) => box(sPhase, x, y, 290, 66, a, b, { size: 16, subSize: 13 }));
+    const gates = [[350, 308], [730, 242], [1110, 176]].map(([x, y]) => {
+      const o = g(sPhase);
+      el("circle", { cx: x, cy: y, r: 16, fill: C.greenBg, stroke: C.green, "stroke-width": 2 }, o);
+      txt(o, x, y + 6, "✓", { anchor: "middle", fill: C.green, size: 17, weight: 700 });
+      return o;
+    });
+    const climbs = [arrow(sPhase, 370, 300, 434, 280, C.green), arrow(sPhase, 750, 234, 814, 214, C.green)];
+    const ctxBar = g(sPhase);
+    txt(ctxBar, 60, 440, "context window of a research subagent", { size: 13, fill: C.muted });
+    rect(ctxBar, 60, 452, 600, 36, { rx: 6 });
+    const used = rect(sPhase, 60, 452, 240, 36, { rx: 6, fill: C.yellowBg, stroke: C.yellow });
+    gsap.set(used, { scaleX: 0, transformOrigin: "0% 50%" });
+    const usedText = txt(sPhase, 180, 475, "about 40% just orienting", { anchor: "middle", size: 13, fill: C.yellow });
+    const fresh = g(sPhase);
+    arrow(fresh, 672, 470, 808, 470);
+    rect(fresh, 820, 452, 320, 36, { rx: 6, stroke: C.green });
+    txt(fresh, 980, 475, "so plan in a fresh context", { anchor: "middle", size: 13, fill: C.green });
+    hide(lump, stairs, gates, climbs, ctxBar, used, usedText, fresh);
+
+    /* ---------- scene 9: history and report ---------- */
+    const sHist = g();
+    const files = [box(sHist, 60, 86, 320, 62, "AGENTS.md", "lasting rules, read every session"),
+                   box(sHist, 60, 162, 320, 62, "docs/specs/", "one piece of work, loaded when live", { stroke: C.yellow })];
+    const histTitle = txt(sHist, 470, 100, "the spec's history in Git", { weight: 600 });
+    const axis = el("path", { d: "M 500 144 L 1130 144", stroke: C.muted, "stroke-width": 2, fill: "none" }, sHist);
+    const commits = [[520, "first draft", C.muted], [710, "question answered", C.muted], [910, "option rejected", C.yellow], [1100, "agreed", C.green]].map(([x, s, c]) => {
+      const o = g(sHist);
+      el("circle", { cx: x, cy: 144, r: 8, fill: c }, o);
+      txt(o, x, 174, s, { anchor: "middle", size: 13, fill: c });
+      return o;
+    });
+    const why = chip(sHist, 700, 192, 420, "rejected: reuse old image tags, it failed before", { h: 34, stroke: C.yellow });
+    const tableHead = g(sHist);
+    txt(tableHead, 180, 272, "the agent's report, kept with the pull request", { weight: 600 });
+    txt(tableHead, 800, 272, "where in the diff", { size: 13, fill: C.muted });
+    const rowsR = [["old build live within 2 minutes", "✓ met", "deploy/rollback.py", C.green],
+                   ["never picks an unhealthy build", "✓ met", "deploy/pick_build.py", C.green],
+                   ["only on-call can press it", "✕ not met", "nothing in the diff", C.red]].map(([a, b, c, col], i) => {
+      const o = g(sHist), y = 286 + i * 50;
+      rect(o, 160, y, 880, 42, { stroke: col === C.red ? C.red : C.line, fill: col === C.red ? C.redBg : C.panel });
+      txt(o, 180, y + 26, a, { size: 14 });
+      txt(o, 610, y + 26, b, { size: 14, weight: 600, fill: col });
+      txt(o, 800, y + 26, c, { size: 14, fill: C.muted });
+      return o;
+    });
+    const gap = txt(sHist, 600, 476, "you find this gap now, not in production", { anchor: "middle", fill: C.muted });
+    prepDraw(axis);
+    hide(files, histTitle, commits, why, tableHead, rowsR, gap);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["intent plus a check", true], ["agree on done", false], ["report each criterion", false]].map(([s, hot], i) => {
+      const o = g(sRecap), x = 100 + i * 345;
+      rect(o, x, 96, 310, 62, { stroke: hot ? C.yellow : C.line, sw: hot ? 2.5 : 1.5 });
+      txt(o, x + 155, 133, s, { anchor: "middle", size: 17, weight: hot ? 600 : 400, fill: hot ? C.yellow : C.ink });
+      if (i) arrow(o, x - 31, 127, x - 5, 127);
+      return o;
+    });
+    const taste = txt(sRecap, 600, 188, "whether it is good, and worth building at all, stays with you", { anchor: "middle", fill: C.muted, size: 14 });
+    hide(recap, taste);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to(ticket, { autoAlpha: 1 }, "<")
+      .to(prLabels, { autoAlpha: 1, duration: 0.3, stagger: 0.12 }, "+=0.3");
+    cells.forEach((col, k) => tl.to([heads[k], ...col], { autoAlpha: 1, duration: 0.3, stagger: 0.05 }, "+=0.2"));
+
+    step();
+    tl.to(sFive, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([...forkHeads, ...forks.flatMap((f) => [f.ask, ...f.ways, ...f.arrows])], { autoAlpha: 1, duration: 0.3, stagger: 0.07 })
+      .to(forks.map((f) => f.dot), { autoAlpha: 1, duration: 0.3 }, "+=0.2");
+    forks.forEach((f, i) => {
+      tl.to(f.dot, { x: 248, y: f.pick ? 27 : -27, duration: 0.7, ease: "power2.inOut" }, i ? "<0.25" : "+=0.2");
+    });
+    tl.to(forks.flatMap((f) => [f.ways[1 - f.pick], f.arrows[1 - f.pick]]), { opacity: 0.3, duration: 0.4 })
+      .to(silent, { autoAlpha: 1 });
+
+    step();
+    tl.to(sFork, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(intent.o, { autoAlpha: 1, x: 0 })
+      .to(intent.chips, { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(check.o, { autoAlpha: 1, x: 0 })
+      .to(check.chips, { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(plus, { autoAlpha: 1 })
+      .to(only, { autoAlpha: 1, stagger: 0.6 }, "+=0.4");
+
+    step();
+    tl.to(sHalf, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(dictate, { autoAlpha: 1 })
+      .to(orders, { autoAlpha: 1, duration: 0.3, stagger: 0.12 })
+      .to(orderStrikes, { scaleX: 1, duration: 0.3, stagger: 0.2 }, "+=0.3")
+      .to(tooMuch, { autoAlpha: 1 })
+      .to(state, { autoAlpha: 1 }, "+=0.3")
+      .to([down, proposes], { autoAlpha: 1, stagger: 0.15 }, "+=0.3")
+      .to([toYou, reads], { autoAlpha: 1, stagger: 0.15 });
+
+    step();
+    tl.to(sHow, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(parts.slice(0, 4), { autoAlpha: 1, duration: 0.3, stagger: 0.3 })
+      .to(adds, { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(parts.slice(4), { autoAlpha: 1, duration: 0.3, stagger: 0.3 })
+      .to([sizeTitle, ...sizes], { autoAlpha: 1, duration: 0.3, stagger: 0.3 }, "+=0.3");
+
+    step();
+    tl.to(sBrief, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([flowHead, flow[0], flowArrows[0], flow[1], flowArrows[1], flow[2]], { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to([propHead, ruleBox], { autoAlpha: 1, stagger: 0.15 }, "+=0.2")
+      .to(dots, { autoAlpha: 1, duration: 0.2, stagger: 0.012 })
+      .to(bad, { fill: C.red, duration: 0.3 })
+      .to([badRing, propFoot], { autoAlpha: 1, duration: 0.3 }, "<")
+      .to([oracleHead, same, oracle, compare, diff], { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "+=0.2")
+      .to(pickEasy, { autoAlpha: 1 });
+
+    step();
+    tl.to(sKinds, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([...gameHeads.slice(0, 2), ...games.map((r) => r.v)], { autoAlpha: 1, duration: 0.3, stagger: 0.08 })
+      .to(games.flatMap((r) => [r.a, r.c]), { autoAlpha: 1, duration: 0.3, stagger: 0.18 }, "+=0.2")
+      .to(gameHeads[2], { autoAlpha: 1, duration: 0.3 }, "+=0.4");
+    games.forEach((r) => {
+      tl.to(r.s, { scaleX: 1, duration: 0.3 })
+        .to([r.b, r.f], { autoAlpha: 1, duration: 0.3 });
+    });
+    tl.to(unread, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sGame, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([spec, d1, plan, d2, you], { autoAlpha: 1, duration: 0.3, stagger: 0.12 })
+      .to(backArc, { autoAlpha: 1 })
+      .to([signed, d3, code], { autoAlpha: 1, duration: 0.3, stagger: 0.12 }, "+=0.3")
+      .to(seed, { autoAlpha: 1 }, "+=0.4")
+      .to(grow, { autoAlpha: 1, duration: 0.3 })
+      .to(spread, { autoAlpha: 1, duration: 0.15, stagger: 0.012 })
+      .to(spreadLabel, { autoAlpha: 1, duration: 0.3 }, "<0.4")
+      .to(fails, { autoAlpha: 1, stagger: 0.4 }, "+=0.2")
+      .to(skip, { autoAlpha: 1 });
+
+    step();
+    tl.to(sDeal, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(lump, { autoAlpha: 1 })
+      .to(stairs[0], { autoAlpha: 1 }, "+=0.5")
+      .to(gates[0], { autoAlpha: 1, duration: 0.3 }, "+=0.2")
+      .to(climbs[0], { autoAlpha: 1, duration: 0.3 })
+      .to(stairs[1], { autoAlpha: 1, duration: 0.3 })
+      .to(gates[1], { autoAlpha: 1, duration: 0.3 }, "+=0.2")
+      .to(climbs[1], { autoAlpha: 1, duration: 0.3 })
+      .to(stairs[2], { autoAlpha: 1, duration: 0.3 })
+      .to(gates[2], { autoAlpha: 1, duration: 0.3 }, "+=0.2")
+      .to(ctxBar, { autoAlpha: 1 }, "+=0.3")
+      .to(used, { autoAlpha: 1, scaleX: 1, duration: 0.8 })
+      .to(usedText, { autoAlpha: 1, duration: 0.3 })
+      .to(fresh, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(sPhase, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(files, { autoAlpha: 1, stagger: 0.2 })
+      .to(histTitle, { autoAlpha: 1, duration: 0.3 })
+      .to(axis, { strokeDashoffset: 0, duration: 0.8 })
+      .to(commits, { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "-=0.4")
+      .to(why, { autoAlpha: 1 })
+      .to(tableHead, { autoAlpha: 1 }, "+=0.4")
+      .to(rowsR, { autoAlpha: 1, duration: 0.3, stagger: 0.35 })
+      .to(gap, { autoAlpha: 1 });
+
+    step();
+    tl.to(sHist, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 })
+      .to(taste, { autoAlpha: 1 });
+  },
+});
+</script>
+</body>
+</html>

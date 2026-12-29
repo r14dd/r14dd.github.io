@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Runtime protection</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s7-17-runtime-protection",
+  minutes: 6,
+  credit: "After Rice, Container Security, 2nd ed., ch. 15. The bank's report platform is invented.",
+  steps: [
+    { title: "The image passed, then a run went wrong",
+      text: "A bank platform runs model-written Python in containers to build branch reports. The image was scanned and admitted. One night a run starts <code>bash</code>, reads <code>/etc/shadow</code> and calls an unknown host. Only something watching at runtime can catch that." },
+    { title: "One image, one profile",
+      text: "A service with one job is easy to reason about, so describe normal once per <em>image</em> and hold every container from it to that. AI tools will likely soon work out that profile from the image. Network: known peers only. User: one identity. A switch of user, above all to root, is a red flag." },
+    { title: "Programs: which file, and when",
+      text: "A shell is an alarm if the service never shells out. Timing counts too: <code>find</code> at startup is setup, later it may be an intruder looking around. <em>Drift prevention</em> starts a program only if its file fingerprint was in the scanned image." },
+    { title: "Files: the list is longer than you think",
+      text: "Your code may touch two files while its libraries open many more, so a hand-written list easily misses some. Let a tool record the running container, then alert or block outside that record. Or guard a short list of sensitive paths on every workload." },
+    { title: "Older techniques leave gaps",
+      text: "Preloading a library is easy to walk past, and <code>ptrace</code> is slow and visible. Seccomp, AppArmor and SELinux still belong in your layers, but their rules are fixed in advance and their logs say little. Their strength: they run in the kernel." },
+    { title: "Watch from the shared kernel",
+      text: "Every container on a host asks the same kernel for files, network and memory. <em>eBPF</em> programs attach to those events, even ones inside containers, report them to user space, and can now block them or kill the process." },
+    { title: "Four open source tools",
+      text: "All build on eBPF; what differs is where an event is judged and what can be done about it. Falco decides in user space and only detects. Tetragon filters and enforces in the kernel. Tracee detects. Inspektor Gadget is for looking around." },
+    { title: "Block, kill or only alert",
+      text: "Stopping an action before it completes beats cleaning up after, and good processes carry on. Before you automate, weigh false positives, spare replicas, rollback, kill-and-restart loops and apps that crash when a call is refused." },
+    { title: "Quarantine: freeze it and keep the evidence",
+      text: "A paused container keeps state for forensics. <code>docker pause</code> stops every process without ending it; then copy the filesystem and volumes. Kubernetes has no native pod pause, so isolate the pod. Either way the attacker has less room to leak data or spread." },
+    { title: "Cover the gap until the image is fixed",
+      text: "Rebuilding and shipping a fix takes time. An eBPF policy loads into the running kernel and covers all workloads at once. For the 2024 xz backdoor, one reports when <code>sshd</code> maps a bad <code>liblzma</code> version into memory, and it could block it." },
+    { title: "What to remember",
+      text: "Profile each image, watch from the kernel, block what you can afford to block and alert on the rest. When a container looks compromised, pause or isolate it and keep the trail. Then try the four questions." },
+  ],
+  quiz: [
+    { q: "A script drops its own binary named python3 and runs it. What catches this?",
+      options: ["An allow list of program names", "Drift prevention by file fingerprint", "A preload hook on the C library"], answer: 1,
+      why: "The name matches, but that file was never in the scanned image." },
+    { q: "Which response stops a sensitive file from being read at all?",
+      options: ["Enforcement in the kernel, during the call", "A user space tool that kills the process", "An alert that a person triages"], answer: 0,
+      why: "Anything decided afterwards leaves time for data to leave." },
+    { q: "A tool kills an attacked container and the orchestrator re-creates it. What can follow?",
+      options: ["The fresh copy is immune", "The image can no longer be scanned", "The same attack repeats, kill after kill"], answer: 2,
+      why: "The new copy may face the same attack, so the cycle goes on." },
+    { q: "You suspect a Docker container is compromised and want to study it. First move?",
+      options: ["Remove it and start a clean one", "Pause it, then copy its filesystem", "Open a shell inside and tidy up"], answer: 1,
+      why: "Pausing stops the attacker and keeps the state for forensics." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, hide, tl, step }) {
+    const mid = { anchor: "middle" };
+    const small = (parent, x, y, s, o = {}) => txt(parent, x, y, s, Object.assign({ size: 13, fill: C.muted }, o));
+
+    /* ---------- scene 0: a run goes wrong ---------- */
+    const sBad = g();
+    const model = box(sBad, 60, 245, 230, 76, "model", "writes the report script", { stroke: C.blue, size: 17, subSize: 13 });
+    const feed = arrow(sBad, 296, 283, 374, 283);
+    const cont = g(sBad);
+    rect(cont, 380, 100, 440, 390);
+    txt(cont, 400, 130, "report container", { weight: 600 });
+    const passed = [chip(sBad, 400, 148, 190, "image scan: passed", { stroke: C.green }),
+                    chip(sBad, 604, 148, 196, "admission: passed", { stroke: C.green })];
+    const py = chip(sBad, 420, 215, 360, "python3 runs the report script", { h: 40, size: 15 });
+    const bad = ["bash starts", "reads /etc/shadow", "opens a connection out"].map((s, i) =>
+      chip(sBad, 420, 275 + i * 60, 360, s, { h: 40, size: 15, stroke: C.red, fill: C.redBg }));
+    const host = g(sBad);
+    arrow(host, 786, 415, 914, 415, C.red);
+    box(host, 920, 385, 220, 60, "unknown host", null, { stroke: C.red });
+    const before = small(sBad, 600, 520, "scanning and admission both happened before any of this", mid);
+    hide(model, feed, cont, passed, py, bad, host, before);
+
+    /* ---------- scene 1: one profile per image; network and user ---------- */
+    const sProf = g();
+    const who = [small(sProf, 60, 96, "who writes the profile"),
+      chip(sProf, 60, 108, 150, "you, by hand"),
+      chip(sProf, 226, 108, 370, "record normal traffic, turn it into rules"),
+      chip(sProf, 612, 108, 290, "AI: results mixed, improving fast")];
+    const copies = g(sProf);
+    rect(copies, 496, 205, 240, 84);
+    rect(copies, 488, 213, 240, 84);
+    const rc = box(sProf, 480, 221, 240, 84, "report container", "from the report image", { stroke: C.yellow, size: 15 });
+    const same = txt(sProf, 608, 188, "every copy, same profile", { anchor: "middle", fill: C.yellow, size: 14 });
+    const inNet = g(sProf);
+    box(inNet, 60, 231, 220, 64, "job gateway");
+    arrow(inNet, 286, 263, 474, 263, C.green);
+    small(inNet, 377, 250, "requests in", { anchor: "middle", fill: C.green });
+    small(inNet, 60, 320, "a Layer 7 rule can also pin the HTTP method");
+    const outNet = g(sProf);
+    arrow(outNet, 742, 248, 914, 248, C.green);
+    box(outNet, 920, 222, 220, 56, "ledger database");
+    small(outNet, 826, 236, "one way out", { anchor: "middle", fill: C.green });
+    small(outNet, 600, 334, "plus logging and health checks", mid);
+    const other = g(sProf);
+    arrow(other, 726, 290, 914, 345, C.red);
+    box(other, 920, 325, 220, 46, "any other host", null, { stroke: C.red });
+    txt(other, 822, 312, "✕", { anchor: "middle", fill: C.red, size: 20, weight: 700 });
+    const uid = g(sProf);
+    line(uid, 60, 385, 1140, 385, { stroke: C.line });
+    small(uid, 60, 420, "user identity");
+    chip(uid, 60, 438, 320, "UID 10001, not root: the only one", { stroke: C.green, h: 40, size: 14 });
+    const root = g(sProf);
+    arrow(root, 386, 458, 514, 458, C.red);
+    small(root, 450, 446, "switches to", mid);
+    chip(root, 520, 438, 260, "UID 0, root: raise the alarm", { stroke: C.red, fill: C.redBg, h: 40, size: 14 });
+    const admit = small(sProf, 60, 515, "scanning and admission control set the intended user; a runtime tool spots any attempt to change it");
+    hide(who, copies, rc, same, inNet, outNet, other, uid, root, admit);
+
+    /* ---------- scene 2: executables ---------- */
+    const sExec = g();
+    const axis = g(sExec);
+    line(axis, 60, 190, 1140, 190);
+    line(axis, 440, 100, 440, 250, { dash: "5 5" });
+    small(axis, 60, 100, "startup");
+    small(axis, 460, 100, "normal running");
+    const procs = [[70, 140, "entrypoint.sh", C.green, "setup", C.green],
+                   [240, 160, "find: configs", C.green, "expected now", C.green],
+                   [480, 220, "python3: the report", C.green, "expected", C.green],
+                   [730, 160, "find, again", C.yellow, "why now?", C.yellow],
+                   [930, 140, "bash", C.red, "never shells out", C.red]].map(([x, w, s, c, v, vc]) => {
+      const o = g(sExec);
+      chip(o, x, 133, w, s, { stroke: c, h: 34, size: 14 });
+      el("circle", { cx: x + w / 2, cy: 190, r: 6, fill: c }, o);
+      small(o, x + w / 2, 222, v, { anchor: "middle", fill: vc });
+      return o;
+    });
+    const admin = small(sExec, 460, 258, "open no admin shells in production: yours look like an attacker's");
+    const gate = box(sExec, 450, 310, 300, 130, "drift prevention", "was this file in the scanned image?", { stroke: C.yellow, size: 17, subSize: 13 });
+    const good = g(sExec);
+    chip(good, 60, 320, 260, "/usr/bin/python3, from the image", { h: 36 });
+    arrow(good, 326, 338, 444, 350);
+    const goodOut = g(sExec);
+    arrow(goodOut, 756, 350, 894, 338, C.green);
+    chip(goodOut, 900, 320, 230, "starts", { stroke: C.green, fill: C.greenBg, h: 36, size: 15 });
+    const fake = g(sExec);
+    chip(fake, 60, 394, 260, "/tmp/python3, dropped later", { h: 36, stroke: C.red });
+    arrow(fake, 326, 412, 444, 400, C.red);
+    const fakeOut = g(sExec);
+    arrow(fakeOut, 756, 400, 894, 412, C.red);
+    chip(fakeOut, 900, 394, 230, "refused: same name only", { stroke: C.red, fill: C.redBg, h: 36, size: 14 });
+    const fileless = txt(sExec, 600, 505, "fileless execution (code held in memory, never written to disk): modern tools spot that too", { anchor: "middle", size: 14, fill: C.muted });
+    hide(axis, procs, admin, gate, good, goodOut, fake, fakeOut, fileless);
+
+    /* ---------- scene 3: file access ---------- */
+    const sFile = g();
+    const wrote = g(sFile);
+    txt(wrote, 60, 120, "what the developer wrote", { weight: 600 });
+    chip(wrote, 60, 140, 240, "write the report log", { h: 34 });
+    chip(wrote, 60, 186, 240, "read the database secret", { h: 34 });
+    const opened = txt(sFile, 400, 120, "what plain cat tries to open", { weight: 600 });
+    const libs = ["/etc/ld.so.cache", "libc.so.6", "locale-archive"].map((s, i) => chip(sFile, 400, 140 + i * 46, 260, s, { h: 34 }));
+    const more = Array.from({ length: 21 }, (_, i) => rect(sFile, 400 + (i % 7) * 38, 286 + Math.floor(i / 7) * 30, 32, 22, { rx: 4 }));
+    const moreText = small(sFile, 400, 400, "and over 20 more, for one tiny program");
+    const miss = txt(sFile, 400, 440, "written by hand, a list easily misses some", { fill: C.yellow, size: 14 });
+    const way1 = g(sFile);
+    rect(way1, 750, 110, 390, 110, { stroke: C.green });
+    txt(way1, 770, 142, "record the running container", { weight: 600 });
+    para(way1, 770, 170, 350, "A tool builds the profile, then alerts on or blocks any open outside it.", { size: 14, fill: C.muted });
+    const way2 = g(sFile);
+    rect(way2, 750, 250, 390, 220, { stroke: C.yellow });
+    txt(way2, 770, 282, "guard sensitive paths everywhere", { weight: 600 });
+    txt(way2, 770, 320, "/etc/shadow", { size: 15 });
+    small(way2, 770, 342, "log every access, perhaps block writes");
+    txt(way2, 770, 386, "/etc/kubernetes/manifests", { size: 15 });
+    small(way2, 770, 408, "block surprise writes: a file there can");
+    small(way2, 770, 428, "create an unwanted static pod");
+    hide(wrote, opened, libs, more, moreText, miss, way1, way2);
+
+    /* ---------- scene 4: LD_PRELOAD, ptrace, static profiles ---------- */
+    const sOld = g();
+    const cols = [["LD_PRELOAD", "hooks loaded ahead of library calls"],
+                  ["ptrace", "one process watches another"],
+                  ["seccomp, AppArmor, SELinux", "profiles you met for isolation"]].map(([a, b], i) => {
+      const o = g(sOld), x = 40 + i * 380;
+      rect(o, x, 85, 360, 450);
+      txt(o, x + 20, 114, a, { weight: 600, size: 17 });
+      small(o, x + 20, 136, b);
+      return o;
+    });
+    const preload = g(sOld);
+    box(preload, 60, 165, 140, 40, "your app");
+    arrow(preload, 130, 208, 130, 244);
+    box(preload, 60, 248, 140, 40, "tool's hook", null, { stroke: C.yellow });
+    arrow(preload, 130, 291, 130, 327);
+    box(preload, 60, 330, 320, 40, "kernel");
+    const skip = g(sOld);
+    box(skip, 235, 165, 145, 40, "static binary", null, { stroke: C.red });
+    arrow(skip, 307, 208, 307, 327, C.red);
+    small(skip, 300, 270, "walks past", { anchor: "end", fill: C.red });
+    const trace = g(sOld);
+    box(trace, 440, 215, 130, 50, "traced app");
+    box(trace, 630, 215, 130, 50, "tracer", null, { stroke: C.yellow });
+    const pings = [0, 1, 2, 3, 4, 5].map((i) => {
+      const out = i % 2 === 0, y = 285 + i * 15;
+      return arrow(sOld, out ? 505 : 695, y, out ? 695 : 505, y + 6, C.orange);
+    });
+    const fixed = g(sOld);
+    box(fixed, 850, 175, 260, 50, "rules fixed in advance");
+    arrow(fixed, 980, 228, 980, 262);
+    chip(fixed, 850, 266, 260, "log: an action was blocked", { h: 36 });
+    const which = txt(sOld, 980, 340, "in which container? why?", { anchor: "middle", fill: C.red, size: 14 });
+    const flaws = [["static Go and Rust binaries skip it", "the app can change the setting", "glibc, musl, custom builds differ"],
+                   ["each stop costs a context switch", "the target can tell it is traced", "CAP_SYS_PTRACE is its own risk"],
+                   ["hard to say: allow in A, not in B", "no container or Kubernetes identity", "misuse inside the profile is unseen"]].map((ls, i) => {
+      const o = g(sOld);
+      ls.forEach((s, k) => {
+        txt(o, 60 + i * 380, 418 + k * 28, "✕", { fill: C.red, size: 14, weight: 700 });
+        txt(o, 80 + i * 380, 418 + k * 28, s, { size: 14 });
+      });
+      return o;
+    });
+    const notes = [small(sOld, 60, 515, "fast; early commercial tools used it"),
+      small(sOld, 440, 515, "Yama ptrace_scope 1: child processes only"),
+      small(sOld, 820, 515, "keep them: the kernel sees every container", { fill: C.green })];
+    hide(cols, preload, skip, trace, pings, fixed, which, flaws, notes);
+
+    /* ---------- scene 5: the shared kernel ---------- */
+    const sKern = g();
+    const boxes = ["report container", "chat container", "gateway container"].map((s, i) => box(sKern, 60 + i * 240, 100, 210, 60, s));
+    const calls = [0, 1, 2].map((i) => arrow(sKern, 165 + i * 240, 164, 165 + i * 240, 246));
+    const callText = small(sKern, 180, 210, "system calls");
+    const kern = g(sKern);
+    rect(kern, 60, 250, 690, 110, { stroke: C.ink });
+    txt(kern, 80, 278, "one shared kernel: files, network, memory, processes", { weight: 600 });
+    const prog = chip(sKern, 245, 300, 320, "eBPF program attached to events", { stroke: C.yellow, fill: C.yellowBg, h: 40, size: 14 });
+    const toUser = g(sKern);
+    arrow(toUser, 405, 364, 405, 436);
+    box(toUser, 255, 440, 300, 60, "security tool", "in user space, gets the events");
+    const act = txt(sKern, 590, 390, "can block or kill from here", { fill: C.yellow, size: 14 });
+    const ev = el("circle", { cx: 405, cy: 130, r: 8, fill: C.yellow }, sKern);
+    const ways = small(sKern, 800, 110, "two ways to extend the kernel");
+    const mod = box(sKern, 800, 125, 340, 80, "kernel module", "a crash takes the whole host down", { stroke: C.red, subSize: 13 });
+    const bpf = box(sKern, 800, 225, 340, 80, "eBPF program", "verified at load, cannot crash the kernel", { stroke: C.green, subSize: 13 });
+    const life = para(sKern, 800, 420, 340, "A kernel-based tool has its own life cycle, apart from the containers it watches. A sidecar does not.", { size: 14, fill: C.muted });
+    hide(boxes, calls, callText, kern, prog, toUser, act, ev, ways, mod, bpf, life);
+
+    /* ---------- scene 6: four tools ---------- */
+    const sTools = g();
+    const th = [small(sTools, 60, 96, "tool"), small(sTools, 420, 96, "detects", mid), small(sTools, 560, 96, "enforces", mid),
+                small(sTools, 660, 96, "how it works")];
+    const rows = [
+      ["Falco", "CNCF graduated; eBPF or a kernel module", true, false, "compares events with its rules in user space", "to stop anything, another tool has to react"],
+      ["Tetragon", "from the Cilium project", true, true, "filters in the kernel; can use the LSM API", "report, override a return value, or SIGKILL"],
+      ["Tracee", "from Aqua Security", true, false, "some filtering in the kernel,", "less sophisticated than Tetragon's"],
+      ["Inspektor Gadget", "CNCF; observing and debugging", false, false, "gadgets: programs, files, network, syscalls", "investigate an incident or build a baseline"],
+    ].map(([name, sub, det, enf, a, b], i) => {
+      const o = g(sTools), y = 108 + i * 93;
+      rect(o, 40, y, 1120, 82, { stroke: i === 1 ? C.yellow : C.line });
+      txt(o, 60, y + 36, name, { size: 17, weight: 600 });
+      small(o, 60, y + 60, sub);
+      [[420, det], [560, enf]].forEach(([x, on]) => txt(o, x, y + 49, on ? "✓" : "✕", { anchor: "middle", size: 24, weight: 700, fill: on ? C.green : C.red }));
+      txt(o, 660, y + 36, a, { size: 14 });
+      txt(o, 660, y + 60, b, { size: 14, fill: C.muted });
+      return o;
+    });
+    const ident = small(sTools, 60, 515, "Falco and Tetragon tag events with pod and namespace names; Tetragon adds timing and process ancestry");
+    hide(th, rows, ident);
+
+    /* ---------- scene 7: block, kill or alert ---------- */
+    const sResp = g();
+    const when = g(sResp);
+    txt(when, 420, 96, "script opens a sensitive file", { anchor: "middle", fill: C.yellow, size: 14 });
+    line(when, 420, 106, 420, 262, { stroke: C.yellow, dash: "5 5" });
+    const lanes = ["kernel refuses the call", "tool kills the process", "person or AI decides"].map((s, i) => txt(sResp, 60, 142 + i * 50, s, { size: 15 }));
+    const stopped = txt(sResp, 436, 142, "✓ the read never happens", { fill: C.green, size: 15, weight: 600 });
+    const gaps = [[220, 1], [460, 2]].map(([w, i]) => {
+      const b = rect(sResp, 420, 130 + i * 50, w, 16, { fill: C.redBg, stroke: C.red, rx: 3 });
+      gsap.set(b, { scaleX: 0, transformOrigin: "0% 50%" });
+      return b;
+    });
+    const gapText = [txt(sResp, 656, 192, "data may already be gone", { fill: C.red, size: 14 }),
+                     txt(sResp, 896, 242, "longer still", { fill: C.red, size: 14 })];
+    const split = line(sResp, 40, 292, 1160, 292, { stroke: C.line });
+    const loopHead = txt(sResp, 60, 328, "automatic kills can loop", { weight: 600 });
+    const loop = [
+      chip(sResp, 60, 355, 200, "container starts", { h: 40 }),
+      arrow(sResp, 266, 375, 334, 375),
+      chip(sResp, 340, 355, 200, "same attack hits", { h: 40, stroke: C.red }),
+      arrow(sResp, 440, 399, 440, 451),
+      chip(sResp, 340, 455, 200, "tool kills it", { h: 40 }),
+      arrow(sResp, 334, 475, 266, 475),
+      chip(sResp, 60, 455, 200, "orchestrator re-creates", { h: 40 }),
+      arrow(sResp, 160, 451, 160, 399),
+    ];
+    const cost = g(sResp);
+    txt(cost, 640, 328, "blocking has a price too", { weight: 600 });
+    txt(cost, 640, 368, "dropped packet: the receiver never sees it", { size: 14, fill: C.green });
+    txt(cost, 640, 398, "refused file open: the app gets an error and may crash", { size: 14, fill: C.red });
+    const rule = para(sResp, 640, 440, 500, "So log or alert on most file access, and block only the most sensitive files, where a crash is the lesser harm.", { size: 15 });
+    hide(when, lanes, stopped, gaps, gapText, split, loopHead, loop, cost, rule);
+
+    /* ---------- scene 8: quarantine ---------- */
+    const sQ = g();
+    const dk = g(sQ);
+    txt(dk, 60, 96, "Docker", { weight: 600 });
+    const qbox = rect(dk, 60, 112, 320, 230, { stroke: C.red });
+    small(dk, 80, 140, "suspect container");
+    const running = ["python3", "bash", "connection out"].map((s, i) => chip(dk, 80, 156 + i * 44, 280, s, { h: 34, stroke: C.red }));
+    const frozen = txt(dk, 220, 318, "paused: frozen, not killed", { anchor: "middle", fill: C.yellow, size: 14, weight: 600 });
+    const reach = g(sQ);
+    const reachArrow = arrow(reach, 386, 227, 514, 227, C.red);
+    box(reach, 520, 197, 180, 60, "other workloads");
+    const cut = txt(sQ, 450, 222, "✕", { anchor: "middle", fill: C.yellow, size: 30, weight: 700 });
+    const copy = g(sQ);
+    arrow(copy, 137, 346, 137, 406);
+    box(copy, 60, 410, 155, 64, "filesystem copy", "docker commit");
+    const vols = g(sQ);
+    arrow(vols, 303, 346, 303, 406);
+    box(vols, 225, 410, 155, 64, "volume snapshot", "mounted volumes");
+    const kHead = txt(sQ, 760, 96, "Kubernetes: no native pause", { weight: 600 });
+    const k8s = [["network policy", "isolate the pod"],
+                 ["kubectl debug", "attach to the pod and investigate"],
+                 ["Kubelet Checkpoint API", "forensic checkpoint, beta when written"],
+                 ["taint the node", "no new pods get scheduled there"]].map(([a, b], i) => box(sQ, 760, 112 + i * 80, 380, 66, a, b, { subSize: 13 }));
+    const trail = txt(sQ, 600, 522, "also send program and file events to lasting storage: the trail of how it happened", { anchor: "middle", size: 14, fill: C.muted });
+    hide(dk, running, frozen, reach, cut, copy, vols, kHead, k8s, trail);
+
+    /* ---------- scene 9: vulnerability mitigation ---------- */
+    const sVuln = g();
+    const time = g(sVuln);
+    line(time, 90, 150, 1110, 150);
+    [[90, "flaw published"], [1110, "fixed image running"]].forEach(([x, s]) => {
+      el("circle", { cx: x, cy: 150, r: 7, fill: C.ink }, time);
+      txt(time, x, 126, s, { anchor: "middle", size: 14 });
+    });
+    small(time, 600, 126, "rebuild, test, deploy", mid);
+    const shield = rect(sVuln, 190, 172, 920, 42, { stroke: C.green, fill: C.greenBg });
+    gsap.set(shield, { scaleX: 0, transformOrigin: "0% 50%" });
+    const shieldText = txt(sVuln, 650, 198, "eBPF policy loaded: every workload, containerised or not", { anchor: "middle", size: 14, fill: C.green, weight: 600 });
+    const fHead = small(sVuln, 60, 290, "the policy for the xz backdoor, as a filter in the kernel");
+    const funnel = [
+      box(sVuln, 60, 310, 240, 80, "a file is memory-mapped", "security_mmap_file()", { subSize: 13 }),
+      box(sVuln, 340, 310, 240, 80, "by the SSH daemon?", "/usr/sbin/sshd", { subSize: 13 }),
+      box(sVuln, 620, 310, 240, 80, "a bad library?", "liblzma 5.6.0 or 5.6.1", { subSize: 13 }),
+      box(sVuln, 900, 310, 240, 80, "report it", "at most once a minute", { stroke: C.yellow, subSize: 13 }),
+    ];
+    const fArrows = [0, 1, 2].map((i) => arrow(sVuln, 304 + i * 280, 350, 336 + i * 280, 350));
+    const orBlock = txt(sVuln, 1020, 416, "or block it instead", { anchor: "middle", size: 14, fill: C.red });
+    const cheap = txt(sVuln, 600, 486, "matching happens in the kernel, so the cost to performance is negligible", { anchor: "middle", size: 14, fill: C.muted });
+    hide(time, shield, shieldText, fHead, funnel, fArrows, orBlock, cheap);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["profile each image", "network, programs, files, user"], ["watch in the kernel", "eBPF sees every container"],
+                   ["block the worst", "alert on the rest"], ["pause and isolate", "keep the evidence"]].map(([a, b], i) => {
+      const o = g(sRecap), x = 45 + i * 288;
+      box(o, x, 92, 246, 76, a, b, { size: 16, subSize: 13, stroke: i === 1 ? C.yellow : C.line });
+      if (i) arrow(o, x - 38, 130, x - 5, 130);
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    const out = (scene) => tl.to(scene, { autoAlpha: 0, duration: 0.3 }, "<");
+
+    step();
+    tl.to([model, feed, cont], { autoAlpha: 1, stagger: 0.15 }, "<")
+      .to(passed, { autoAlpha: 1, duration: 0.3, stagger: 0.25 })
+      .to(py, { autoAlpha: 1 }, "+=0.2")
+      .to(bad, { autoAlpha: 1, duration: 0.35, stagger: 0.6 }, "+=0.5")
+      .to(host, { autoAlpha: 1 })
+      .to(before, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    out(sBad);
+    tl.to([copies, rc, same], { autoAlpha: 1, stagger: 0.2 })
+      .to(who, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(inNet, { autoAlpha: 1 })
+      .to(outNet, { autoAlpha: 1 })
+      .to(other, { autoAlpha: 1 }, "+=0.2")
+      .to(uid, { autoAlpha: 1 }, "+=0.3")
+      .to(root, { autoAlpha: 1 }, "+=0.2")
+      .to(admit, { autoAlpha: 1 });
+
+    step();
+    out(sProf);
+    tl.to(axis, { autoAlpha: 1 })
+      .to(procs, { autoAlpha: 1, duration: 0.35, stagger: 0.45 })
+      .to(admin, { autoAlpha: 1, duration: 0.3 })
+      .to([gate, good], { autoAlpha: 1, stagger: 0.15 }, "+=0.2")
+      .to(goodOut, { autoAlpha: 1, duration: 0.3 })
+      .to(fake, { autoAlpha: 1 }, "+=0.2")
+      .to(fakeOut, { autoAlpha: 1, duration: 0.3 })
+      .to(fileless, { autoAlpha: 1, duration: 0.3 }, "+=0.2");
+
+    step();
+    out(sExec);
+    tl.to(wrote, { autoAlpha: 1 })
+      .to([opened, ...libs], { autoAlpha: 1, duration: 0.3, stagger: 0.25 }, "+=0.3")
+      .to(more, { autoAlpha: 1, duration: 0.15, stagger: 0.06 })
+      .to(moreText, { autoAlpha: 1, duration: 0.3 })
+      .to(miss, { autoAlpha: 1 }, "+=0.2")
+      .to(way1, { autoAlpha: 1 }, "+=0.3")
+      .to(way2, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    out(sFile);
+    tl.to([cols[0], preload], { autoAlpha: 1 })
+      .to(skip, { autoAlpha: 1 }, "+=0.2")
+      .to(flaws[0], { autoAlpha: 1, duration: 0.3 })
+      .to([cols[1], trace], { autoAlpha: 1 }, "+=0.2")
+      .to(pings, { autoAlpha: 1, duration: 0.15, stagger: 0.15 })
+      .to(flaws[1], { autoAlpha: 1, duration: 0.3 })
+      .to([cols[2], fixed], { autoAlpha: 1 }, "+=0.2")
+      .to(which, { autoAlpha: 1, duration: 0.3 })
+      .to(flaws[2], { autoAlpha: 1, duration: 0.3 })
+      .to(notes, { autoAlpha: 1, duration: 0.3, stagger: 0.15 });
+
+    step();
+    out(sOld);
+    tl.to([...boxes, kern], { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to([...calls, callText], { autoAlpha: 1, duration: 0.3 })
+      .to(prog, { autoAlpha: 1 })
+      .to(toUser, { autoAlpha: 1 })
+      .to(ev, { autoAlpha: 1, duration: 0.2 })
+      .to(ev, { attr: { cy: 320 }, duration: 0.9, ease: "power1.inOut" })
+      .to(ev, { attr: { cy: 470 }, duration: 0.7, ease: "power1.inOut" }, "+=0.2")
+      .to(ev, { autoAlpha: 0, duration: 0.2 })
+      .to(act, { autoAlpha: 1, duration: 0.3 })
+      .to([ways, mod, bpf], { autoAlpha: 1, duration: 0.3, stagger: 0.25 })
+      .to(life, { autoAlpha: 1, duration: 0.3 }, "+=0.2");
+
+    step();
+    out(sKern);
+    tl.to(th, { autoAlpha: 1, duration: 0.3 })
+      .to(rows, { autoAlpha: 1, duration: 0.4, stagger: 0.8 })
+      .to(ident, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    out(sTools);
+    tl.to([when, ...lanes], { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to(stopped, { autoAlpha: 1 })
+      .to(gaps[0], { autoAlpha: 1, scaleX: 1, duration: 0.6, ease: "none" }, "+=0.2")
+      .to(gapText[0], { autoAlpha: 1, duration: 0.2 })
+      .to(gaps[1], { autoAlpha: 1, scaleX: 1, duration: 1, ease: "none" })
+      .to(gapText[1], { autoAlpha: 1, duration: 0.2 })
+      .to([split, loopHead], { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(loop, { autoAlpha: 1, duration: 0.2, stagger: 0.18 })
+      .to(cost, { autoAlpha: 1 }, "+=0.2")
+      .to(rule, { autoAlpha: 1 });
+
+    step();
+    out(sResp);
+    tl.to([dk, ...running, reach], { autoAlpha: 1, duration: 0.3, stagger: 0.1 })
+      .to(running.map((c) => c._rect), { stroke: C.muted, duration: 0.4 }, "+=0.6")
+      .to(qbox, { stroke: C.yellow, duration: 0.4 }, "<")
+      .to(frozen, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(reachArrow, { autoAlpha: 0.3, duration: 0.3 })
+      .to(cut, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(copy, { autoAlpha: 1 }, "+=0.3")
+      .to(vols, { autoAlpha: 1 })
+      .to([kHead, ...k8s], { autoAlpha: 1, duration: 0.3, stagger: 0.25 }, "+=0.3")
+      .to(trail, { autoAlpha: 1 });
+
+    step();
+    out(sQ);
+    tl.to(time, { autoAlpha: 1 })
+      .to(shield, { autoAlpha: 1, scaleX: 1, duration: 1, ease: "power1.inOut" }, "+=0.5")
+      .to(shieldText, { autoAlpha: 1, duration: 0.3 })
+      .to([fHead, funnel[0]], { autoAlpha: 1 }, "+=0.4")
+      .to([fArrows[0], funnel[1]], { autoAlpha: 1 }, "+=0.2")
+      .to([fArrows[1], funnel[2]], { autoAlpha: 1 }, "+=0.2")
+      .to([fArrows[2], funnel[3]], { autoAlpha: 1 }, "+=0.2")
+      .to(orBlock, { autoAlpha: 1, duration: 0.3 })
+      .to(cheap, { autoAlpha: 1, duration: 0.3 });
+
+    step();
+    out(sVuln);
+    tl.to(recap, { autoAlpha: 1, stagger: 0.25 });
+  },
+});
+</script>
+</body>
+</html>

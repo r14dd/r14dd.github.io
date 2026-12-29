@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Finding the characteristics that matter</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s4-05-identifying-characteristics",
+  minutes: 7,
+  credit: "After Richards & Ford, Fundamentals of Software Architecture, 2nd ed., ch. 5. The example is the chapter’s Silicon Sandwiches kata, retold.",
+  steps: [
+    { title: "One page, and not one “-ility” on it",
+      text: "A sandwich chain wants to take orders online. You get one page: who will use it, what it must do, some business facts. It names no architectural characteristic, yet your structure has to support the right ones. Where do they come from?" },
+    { title: "Practise on a kata",
+      text: "This is an architecture kata, Ted Neward’s exercise: a problem in domain words, in four parts. Small teams get a fixed time to pick characteristics and draw a design, then compare and vote. It gives practice that a career with few big designs cannot." },
+    { title: "Translate business words into -ilities",
+      text: "Look in three places: domain concerns, requirements and your own domain knowledge. Stakeholders talk about business goals, not fault tolerance, so you translate. Each goal usually pulls in several characteristics at once." },
+    { title: "One goal can hide six characteristics",
+      text: "Some goals are <em>composites</em>: no single measure, only measurable parts. “Price the funds on time” sounds like performance, but a fast run that is down, dies halfway or gets prices wrong still fails. Split the goal before designing for it." },
+    { title: "Decode the user count",
+      text: "“Thousands, maybe millions” means scalability: many concurrent users without serious slowdown. Elasticity, absorbing sudden bursts, appears nowhere on the page, but knowing that people buy lunch at lunchtime should put it on your list." },
+    { title: "Test each line of the brief",
+      text: "Ask of every line: does it need special structure? Many need none, and some are ordinary design. Only a few point at a characteristic. Performance follows too, and is best stated with load: how fast, for how many users." },
+    { title: "Do not build in brittleness",
+      text: "An outside service is an integration point, and its failures can become yours. Before demanding reliability from it, ask what should happen when it is down. Losing traffic data is a small loss. Losing every order because of it is not." },
+    { title: "Add what nobody wrote down",
+      text: "Implicit characteristics come from knowing the domain. Security is in every system, but it drives architecture only if it is critical and needs special structure. With a third party taking payments and sound coding habits, design is enough." },
+    { title: "Ask for everything and you may sink",
+      text: "Offer stakeholders a long menu and they pick all of it, and each pick adds complexity. The warship Vasa was to be both troop ship and gunship, with an extra deck and huge cannons. Its builders would not refuse the king. It sailed out to celebrate and capsized." },
+    { title: "Cut the list, then pick three",
+      text: "Keep the list short; seven slots is a sensible cap. Name the one you could drop: customizability could move into design, or performance could yield. Then stakeholders pick a top three, in any order. A full ranking mostly breeds argument." },
+    { title: "What to remember",
+      text: "Listen for characteristics in business words, split the composites, add what nobody wrote, then cut hard. There is no correct list, only more and less expensive mistakes. Now try the four questions." },
+  ],
+  quiz: [
+    { q: "Orders will spike around mealtimes. Which characteristic is that?",
+      options: ["Scalability", "Extensibility", "Elasticity"], answer: 2,
+      why: "Elasticity absorbs bursts; scalability handles growing numbers of users." },
+    { q: "A sponsor says fund pricing must finish on time. What do you design for?",
+      options: ["Speed of the pricing batch alone", "Speed, availability, recovery and more", "Agility, because a deadline is involved"], answer: 1,
+      why: "A fast run that crashes or prices wrongly still misses the goal." },
+    { q: "The outside traffic service is down. What should the sandwich site do?",
+      options: ["Keep taking orders without traffic data", "Pause orders until the data returns", "Show an error page for the whole site"], answer: 0,
+      why: "A minor extra must not take the whole ordering flow down." },
+    { q: "Stakeholders want every characteristic. What do you ask them for?",
+      options: ["A full ranking, first to last", "All of them now, a trim after launch", "Their top three, in any order"], answer: 2,
+      why: "Three picks reach agreement and show what drives the design." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, prepDraw, tl, step }) {
+    /* ---------- scene 0 and 1: the brief. The sheet lives outside both scene groups so it stays on stage. ---------- */
+    const brief = g();
+    rect(brief, 50, 76, 660, 462);
+    const title = txt(brief, 72, 108, "Silicon Sandwiches: online ordering", { size: 17, weight: 600 });
+    const sections = [
+      ["the problem", 144, ["a national sandwich chain wants web orders, not only calls"]],
+      ["users", 184, ["thousands now, maybe millions some day"]],
+      ["must do", 224, ["take an order; pick up, or delivery where offered",
+        "pickup: give a time and directions, with live traffic", "delivery: send a driver out with the food",
+        "work well on phones", "run daily deals, national and local", "take money online, in the shop or at the door"]],
+      ["also true", 424, ["each shop is a franchise with its own owner", "the chain will soon expand abroad",
+        "head office wants low-cost staff, for profit"]],
+    ].map(([name, y, rows]) => {
+      const gg = g(brief);
+      line(gg, 72, y - 24, 690, y - 24, { stroke: C.line });
+      const label = txt(gg, 72, y, name, { size: 13, fill: C.muted });
+      rows.forEach((s, i) => txt(gg, 200, y + i * 30, s, { size: 14 }));
+      return { g: gg, label };
+    });
+
+    const sAsk = g();
+    const askQ = para(sAsk, 760, 130, 380, "Which characteristics must the structure support?", { size: 18, lh: 26 });
+    const slots = [0, 1, 2, 3, 4].map((i) => {
+      const gg = g(sAsk);
+      rect(gg, 760, 200 + i * 62, 360, 46, { fill: "none", stroke: C.muted }).setAttribute("stroke-dasharray", "6 5");
+      txt(gg, 940, 230 + i * 62, "?", { anchor: "middle", size: 20, fill: C.yellow, weight: 700 });
+      return gg;
+    });
+
+    const sKata = g();
+    const flow = [["small teams", "each gets the same page"], ["a fixed time", "pick characteristics, draw diagrams"], ["share and vote", "who has the best architecture?"]]
+      .map(([a, b], i) => box(sKata, 770, 140 + i * 130, 340, 72, a, b, { size: 16, subSize: 13 }));
+    const flowArrows = [arrow(sKata, 940, 218, 940, 264), arrow(sKata, 940, 348, 940, 394)];
+    hide(title, sections.map((s) => s.g), askQ, slots, flow, flowArrows);
+
+    /* ---------- scene 2: translating concerns ---------- */
+    const sTrans = g();
+    const places = [["domain concerns", 205, 230, C.yellow], ["requirements", 485, 230, C.line], ["your domain knowledge", 765, 230, C.line]]
+      .map(([s, x, w, c]) => chip(sTrans, x, 84, w, s, { stroke: c, h: 34, size: 14 }));
+    function fan(cx, cw, say, tx, tw, ys, names) {
+      const from = box(sTrans, cx, 282, cw, 64, say, "they say", { size: 15 });
+      const arrows = ys.map((y) => arrow(sTrans, cx + cw + 4, 314, tx - 6, y + 22));
+      const to = ys.map((y, i) => box(sTrans, tx, y, tw, 44, names[i], null, { stroke: C.yellow }));
+      return { from, arrows, to };
+    }
+    const f1 = fan(60, 220, "“time to market”", 370, 170, [212, 292, 372], ["agility", "testability", "deployability"]);
+    const f2 = fan(620, 250, "“mergers and acquisitions”", 960, 180, [172, 252, 332, 412], ["interoperability", "scalability", "adaptability", "extensibility"]);
+    const more = txt(sTrans, 600, 510, "“user satisfaction” reaches wider still: performance, availability, security and others", { anchor: "middle", fill: C.muted, size: 14 });
+    hide(places, f1.from, f1.arrows, f1.to, f2.from, f2.arrows, f2.to, more);
+
+    /* ---------- scene 3: a composite goal ---------- */
+    const sComp = g();
+    const sponsor = box(sComp, 300, 80, 600, 52, "“end-of-day fund pricing must finish on time”", null, { size: 16 });
+    const parts = [["performance", "the obvious reading: be fast"], ["availability", "up when the run is due"], ["scalability", "more funds, same deadline"],
+                   ["reliability", "no crash during the run"], ["recoverability", "resume where it stopped"], ["auditability", "the prices are correct"]]
+      .map(([a, b], i) => box(sComp, 90 + (i % 3) * 350, 164 + Math.floor(i / 3) * 90, 320, 68, a, b, { size: 16, subSize: 13, stroke: i ? C.line : C.yellow }));
+    const run = g(sComp);
+    txt(run, 90, 380, "tonight’s pricing run", { fill: C.muted, size: 14 });
+    rect(run, 90, 394, 1020, 28, { rx: 5 });
+    const bar = rect(run, 90, 394, 867, 28, { fill: C.greenBg, stroke: C.green, rx: 5 });
+    gsap.set(bar, { scaleX: 0, transformOrigin: "0% 50%" });
+    const crash = g(sComp);
+    txt(crash, 957, 417, "✕", { anchor: "middle", fill: C.red, size: 30, weight: 700 });
+    txt(crash, 957, 446, "crashes at 85%", { anchor: "middle", fill: C.red, size: 14 });
+    const agile = txt(sComp, 600, 508, "agility is the same kind of word: deployability + modularity + testability, and more", { anchor: "middle", fill: C.muted, size: 14 });
+    hide(sponsor, parts, run, crash, agile);
+
+    /* ---------- scene 4: scalability and elasticity ---------- */
+    const sLoad = g();
+    function axes(x) {
+      const a = g(sLoad);
+      line(a, x, 170, x, 390);
+      line(a, x, 390, x + 450, 390);
+      txt(a, x + 10, 182, "concurrent users", { size: 13, fill: C.muted });
+      txt(a, x + 450, 410, "time", { size: 13, fill: C.muted, anchor: "end" });
+      return a;
+    }
+    const axL = axes(90), axR = axes(660);
+    const said = chip(sLoad, 130, 88, 370, "on the page: “thousands, maybe millions”", { stroke: C.yellow, h: 36, size: 14 });
+    const unsaid = chip(sLoad, 700, 88, 370, "on the page: nothing about rushes", { stroke: C.muted, h: 36, size: 14, ink: C.muted });
+    const grow = el("path", { d: "M96 378 C 230 368 390 310 530 205", fill: "none", stroke: C.yellow, "stroke-width": 3 }, sLoad);
+    const burst = el("path", { d: "M666 372 L 750 368 L 790 225 L 830 368 L 930 366 L 975 212 L 1020 368 L 1105 366", fill: "none", stroke: C.yellow, "stroke-width": 3, "stroke-linejoin": "round" }, sLoad);
+    prepDraw(grow);
+    prepDraw(burst);
+    const meals = [txt(sLoad, 790, 214, "lunch", { anchor: "middle", size: 13 }), txt(sLoad, 975, 201, "dinner", { anchor: "middle", size: 13 })];
+    const names = [txt(sLoad, 315, 444, "scalability: growing numbers", { anchor: "middle", size: 17, weight: 600 }),
+                   txt(sLoad, 885, 444, "elasticity: sudden bursts", { anchor: "middle", size: 17, weight: 600 })];
+    const examples = [chip(sLoad, 140, 472, 350, "hotel booking: can scale, rarely bursts", { h: 34 }),
+                      chip(sLoad, 710, 472, 350, "concert tickets: needs both", { h: 34 })];
+    hide(axL, axR, said, unsaid, grow, burst, meals, names, examples);
+
+    /* ---------- scene 5: line by line ---------- */
+    const sReq = g();
+    const heads = [txt(sReq, 130, 84, "line of the brief", { fill: C.muted, size: 13 }), txt(sReq, 650, 84, "what it asks of the architecture", { fill: C.muted, size: 13 })];
+    const reqs = [["order, then pickup or delivery", "nothing special", 0],
+                  ["send the driver out with the order", "nothing special", 0],
+                  ["directions using outside map services", "reliability, with care", 1],
+                  ["works well on phones", "fast page loads, in one web app", 1],
+                  ["national and local deals", "customizability", 1],
+                  ["pay online, in shop or at the door", "ordinary security, no new structure", 0],
+                  ["franchise owners", "cost limits: check feasibility", 0],
+                  ["expansion abroad", "internationalization: a design job", 0],
+                  ["low-cost staff", "usability: a design job", 0]]
+      .map(([a, b, hot], i) => {
+        const y = 96 + i * 48;
+        return {
+          line: chip(sReq, 130, y, 390, a, { h: 36, size: 14 }),
+          out: g(sReq), hot, y, b,
+        };
+      });
+    reqs.forEach((r) => {
+      arrow(r.out, 530, r.y + 18, 640, r.y + 18, r.hot ? C.yellow : C.line);
+      chip(r.out, 650, r.y, 390, r.b, { h: 36, size: 14, stroke: r.hot ? C.yellow : C.line, ink: r.hot ? C.yellow : C.muted });
+    });
+    hide(heads, reqs.map((r) => [r.line, r.out]));
+
+    /* ---------- scene 6: brittleness ---------- */
+    const sMap = g();
+    const site = box(sMap, 220, 86, 280, 62, "ordering site", "yours", { size: 16 });
+    const ext = box(sMap, 700, 86, 320, 62, "map and traffic service", "someone else’s", { size: 16 });
+    const link = arrow(sMap, 506, 117, 694, 117);
+    const down = txt(sMap, 1036, 123, "✕ down", { fill: C.red, size: 16, weight: 700 });
+    function outcome(x, head, color) {
+      const frame = g(sMap);
+      rect(frame, x, 190, 500, 300, { fill: "none", stroke: C.line, rx: 12 });
+      txt(frame, x + 250, 226, head, { anchor: "middle", weight: 600, size: 16 });
+      const steps = ["ordering", "payment", "directions"].map((s, i) => box(sMap, x + 20 + i * 158, 262, 144, 70, s));
+      const end = txt(sMap, x + 250, 452, color, { anchor: "middle", size: 14 });
+      return { frame, steps, end };
+    }
+    const hard = outcome(80, "the site requires it", "one outside failure stops every sale");
+    const soft = outcome(620, "traffic is an extra", "people still order; directions are a bit worse");
+    hard.end.setAttribute("fill", C.red);
+    soft.end.setAttribute("fill", C.green);
+    const stops = hard.steps.map((b) => txt(sMap, +b._rect.getAttribute("x") + 72, 366, "stops", { anchor: "middle", fill: C.red, size: 14 }));
+    const goes = soft.steps.map((b, i) => txt(sMap, +b._rect.getAttribute("x") + 72, 366, ["works", "works", "no traffic"][i],
+      { anchor: "middle", fill: i < 2 ? C.green : C.yellow, size: 14 }));
+    hide(site, ext, link, down, hard.frame, hard.steps, hard.end, soft.frame, soft.steps, soft.end, stops, goes);
+
+    /* ---------- scene 7: written and unwritten ---------- */
+    const sImp = g();
+    const colA = txt(sImp, 240, 118, "explicit: on the page", { anchor: "middle", fill: C.muted });
+    const written = [["scalability", "from the user count"], ["performance", "nobody waits on a slow shop"], ["customizability", "local deals and directions"]]
+      .map(([a, b], i) => box(sImp, 90, 134 + i * 80, 300, 64, a, b, { size: 16, subSize: 13 }));
+    const colB = txt(sImp, 600, 118, "implicit: never written", { anchor: "middle", fill: C.yellow });
+    const unwritten = [["elasticity", "mealtime rushes"], ["availability", "people can reach the site"], ["stability", "no dropped session mid-order"], ["security", "every system needs it"]]
+      .map(([a, b], i) => box(sImp, 450, 134 + i * 80, 300, 64, a, b, { size: 16, subSize: 13, stroke: C.yellow }));
+    const design = g(sImp);
+    rect(design, 820, 100, 330, 380, { fill: "none", stroke: C.green, rx: 12 });
+    txt(design, 985, 134, "good design is enough", { anchor: "middle", fill: C.green, weight: 600, size: 16 });
+    ["a third party takes payments", "no card numbers in plain text", "keep little sensitive data"]
+      .forEach((s, i) => txt(design, 985, 182 + i * 34, s, { anchor: "middle", size: 14 }));
+    hide(colA, written, colB, unwritten, design);
+
+    /* ---------- scene 8: the Vasa ---------- */
+    const sVasa = g();
+    const when = txt(sVasa, 80, 118, "Sweden, 1626 to 1628: build the grandest warship", { size: 17, weight: 600 });
+    const wants = ["troop transport and gunship in one", "two decks, where most ships had one", "cannons twice the usual size"]
+      .map((s, i) => chip(sVasa, 80, 150 + i * 54, 380, s, { h: 38, size: 14 }));
+    const clip = el("clipPath", { id: "sea" }, sVasa);
+    el("rect", { x: 500, y: 70, width: 690, height: 440 }, clip);
+    const sea = g(sVasa);
+    sea.setAttribute("clip-path", "url(#sea)");
+    const ship = g(sea);
+    const wood = { fill: C.yellowBg, stroke: C.orange, rx: 3, sw: 2 };
+    const hull = g(ship);
+    el("path", { d: "M640 372 L 1040 372 L 990 452 L 690 452 Z", fill: C.yellowBg, stroke: C.orange, "stroke-width": 2 }, hull);
+    [760, 920].forEach((x) => line(hull, x, 372, x, 150, { stroke: C.orange, sw: 4 }));
+    const decks = [rect(ship, 672, 326, 336, 46, wood), rect(ship, 692, 280, 296, 46, wood)];
+    const guns = [0, 1].flatMap((d) => [0, 1, 2, 3, 4].map((i) =>
+      el("circle", { cx: 728 + i * 56, cy: 349 - d * 46, r: 6, fill: C.ink }, ship)));
+    const water = g(sVasa);
+    rect(water, 520, 420, 620, 90, { fill: C.blueBg, stroke: "none", rx: 0 }).setAttribute("opacity", 0.88);
+    line(water, 520, 420, 1140, 420, { stroke: C.blue, sw: 2 });
+    const salute = g(sVasa);
+    [[1042, 340, 14], [1072, 328, 20], [1108, 340, 13]].forEach(([cx, cy, r]) => el("circle", { cx, cy, r, fill: C.muted }, salute));
+    const sank = [txt(sVasa, 80, 376, "top-heavy", { size: 24, weight: 600, fill: C.red }),
+                  para(sVasa, 80, 410, 380, "It fired a salute off one side in Stockholm harbor, rolled over and sank.", { fill: C.muted })];
+    gsap.set(ship, { svgOrigin: "840 420" });
+    gsap.set(guns, { transformOrigin: "50% 50%" });
+    hide(when, wants, hull, decks, guns, water, salute, sank);
+
+    /* ---------- scene 9: the short list ---------- */
+    const sList = g();
+    const listHead = txt(sList, 80, 90, "driving characteristics: seven slots", { fill: C.muted });
+    const spots = [0, 1, 2, 3, 4, 5, 6].map((i) => {
+      const gg = g(sList);
+      rect(gg, 80, 104 + i * 56, 400, 44, { fill: "none", stroke: C.line });
+      txt(gg, 100, 131 + i * 56, String(i + 1), { fill: C.muted, size: 13 });
+      return gg;
+    });
+    const picks = ["scalability", "elasticity", "availability", "stability", "performance", "customizability"]
+      .map((s, i) => chip(sList, 130, 110 + i * 56, 260, s, { h: 32, size: 15 }));
+    const others = g(sList);
+    rect(others, 810, 104, 320, 110, { fill: "none", stroke: C.line, rx: 12 });
+    txt(others, 970, 134, "others considered", { anchor: "middle", fill: C.muted });
+    chip(others, 840, 156, 260, "security", { h: 32, size: 15 });
+    const inDesign = g(sList);
+    rect(inDesign, 810, 320, 320, 150, { fill: "none", stroke: C.green, rx: 12 });
+    txt(inDesign, 970, 350, "left to application design", { anchor: "middle", fill: C.green });
+    const tmpl = txt(inDesign, 970, 450, "e.g. a Template Method, not plug-ins", { anchor: "middle", fill: C.muted, size: 13 });
+    const yieldNote = txt(sList, 500, 355, "or this one could yield", { fill: C.muted, size: 13 });
+    const ticks = [0, 1, 2].map((i) => txt(sList, 505, 134 + i * 56, "✓", { anchor: "middle", fill: C.yellow, size: 24, weight: 700 }));
+    const tickNote = [txt(sList, 540, 172, "top three, any order", { fill: C.yellow, weight: 600 }),
+                      txt(sList, 540, 196, "(one possible pick)", { fill: C.muted, size: 13 })];
+    hide(listHead, spots, picks, others, inDesign, tmpl, yieldNote, ticks, tickNote);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["translate and decode", "business words into -ilities"], ["split and complete", "composites, then the unwritten"], ["cut and choose", "a short list, then a top three"]]
+      .map(([a, b], i) => {
+        const o = g(sRecap), x = 100 + i * 345;
+        box(o, x, 92, 310, 74, a, b, { size: 17, subSize: 13, stroke: i === 2 ? C.yellow : C.line });
+        if (i) arrow(o, x - 31, 129, x - 5, 129);
+        return o;
+      });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to(title, { autoAlpha: 1 }, "<")
+      .to(sections.map((s) => s.g), { autoAlpha: 1, duration: 0.5, stagger: 0.55 })
+      .to(askQ, { autoAlpha: 1 }, "+=0.3")
+      .to(slots, { autoAlpha: 1, duration: 0.3, stagger: 0.14 });
+
+    step();
+    tl.to(sAsk, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(sections.map((s) => s.label), { fill: C.yellow, duration: 0.35, stagger: 0.25 })
+      .to(flow[0], { autoAlpha: 1 }, "+=0.3")
+      .to([flowArrows[0], flow[1]], { autoAlpha: 1 }, "+=0.4")
+      .to([flowArrows[1], flow[2]], { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to([brief, sKata], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(places, { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(f1.from, { autoAlpha: 1 }, "+=0.3")
+      .to(f1.arrows, { autoAlpha: 1, duration: 0.25, stagger: 0.12 })
+      .to(f1.to, { autoAlpha: 1, duration: 0.3, stagger: 0.12 }, "<0.1")
+      .to(f2.from, { autoAlpha: 1 }, "+=0.5")
+      .to(f2.arrows, { autoAlpha: 1, duration: 0.25, stagger: 0.12 })
+      .to(f2.to, { autoAlpha: 1, duration: 0.3, stagger: 0.12 }, "<0.1")
+      .to(more, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sTrans, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(sponsor, { autoAlpha: 1 })
+      .to(parts[0], { autoAlpha: 1 }, "+=0.3")
+      .to(run, { autoAlpha: 1 }, "+=0.3")
+      .to(bar, { scaleX: 1, duration: 1.2, ease: "none" })
+      .to(crash, { autoAlpha: 1, duration: 0.25 })
+      .to(bar, { fill: C.redBg, stroke: C.red, duration: 0.3 }, "<")
+      .to(parts.slice(1), { autoAlpha: 1, duration: 0.3, stagger: 0.3 }, "+=0.4")
+      .to(agile, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sComp, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([axL, said], { autoAlpha: 1 })
+      .to(grow, { autoAlpha: 1, duration: 0.05 })
+      .to(grow, { strokeDashoffset: 0, duration: 1.2, ease: "none" })
+      .to(names[0], { autoAlpha: 1 })
+      .to([axR, unsaid], { autoAlpha: 1 }, "+=0.3")
+      .to(burst, { autoAlpha: 1, duration: 0.05 })
+      .to(burst, { strokeDashoffset: 0, duration: 1.4, ease: "none" })
+      .to([...meals, names[1]], { autoAlpha: 1 })
+      .to(examples, { autoAlpha: 1, stagger: 0.3 }, "+=0.2");
+
+    step();
+    tl.to(sLoad, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(heads, { autoAlpha: 1 });
+    reqs.forEach((r) => tl.to(r.line, { autoAlpha: 1, duration: 0.2 }).to(r.out, { autoAlpha: 1, duration: r.hot ? 0.4 : 0.2 }));
+
+    step();
+    tl.to(sReq, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([site, link, ext], { autoAlpha: 1, stagger: 0.12 })
+      .to(down, { autoAlpha: 1 }, "+=0.3")
+      .to(ext._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "<")
+      .to([hard.frame, ...hard.steps], { autoAlpha: 1, duration: 0.3, stagger: 0.08 }, "+=0.3")
+      .to(hard.steps.map((b) => b._rect), { stroke: C.red, fill: C.redBg, duration: 0.3, stagger: 0.25 })
+      .to([...stops, hard.end], { autoAlpha: 1, duration: 0.3 })
+      .to([soft.frame, ...soft.steps], { autoAlpha: 1, duration: 0.3, stagger: 0.08 }, "+=0.6")
+      .to([soft.steps[0]._rect, soft.steps[1]._rect], { stroke: C.green, fill: C.greenBg, duration: 0.3 })
+      .to(soft.steps[2]._rect, { stroke: C.yellow, duration: 0.3 }, "<")
+      .to([...goes, soft.end], { autoAlpha: 1, duration: 0.3 });
+
+    step();
+    tl.to(sMap, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([colA, ...written], { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(colB, { autoAlpha: 1 }, "+=0.3")
+      .to(unwritten, { autoAlpha: 1, duration: 0.3, stagger: 0.3 })
+      .to(design, { autoAlpha: 1 }, "+=0.5")
+      .to(unwritten[3], { x: 385, y: -54, duration: 1, ease: "power2.inOut" }, "+=0.2")
+      .to(unwritten[3]._rect, { stroke: C.green, fill: C.greenBg, duration: 0.3 });
+
+    step();
+    tl.to(sImp, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([when, water, hull], { autoAlpha: 1 })
+      .to(wants[0], { autoAlpha: 1, duration: 0.3 })
+      .to(wants[1], { autoAlpha: 1, duration: 0.3 }, "+=0.2")
+      .to(decks, { autoAlpha: 1, duration: 0.3, stagger: 0.25 }, "<")
+      .to(wants[2], { autoAlpha: 1, duration: 0.3 }, "+=0.2")
+      .to(guns, { autoAlpha: 1, duration: 0.2 }, "<")
+      .to(guns, { scale: 2, duration: 0.5 })
+      .to(salute, { autoAlpha: 1, duration: 0.25 }, "+=0.4")
+      .to(salute, { autoAlpha: 0, duration: 0.5 }, "+=0.3")
+      .to(ship, { rotation: 48, y: 36, duration: 1.4, ease: "power2.in" }, "<")
+      .to(sank, { autoAlpha: 1 });
+
+    step();
+    tl.to(sVasa, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([listHead, ...spots], { autoAlpha: 1, duration: 0.2, stagger: 0.05 })
+      .to(picks, { autoAlpha: 1, duration: 0.3, stagger: 0.12 })
+      .to(others, { autoAlpha: 1 })
+      .to(inDesign, { autoAlpha: 1 }, "+=0.3")
+      .to(picks[5], { x: 710, y: 0, duration: 1, ease: "power2.inOut" })
+      .to(picks[5]._rect, { stroke: C.green, fill: C.greenBg, duration: 0.3 })
+      .to([tmpl, yieldNote], { autoAlpha: 1 }, "<")
+      .to(ticks, { autoAlpha: 1, duration: 0.3, stagger: 0.25 }, "+=0.3")
+      .to([picks[0]._rect, picks[1]._rect, picks[2]._rect], { stroke: C.yellow, duration: 0.3 }, "<")
+      .to(tickNote, { autoAlpha: 1 }, "<");
+
+    step();
+    tl.to(sList, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.3 });
+  },
+});
+</script>
+</body>
+</html>

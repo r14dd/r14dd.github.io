@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Observability essentials</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s6-02-observability",
+  minutes: 6,
+  credit: "After Newman, Building Resilient Distributed Systems, ch. 2. The bank helpdesk assistant example is invented.",
+  steps: [
+    { title: "All green, and staff are stuck",
+      text: "Your bank's helpdesk assistant is running and every dashboard check passes. Staff say it spins and gives up, and you learned that from them. To react, and to learn from it later, you need to see what the system is doing now and what it did an hour ago." },
+    { title: "Monitoring you do, observability you have",
+      text: "Monitoring is an activity: you watch, and alert on failures you thought of in advance. <em>Observability</em> is a property of the system: how well its outputs tell you what is going on inside. An observable system can answer questions you never planned to ask." },
+    { title: "Metrics and logs: keep the detail",
+      text: "A <em>metric</em> is a measurement, such as how long a call took. A <em>log</em> records something that happened. Both are far more useful with fields you can query: caller, operation, IDs. Prefer structured logs, where each value has a name, over a sentence you must pick apart." },
+    { title: "A trace follows one request across services",
+      text: "A <em>trace</em> joins up the calls behind one request. Each row is a <em>span</em>: a unit of work with a start, an end and details, such as the SQL it ran. Here the time goes into the staff directory. A trace also shows how the system really works, often better than a diagram." },
+    { title: "Three pillars are signals, not the goal",
+      text: "Metrics, logs and traces get called the three pillars, but each can be seen as a kind of event. What counts is slicing those events any way you need, which a static dashboard cannot do. OpenTelemetry, an open standard, gathers all three without tying you to one vendor." },
+    { title: "Four golden signals for every service",
+      text: "People capture too much and still miss what matters. Start with <em>saturation</em> (how full a resource is), latency, error rate and traffic. Systems degrade before a resource runs out, so set a limit below full and watch how fast you are heading for it." },
+    { title: "Read the signals together",
+      text: "One rising line says little. Saturation rising with traffic shows how much load you can take. Rising while traffic is flat means something else: check errors, retries and recent releases. Business numbers help too: more questions but no more tickets solved is worth a look." },
+    { title: "SLI measures, SLO targets, SLA promises",
+      text: "An <em>SLI</em> measures one thing the service did: good or bad. An <em>SLO</em> is the target a team signs up to, over a set period. An <em>SLA</em> is the agreement with users, including what happens if it is missed. It tends to be a bare minimum, so aim far above it." },
+    { title: "The error budget is room to change",
+      text: "Up 99.9% of a quarter means it may be down 2 hours 11 minutes: the <em>error budget</em>. With plenty left, take a risk such as a big library upgrade. Once it is spent, hold that work and fix why you missed. A system that never changes turns brittle." },
+    { title: "Fewer alerts, better alerts",
+      text: "Too many alerts bury the one that matters. Before paging, ask: should this wake someone at 3 a.m.? A good alert says what is wrong and what to do, and arrives while there is still time, such as when a trend is heading for an SLO breach." },
+    { title: "What to remember",
+      text: "Build a system you can ask new questions. Watch four signals and read them together. Agree on an SLO and use its error budget to decide how much risk to take. Alert a person only when a person must act, and early enough to help." },
+  ],
+  quiz: [
+    { q: "A failure nobody predicted shows up. What helps most?",
+      options: ["More alert rules for known failures", "Events you can query in new ways", "A larger static dashboard"], answer: 1,
+      why: "New problems need new questions, not the ones you wrote in advance." },
+    { q: "Failed calls return very fast. How do you track latency?",
+      options: ["Failures apart from successes", "All calls in one figure", "Successes only, with errors ignored"], answer: 0,
+      why: "Mixed in, fast errors make a failing service look quick." },
+    { q: "The quarter's error budget is used up. What now?",
+      options: ["Tighten the SLO to focus the team", "Ship the big upgrade while all eyes are on it", "Hold risky changes and fix why you missed"], answer: 2,
+      why: "The budget says how much risk is left, and none is." },
+    { q: "A disk passed its 80% limit, gaining 1% every few weeks. What fits?",
+      options: ["Page someone at once", "Handle it in working hours", "Wait until the disk is nearly full"], answer: 1,
+      why: "The trend is slow, so it can wait for the workday, not longer." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, hide, prepDraw, tl, step }) {
+    const grow = (e) => { gsap.set(e, { scaleX: 0, transformOrigin: "0% 50%" }); return e; };
+    const path = (parent, d, color, dash) => {
+      const a = { d, fill: "none", stroke: color, "stroke-width": 3 };
+      if (dash) a["stroke-dasharray"] = dash;
+      return el("path", a, parent);
+    };
+
+    /* ---------- scene 0: green dashboard, stuck staff ---------- */
+    const s0 = g();
+    const dash = g(s0);
+    rect(dash, 80, 100, 440, 370);
+    txt(dash, 104, 134, "dashboard: helpdesk assistant", { weight: 600, fill: C.blue });
+    const checks = ["service is up", "CPU is normal", "memory is normal", "disk has room"].map((s, i) => {
+      const o = g(s0), y = 154 + i * 76;
+      rect(o, 104, y, 392, 58, { stroke: C.green, fill: C.greenBg });
+      txt(o, 124, y + 35, s, { size: 16 });
+      txt(o, 476, y + 35, "✓ ok", { anchor: "end", size: 16, weight: 600, fill: C.green });
+      return o;
+    });
+    const staffHead = txt(s0, 660, 134, "what staff are saying", { fill: C.muted });
+    const says = ["“It just spins, then gives up.”", "“No answer about my VPN, again.”", "“I phoned the desk instead.”", "“Same here. Is it down?”"].map((s, i) => {
+      const o = g(s0), x = 660 + (i % 2) * 40, y = 154 + i * 76;
+      rect(o, x, y, 420, 58, { stroke: C.red, rx: 29 });
+      txt(o, x + 28, y + 35, s, { size: 16 });
+      return o;
+    });
+    const nocheck = txt(s0, 600, 516, "nothing on the dashboard was written to notice this", { anchor: "middle", size: 17, fill: C.yellow, weight: 600 });
+    hide(dash, checks, staffHead, says, nocheck);
+
+    /* ---------- scene 1: activity versus property ---------- */
+    const s1 = g();
+    const monHead = g(s1);
+    txt(monHead, 70, 112, "monitoring", { size: 20, weight: 600 });
+    txt(monHead, 70, 136, "something you do", { fill: C.muted });
+    const rules = ["is it up?", "is CPU above the limit?", "is the disk nearly full?"].map((s, i) => {
+      const o = g(s1), y = 170 + i * 56;
+      chip(o, 70, y, 300, s, { h: 40, size: 15 });
+      txt(o, 390, y + 26, "✓", { fill: C.green, size: 18, weight: 700 });
+      return o;
+    });
+    const gap = g(s1);
+    const gapChip = chip(gap, 70, 360, 300, "who is failing, and why?", { h: 40, size: 15, stroke: C.red });
+    gapChip._rect.setAttribute("stroke-dasharray", "6 5");
+    txt(gap, 220, 428, "nobody wrote this check in advance", { anchor: "middle", fill: C.red, size: 14 });
+    const divider = line(s1, 500, 100, 500, 500, { stroke: C.line });
+    const obsHead = g(s1);
+    txt(obsHead, 560, 112, "observability", { size: 20, weight: 600, fill: C.yellow });
+    txt(obsHead, 560, 136, "a property of the system", { fill: C.muted });
+    const sys = g(s1);
+    box(sys, 1030, 210, 140, 150, "the system", "assistant and co.", { stroke: C.blue });
+    arrow(sys, 1024, 285, 992, 285);
+    rect(sys, 900, 170, 86, 230, { stroke: C.yellow });
+    for (let i = 0; i < 9; i++) rect(sys, 914, 184 + i * 23, 58, 14, { rx: 3, fill: C.line });
+    txt(sys, 943, 428, "outputs", { anchor: "middle", fill: C.yellow, size: 14 });
+    const asks = ["who is failing?", "what changed for them?", "where does the time go?"].map((s, i) => {
+      const o = g(s1), y = 180 + i * 85;
+      chip(o, 550, y, 260, s, { h: 40, size: 15, stroke: C.yellow });
+      arrow(o, 816, y + 20, 892, y + 20 + (1 - i) * 30, C.yellow);
+      return o;
+    });
+    const later = txt(s1, 800, 490, "questions you can think up after it breaks", { anchor: "middle", fill: C.muted });
+    hide(monHead, rules, gap, divider, obsHead, sys, asks, later);
+
+    /* ---------- scene 2: metrics and logs ---------- */
+    const s2 = g();
+    const mHead = txt(s2, 70, 112, "metric: how long one call took", { size: 17, weight: 600 });
+    const cols = [["took", "8 seconds"], ["service", "assistant"], ["operation", "answer"], ["caller", "chat app"], ["office", "branch 12"], ["request ID", "88f"]].map(([k, v], i) => {
+      const o = g(s2), x = 70 + i * 178;
+      txt(o, x + 82, 148, k, { anchor: "middle", size: 13, fill: C.muted });
+      rect(o, x, 158, 164, 44, { stroke: i ? C.line : C.yellow });
+      txt(o, x + 82, 186, v, { anchor: "middle", size: 15 });
+      return o;
+    });
+    const more = txt(s2, 70, 232, "each extra field is another question you can ask: slow for whom, doing what?", { size: 14, fill: C.yellow });
+    const lHead = txt(s2, 70, 296, "log: something that happened", { size: 17, weight: 600 });
+    const semi = g(s2);
+    rect(semi, 70, 312, 660, 46, { stroke: C.red });
+    txt(semi, 90, 341, "14:02 WARN assistant gave up looking up C-4471 (req 88f)", { size: 15 });
+    txt(semi, 750, 341, "buried in a sentence", { size: 14, fill: C.red });
+    const down = arrow(s2, 400, 364, 400, 400);
+    const fields = [["time", "14:02"], ["level", "WARN"], ["service", "assistant"], ["error", "lookup gave up"], ["staff.id", "C-4471"], ["request.id", "88f"]].map(([k, v], i) =>
+      chip(s2, 70 + (i % 3) * 225, 410 + Math.floor(i / 3) * 46, 210, `${k}: ${v}`, { h: 36, size: 14, stroke: C.green }));
+    const named = txt(s2, 750, 452, "structured: query any value by name", { size: 14, fill: C.green });
+    hide(mHead, cols, more, lHead, semi, down, fields, named);
+
+    /* ---------- scene 3: one trace ---------- */
+    const s3 = g();
+    const tHead = txt(s3, 70, 108, "one question from one employee, request 88f", { size: 17, weight: 600 });
+    const spans = [["gateway", 350, 790, C.muted, C.panel], ["helpdesk assistant", 368, 760, C.blue, C.blueBg],
+                   ["search help articles", 386, 110, C.muted, C.panel], ["read ticket history", 506, 90, C.muted, C.panel],
+                   ["staff directory lookup", 606, 512, C.red, C.redBg], ["database query", 634, 470, C.red, C.redBg]].map(([s, x, w, c, f], i) => {
+      const y = 132 + i * 56;
+      const name = txt(s3, 320, y + 24, s, { anchor: "end" });
+      const bar = grow(rect(s3, x, y, w, 36, { stroke: c, fill: f, rx: 4 }));
+      return { name, bar };
+    });
+    const names = spans.map((s) => s.name), bars = spans.map((s) => s.bar);
+    const slow = txt(s3, 862, 380, "most of the waiting is here", { anchor: "middle", weight: 600 });
+    const sql = txt(s3, 869, 436, "attached: the SQL it ran", { anchor: "middle", size: 14 });
+    const axis = g(s3);
+    arrow(axis, 350, 486, 1140, 486);
+    txt(axis, 1140, 508, "time", { anchor: "end", size: 13, fill: C.muted });
+    hide(tHead, names, bars, slow, sql, axis);
+
+    /* ---------- scene 4: everything is an event, then slice ---------- */
+    const s4 = g();
+    const kinds = ["metric", "log", "trace"].map((s, i) => {
+      const o = g(s4), y = 190 + i * 90;
+      chip(o, 50, y, 120, s, { h: 40, size: 15 });
+      arrow(o, 176, y + 20, 232, 280 + (i - 1) * 36);
+      return o;
+    });
+    const pool = g(s4);
+    rect(pool, 240, 130, 160, 320, { stroke: C.yellow });
+    for (let i = 0; i < 11; i++) rect(pool, 256, 146 + i * 27, 128, 18, { rx: 3, fill: C.line });
+    txt(pool, 320, 478, "one pool of events", { anchor: "middle", fill: C.yellow });
+    const sliceHead = txt(s4, 800, 108, "failed questions, grouped three ways", { anchor: "middle", size: 17, weight: 600 });
+    const slices = [["by office", [["head office", 120], ["branches", 130], ["remote", 112]]],
+                    ["by release", [["old release", 126], ["new release", 118]]],
+                    ["by account type", [["employees", 3], ["contractors", 190]]]].map(([title, rows], i) => {
+      const o = g(s4), x = 445 + i * 245, hot = i === 2;
+      const frame = rect(o, x, 130, 225, 320);
+      txt(o, x + 18, 164, title, { weight: 600 });
+      const bs = rows.map(([s, w], k) => {
+        const y = 196 + k * 74;
+        txt(o, x + 18, y, s, { size: 14, fill: C.muted });
+        return grow(rect(o, x + 18, y + 10, w, 24, { rx: 3, fill: hot ? C.red : C.dimRed, stroke: hot ? C.red : C.dimRed }));
+      });
+      return { o, frame, bs };
+    });
+    const found = txt(s4, 1047, 478, "only contractors fail", { anchor: "middle", fill: C.yellow, weight: 600, size: 17 });
+    hide(kinds, pool, sliceHead, slices.map((s) => s.o), found);
+
+    /* ---------- scene 5: the four golden signals ---------- */
+    const s5 = g();
+    const tiles = [["saturation", "how full is it?"], ["latency", "how long does it take?"], ["error rate", "how often does it fail?"], ["traffic", "how much is arriving?"]].map(([a, b], i) => {
+      const o = g(s5), x = 45 + i * 282;
+      rect(o, x, 96, 264, 420);
+      txt(o, x + 132, 134, a, { anchor: "middle", size: 20, weight: 600, fill: C.yellow });
+      txt(o, x + 132, 160, b, { anchor: "middle", size: 14, fill: C.muted });
+      return o;
+    });
+    /* saturation: a limit below full, and two trends */
+    const sat = g(s5);
+    line(sat, 65, 210, 289, 210, { stroke: C.muted });
+    txt(sat, 65, 202, "full", { size: 12, fill: C.muted });
+    line(sat, 65, 250, 289, 250, { stroke: C.yellow, dash: "6 5" });
+    txt(sat, 65, 243, "your limit", { size: 12, fill: C.yellow });
+    line(sat, 65, 400, 289, 400, { stroke: C.line });
+    const creep = prepDraw(path(sat, "M65 260 L289 244", C.teal));
+    const climb = prepDraw(path(sat, "M150 388 L235 292", C.red));
+    const forecast = path(sat, "M235 292 L283 238", C.red, "5 5");
+    const creepLab = txt(sat, 65, 430, "slow creep: a workday job", { size: 14, fill: C.teal });
+    const climbLab = txt(sat, 65, 454, "fast climb: alert early", { size: 14, fill: C.red });
+    /* latency: failures apart from successes */
+    const lat = g(s5);
+    txt(lat, 347, 220, "successful answers", { size: 14 });
+    const latOk = grow(rect(lat, 347, 232, 200, 30, { rx: 3, fill: C.greenBg, stroke: C.green }));
+    txt(lat, 347, 306, "errors", { size: 14 });
+    const latBad = grow(rect(lat, 347, 318, 32, 30, { rx: 3, fill: C.redBg, stroke: C.red }));
+    para(lat, 347, 430, 224, "Keep them apart. Fast failures make a sick service look quick.", { size: 14, fill: C.muted });
+    /* errors: split by kind */
+    const err = g(s5);
+    rect(err, 629, 214, 224, 66, { stroke: C.red, fill: C.redBg });
+    txt(err, 741, 242, "HTTP 5xx", { anchor: "middle", weight: 600 });
+    txt(err, 741, 264, "the server went wrong", { anchor: "middle", size: 13 });
+    rect(err, 629, 296, 224, 66);
+    txt(err, 741, 324, "HTTP 4xx", { anchor: "middle", weight: 600 });
+    txt(err, 741, 346, "the caller's mistake", { anchor: "middle", size: 13, fill: C.muted });
+    para(err, 629, 430, 224, "Split by kind, and know what a normal level looks like.", { size: 14, fill: C.muted });
+    /* traffic: pick the measure that fits */
+    const tra = g(s5);
+    txt(tra, 911, 220, "web service", { size: 14 });
+    chip(tra, 911, 232, 224, "requests per second", { h: 34, size: 14 });
+    txt(tra, 911, 312, "queue worker", { size: 14 });
+    const queued = [0, 1, 2, 3, 4, 5].map((i) => rect(tra, 911 + i * 34, 324, 26, 34, { rx: 3, fill: C.line, stroke: C.muted }));
+    txt(tra, 911, 384, "queue depth", { size: 14 });
+    para(tra, 911, 430, 224, "Measure what fits the way the service gets its work.", { size: 14, fill: C.muted });
+    hide(tiles, sat, creepLab, climbLab, forecast, lat, err, tra, queued);
+
+    /* ---------- scene 6: correlation ---------- */
+    const s6 = g();
+    function panel(x, title) {
+      const o = g(s6);
+      rect(o, x, 96, 510, 420);
+      txt(o, x + 24, 132, title, { size: 17, weight: 600 });
+      line(o, x + 40, 380, x + 470, 380, { stroke: C.line });
+      txt(o, x + 470, 400, "time", { anchor: "end", size: 12, fill: C.muted });
+      return o;
+    }
+    const key = g(s6);
+    line(key, 420, 80, 452, 80, { stroke: C.orange, sw: 3 });
+    txt(key, 462, 85, "saturation", { size: 14 });
+    line(key, 640, 80, 672, 80, { stroke: C.teal, sw: 3 });
+    txt(key, 682, 85, "traffic", { size: 14 });
+    const pA = panel(60, "Both climb together"), pB = panel(630, "Saturation climbs, traffic flat");
+    const aT = prepDraw(path(s6, "M100 350 L530 210", C.teal));
+    const aS = prepDraw(path(s6, "M100 366 L530 176", C.orange));
+    const bT = prepDraw(path(s6, "M670 330 L1100 328", C.teal));
+    const bS = prepDraw(path(s6, "M670 362 L820 358 L1100 180", C.orange));
+    const release = g(s6);
+    line(release, 820, 160, 820, 380, { stroke: C.yellow, dash: "6 5" });
+    txt(release, 828, 176, "new release", { size: 14, fill: C.yellow });
+    const aSay = para(s6, 84, 440, 460, "Load explains it. Now you can judge how much traffic the system can take.", { fill: C.green });
+    const bSay = para(s6, 654, 440, 460, "Load does not explain it. Look at the release, the error rate, timeouts and retries.", { fill: C.red });
+    hide(key, pA, pB, aT, aS, bT, bS, release, aSay, bSay);
+
+    /* ---------- scene 7: SLI, SLO, SLA ---------- */
+    const s7 = g();
+    const sliHead = txt(s7, 80, 108, "SLI: was it answered quickly? a few of this month's questions, one square each", { size: 17, weight: 600 });
+    const dots = [];
+    for (let i = 0; i < 52; i++) {
+      const bad = i === 11 || i === 37;
+      dots.push(rect(s7, 80 + (i % 26) * 40, 128 + Math.floor(i / 26) * 40, 28, 28, { rx: 4, fill: bad ? C.redBg : C.greenBg, stroke: bad ? C.red : C.green }));
+    }
+    const meter = g(s7);
+    txt(meter, 80, 272, "share of this month's questions that were good", { fill: C.muted });
+    rect(meter, 80, 320, 1040, 46, { rx: 4 });
+    txt(meter, 80, 388, "90%", { size: 12, fill: C.muted });
+    txt(meter, 1120, 388, "100%", { anchor: "end", size: 12, fill: C.muted });
+    const fill = grow(rect(s7, 80, 320, 978, 46, { rx: 4, fill: C.greenBg, stroke: C.green }));
+    const slo = g(s7);
+    line(slo, 1016, 296, 1016, 420, { stroke: C.yellow, sw: 3 });
+    txt(slo, 1016, 444, "SLO: 99% good, each month", { anchor: "middle", weight: 600, fill: C.yellow });
+    txt(slo, 1016, 468, "what the team signs up to", { anchor: "middle", size: 14, fill: C.muted });
+    const sla = g(s7);
+    line(sla, 600, 296, 600, 420, { stroke: C.red, sw: 3 });
+    txt(sla, 600, 444, "SLA: 95% good", { anchor: "middle", weight: 600, fill: C.red });
+    txt(sla, 600, 468, "agreed with users: miss it and", { anchor: "middle", size: 14, fill: C.muted });
+    txt(sla, 600, 488, "their service fee is credited back", { anchor: "middle", size: 14, fill: C.muted });
+    const margin = g(s7);
+    line(margin, 606, 308, 1010, 308, { stroke: C.ink, dash: "4 4" });
+    txt(margin, 808, 298, "margin for error", { anchor: "middle", size: 14 });
+    hide(sliHead, dots, meter, fill, slo, sla, margin);
+
+    /* ---------- scene 8: error budget ---------- */
+    const s8 = g();
+    const bHead = g(s8);
+    txt(bHead, 600, 112, "availability SLO: up 99.9% of the time, per quarter", { anchor: "middle", size: 17, weight: 600 });
+    txt(bHead, 600, 140, "so the budget is 2 hours 11 minutes of downtime", { anchor: "middle", fill: C.yellow, size: 17 });
+    rect(bHead, 100, 190, 1000, 70, { rx: 4, stroke: C.green, fill: C.greenBg });
+    const spent = [["bad release", 100, 230], ["directory outage", 330, 210], ["upgrade went wrong", 540, 560]].map(([s, x, w]) => {
+      const b = grow(rect(s8, x, 190, w, 70, { rx: 2, fill: C.redBg, stroke: C.red }));
+      const t = txt(s8, x + w / 2, 230, s, { anchor: "middle", size: 14 });
+      return { b, t };
+    });
+    const left = txt(s8, 820, 230, "still unspent", { anchor: "middle", fill: C.green, weight: 600 });
+    const gone = txt(s8, 1100, 286, "budget spent", { anchor: "end", fill: C.red, weight: 600 });
+    const go = box(s8, 140, 330, 430, 96, "plenty left", "roll out the big library upgrade", { stroke: C.green, size: 18, subSize: 15 });
+    const hold = box(s8, 630, 330, 430, 96, "nothing left", "hold that work, fix why you missed", { stroke: C.red, size: 18, subSize: 15 });
+    const brittle = txt(s8, 600, 492, "the budget gives the team room to try things, and a point to stop", { anchor: "middle", fill: C.muted });
+    hide(bHead, spent.map((s) => [s.b, s.t]), left, gone, go, hold, brittle);
+
+    /* ---------- scene 9: alerts ---------- */
+    const s9 = g();
+    const flood = ["CPU high on node 3", "disk at 81%", "service restarted", "queue is growing", "one slow request", "retry count up",
+                   "memory above limit", "contractors get no answers", "certificate ends in 60 days", "node 7 rejoined", "cache misses up", "CPU high on node 4"]
+      .map((s, i) => chip(s9, 50, 92 + i * 35, 290, s, { h: 29, size: 13, stroke: C.dimRed }));
+    const real = flood[7], noise = flood.filter((_, i) => i !== 7);
+    const pick = arrow(s9, 346, 351, 414, 300, C.yellow);
+    const card = g(s9);
+    rect(card, 420, 110, 460, 340, { stroke: C.yellow, sw: 2 });
+    txt(card, 444, 148, "Page: contractors get no answers", { size: 18, weight: 600, fill: C.yellow });
+    const lines = [["what is wrong", "Staff directory lookups are timing out."],
+                   ["how urgent", "At this rate the monthly SLO breaks in days."],
+                   ["what to do", "Check the directory service. Runbook linked."]].map(([k, v], i) => {
+      const o = g(s9), y = 194 + i * 84;
+      txt(o, 444, y, k, { size: 13, fill: C.muted });
+      para(o, 444, y + 26, 420, v, { size: 16 });
+      return o;
+    });
+    const traitHead = txt(s9, 1040, 100, "a good alert is", { anchor: "middle", fill: C.muted });
+    const traits = ["relevant", "unique", "timely", "prioritized", "understandable", "diagnostic", "advisory", "focusing"]
+      .map((s, i) => chip(s9, 940, 116 + i * 44, 200, s, { h: 34, size: 14, stroke: C.green }));
+    const own = txt(s9, 650, 500, "people who build it and also answer its alerts have reason to fix bad ones", { anchor: "middle", size: 14, fill: C.muted });
+    hide(flood, pick, card, lines, traitHead, traits, own);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const s10 = g();
+    const recap = [["a system you can question", "events you can slice"], ["four signals, together", "saturation, latency, errors, traffic"],
+                   ["an SLO and its budget", "how much risk is left"], ["alerts worth waking for", "early, clear, actionable"]].map(([a, b], i) =>
+      box(s10, 45 + i * 282, 96, 264, 80, a, b, { stroke: C.line, size: 16, subSize: 13 }));
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to(dash, { autoAlpha: 1 }, "<")
+      .to(checks, { autoAlpha: 1, duration: 0.3, stagger: 0.25 })
+      .to(staffHead, { autoAlpha: 1 }, "+=0.4")
+      .to(says, { autoAlpha: 1, duration: 0.35, stagger: 0.55 })
+      .to(nocheck, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(s0, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(monHead, { autoAlpha: 1 })
+      .to(rules, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(gap, { autoAlpha: 1 }, "+=0.2")
+      .to([divider, obsHead, sys], { autoAlpha: 1, stagger: 0.15 }, "+=0.5")
+      .to(asks, { autoAlpha: 1, duration: 0.4, stagger: 0.5 })
+      .to(later, { autoAlpha: 1 });
+
+    step();
+    tl.to(s1, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([mHead, cols[0]], { autoAlpha: 1 })
+      .to(cols.slice(1), { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "+=0.2")
+      .to(more, { autoAlpha: 1 })
+      .to([lHead, semi], { autoAlpha: 1 }, "+=0.4")
+      .to(down, { autoAlpha: 1, duration: 0.3 }, "+=0.5")
+      .to(fields, { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(named, { autoAlpha: 1 });
+
+    step();
+    tl.to(s2, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([tHead, axis], { autoAlpha: 1 });
+    spans.forEach((s, i) => {
+      tl.to([s.name, s.bar], { autoAlpha: 1, duration: 0.15 })
+        .to(s.bar, { scaleX: 1, duration: i === 4 ? 0.9 : 0.4, ease: "none" }, "<");
+    });
+    tl.to(slow, { autoAlpha: 1 }, "+=0.3")
+      .to(sql, { autoAlpha: 1 }, "+=0.5");
+
+    step();
+    tl.to(s3, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(kinds, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(pool, { autoAlpha: 1 })
+      .to(sliceHead, { autoAlpha: 1 }, "+=0.3");
+    slices.forEach((s) => {
+      tl.to(s.o, { autoAlpha: 1, duration: 0.25 }, "+=0.3")
+        .to(s.bs, { scaleX: 1, duration: 0.5, stagger: 0.12 });
+    });
+    tl.to(slices[2].frame, { stroke: C.yellow, duration: 0.3 })
+      .to(found, { autoAlpha: 1 }, "<");
+
+    step();
+    tl.to(s4, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(tiles, { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(sat, { autoAlpha: 1 })
+      .to(creep, { strokeDashoffset: 0, duration: 0.6 })
+      .to(creepLab, { autoAlpha: 1, duration: 0.3 })
+      .to(climb, { strokeDashoffset: 0, duration: 0.6 })
+      .to([forecast, climbLab], { autoAlpha: 1, duration: 0.3 })
+      .to(lat, { autoAlpha: 1 }, "+=0.3")
+      .to([latOk, latBad], { scaleX: 1, stagger: 0.3 })
+      .to(err, { autoAlpha: 1 }, "+=0.2")
+      .to(tra, { autoAlpha: 1 }, "+=0.2")
+      .to(queued, { autoAlpha: 1, duration: 0.15, stagger: 0.1 });
+
+    step();
+    tl.to(s5, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([key, pA, aT, aS], { autoAlpha: 1 })
+      .to([aT, aS], { strokeDashoffset: 0, duration: 1.1, ease: "none" })
+      .to(aSay, { autoAlpha: 1 })
+      .to([pB, bT, bS], { autoAlpha: 1 }, "+=0.5")
+      .to([bT, bS], { strokeDashoffset: 0, duration: 1.3, ease: "none" })
+      .to(release, { autoAlpha: 1 }, "+=0.3")
+      .to(bSay, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(s6, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(sliHead, { autoAlpha: 1 })
+      .to(dots, { autoAlpha: 1, duration: 0.1, stagger: 0.025 })
+      .to(meter, { autoAlpha: 1 }, "+=0.4")
+      .to(fill, { autoAlpha: 1, duration: 0.1 })
+      .to(fill, { scaleX: 1, duration: 0.9 })
+      .to(slo, { autoAlpha: 1 }, "+=0.2")
+      .to(sla, { autoAlpha: 1 }, "+=0.6")
+      .to(margin, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(s7, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(bHead, { autoAlpha: 1 })
+      .to(spent[0].b, { autoAlpha: 1, duration: 0.05 }, "+=0.4")
+      .to(spent[0].b, { scaleX: 1 })
+      .to(spent[0].t, { autoAlpha: 1, duration: 0.2 })
+      .to(spent[1].b, { autoAlpha: 1, duration: 0.05 })
+      .to(spent[1].b, { scaleX: 1 })
+      .to(spent[1].t, { autoAlpha: 1, duration: 0.2 })
+      .to([left, go], { autoAlpha: 1 })
+      .to(left, { autoAlpha: 0, duration: 0.2 }, "+=0.6")
+      .to(spent[2].b, { autoAlpha: 1, duration: 0.05 })
+      .to(spent[2].b, { scaleX: 1, duration: 0.8 })
+      .to([spent[2].t, gone], { autoAlpha: 1, duration: 0.3 })
+      .to(go, { autoAlpha: 0.3 })
+      .to(hold, { autoAlpha: 1 }, "<")
+      .to(brittle, { autoAlpha: 1 });
+
+    step();
+    tl.to(s8, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(flood, { autoAlpha: 1, duration: 0.15, stagger: 0.12 })
+      .to(noise, { autoAlpha: 0.3, duration: 0.4 }, "+=0.6")
+      .to(real._rect, { stroke: C.yellow, fill: C.yellowBg, duration: 0.4 }, "<")
+      .to([pick, card], { autoAlpha: 1 })
+      .to(lines, { autoAlpha: 1, duration: 0.35, stagger: 0.35 })
+      .to([traitHead, ...traits], { autoAlpha: 1, duration: 0.25, stagger: 0.1 })
+      .to(own, { autoAlpha: 1 });
+
+    step();
+    tl.to(s9, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 });
+  },
+});
+</script>
+</body>
+</html>

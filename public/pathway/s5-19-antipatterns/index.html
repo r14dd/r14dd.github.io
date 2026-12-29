@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Five antipatterns</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s5-19-antipatterns",
+  minutes: 6,
+  credit: "After Richards, Ford & Gandhi, Software Architecture Patterns, Antipatterns, and Pitfalls, ch. 4, 5, 28, 31, 32. The Gatepass tool and its numbers are invented.",
+  steps: [
+    { title: "It works, and every change hurts",
+      text: "Gatepass is a bank's tool for access requests: staff ask, a manager approves, access is granted. Each choice behind it looked sensible at the time. Now small changes drag and break things. Five antipatterns can get a system here." },
+    { title: "Architecture by implication",
+      text: "Nobody chose a structure, so one grew by itself. Features may work while the capabilities (what a system must be good at, such as scaling or testing) do not. A tiny sign-up page can live like that; Gatepass cannot. Name what it needs, then structure for it." },
+    { title: "Architecture sinkhole",
+      text: "With every layer closed, even a plain read like \"show my requests\" is handed down through layers that do nothing with it: extra code and some delay. Open such a layer so it can be skipped. If most changes cut across all layers, consider splitting by domain." },
+    { title: "Overcentralization",
+      text: "One employee record holding everything looked like good reuse. But reuse needs two things: a useful abstraction and low volatility, meaning it rarely changes. This record changes often, so each change ripples out. Keep domain data local and integrate by messages." },
+    { title: "Stamp coupling",
+      text: "Gatepass publishes one event per request with every field and the attached file. Email needs two fields, yet it is tied to the whole contract, the agreed shape of the message: change a field it never reads and it must still adapt. Send each consumer what it uses." },
+    { title: "Stamp coupling: splitting can backfire",
+      text: "Add up the separate messages first. If consumers need much of the same data, three messages move more bytes than one event, though the single event keeps all three tied to one big contract. Queries and events have other fixes. Small, rare payloads may not matter." },
+    { title: "Stovepipe architecture",
+      text: "Gatepass started well structured. Then features were bolted on wherever it was quickest, and now a change in one place breaks something unrelated. Scale and uptime do not emerge on their own. Before adding behaviour, check its impact and decide where it belongs." },
+    { title: "Stovepipe in running services",
+      text: "Services get bolted together too. An orchestrator (a service that calls others in order) over two that always run together: merge them. A service forever fetching another's data: consider one service. A service absorbing every feature: split it." },
+    { title: "Which one are you in?",
+      text: "Implication and stovepipe feel alike. The difference is the start: one never had a chosen design, the other had one and lost it. Change effort, errors, payload size and how often a schema or contract changes can all be tracked, so measure them." },
+    { title: "What to remember",
+      text: "Each began as a reasonable move: just write code, keep layers closed, share one thing, send everything, bolt it on. No way out is free, so take it when the capability it protects is worth the price. Then try the four questions." },
+  ],
+  quiz: [
+    { q: "A tiny club sign-up page has no chosen architecture. What now?",
+      options: ["Design layers and services before going on", "Leave it until it needs things like scale", "Rewrite it as microservices"], answer: 1,
+      why: "A simple system with no special capabilities can live without one." },
+    { q: "A shared thing has a useful abstraction. What else makes it good to reuse?",
+      options: ["It is a business concept", "It lives in a single database", "It rarely changes"], answer: 2,
+      why: "A volatile shared target ripples each change across the system." },
+    { q: "In a strict event schema, a field that email never reads changes type. Effect?",
+      options: ["Email still has to adopt the new schema", "None, email ignores that field", "Only the bandwidth bill changes"], answer: 0,
+      why: "A strict schema binds consumers even to fields they never read." },
+    { q: "Two services are now only ever called together, by a new orchestrator. Next?",
+      options: ["Add retries to the orchestrator", "Split both services further", "Consider merging the two services"], answer: 2,
+      why: "One service keeps the update atomic and drops the orchestrator." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, hide, tl, step }) {
+    const mid = { anchor: "middle" };
+
+    /* The same three panels for every antipattern: symptom, damage, way out. */
+    function trip(name, n) {
+      const s = g();
+      const head = [txt(s, 30, 92, name, { size: 20, weight: 600 }),
+                    txt(s, 1170, 92, n + " of 5", { anchor: "end", fill: C.muted, size: 13 })];
+      const panels = [["symptom", C.yellow], ["damage", C.red], ["way out", C.green]].map(([label, c], i) => {
+        const p = g(s), x = 30 + i * 390;
+        rect(p, x, 108, 360, 424, { fill: "none" });
+        txt(p, x + 16, 134, label, { fill: c, weight: 600 });
+        return { p, x };
+      });
+      hide(head, panels.map((q) => q.p));
+      return { s, head, panels };
+    }
+    const say = (pan, s) => { const t = para(pan.p, pan.x + 16, 454, 328, s, { size: 14 }); hide(t); return t; };
+    const cost = (pan, s) => {
+      const o = g(pan.p);
+      line(o, pan.x + 16, 486, pan.x + 344, 486, { stroke: C.line });
+      para(o, pan.x + 16, 505, 328, "Not free: " + s, { size: 13, fill: C.orange });
+      hide(o);
+      return o;
+    };
+    /* A group that starts hidden. */
+    const part = (parent, fill) => { const o = g(parent); if (fill) fill(o); hide(o); return o; };
+
+    /* ---------- scene 0: the problem ---------- */
+    const s0 = g();
+    const flow = part(s0, (o) => {
+      txt(o, 600, 100, "Gatepass: access requests", { anchor: "middle", fill: C.muted });
+      box(o, 150, 120, 220, 60, "staff ask", "for access to a system");
+      box(o, 490, 120, 220, 60, "manager approves");
+      box(o, 830, 120, 220, 60, "access granted");
+      arrow(o, 376, 150, 484, 150);
+      arrow(o, 716, 150, 824, 150);
+    });
+    const change = part(s0, (o) => chip(o, 440, 230, 320, "one small change: add a field", { stroke: C.yellow, h: 36, size: 14 }));
+    const pains = ["it takes weeks", "three services redeploy", "an unrelated screen breaks"].map((s, i) => part(s0, (o) => {
+      arrow(o, 600, 270, 270 + i * 330, 324, C.red);
+      chip(o, 140 + i * 330, 330, 260, s, { stroke: C.red, h: 36, size: 14 });
+    }));
+    const fiveHead = part(s0, (o) => txt(o, 600, 440, "five ways a system gets here", { anchor: "middle", fill: C.muted }));
+    const five = ["by implication", "sinkhole", "overcentralization", "stamp coupling", "stovepipe"]
+      .map((s, i) => part(s0, (o) => chip(o, 40 + i * 226, 458, 214, s, { h: 40, size: 14 })));
+
+    /* ---------- scene 1: architecture by implication ---------- */
+    const t1 = trip("Architecture by implication", 1);
+    const [a1, b1, c1] = t1.panels;
+    const spots = [["form", 20, 160], ["approve", 240, 182], ["grant", 130, 262], ["email", 22, 362], ["audit", 238, 352]];
+    const tangle = [[0, 1], [0, 2], [2, 3], [1, 4], [0, 3], [1, 2], [3, 4], [2, 4]].map(([i, j]) => {
+      const l = line(a1.p, a1.x + spots[i][1] + 50, spots[i][2] + 18, a1.x + spots[j][1] + 50, spots[j][2] + 18, { stroke: C.yellow });
+      hide(l);
+      return l;
+    });
+    const blobs = part(a1.p, (o) => spots.forEach(([s, x, y]) => box(o, a1.x + x, y, 100, 36, s)));
+    const say1a = say(a1, "Code added wherever it fit. The design is only implied.");
+    const caps1 = [["✓", "the features work", C.green], ["✕", "scales under load", C.red], ["✕", "easy to change", C.red],
+                   ["✕", "easy to test", C.red], ["✕", "safe to deploy", C.red]].map(([mark, s, c], i) => part(b1.p, (o) => {
+      rect(o, b1.x + 40, 160 + i * 54, 280, 42, { stroke: c });
+      txt(o, b1.x + 68, 187 + i * 54, mark, { anchor: "middle", fill: c, size: 18, weight: 700 });
+      txt(o, b1.x + 92, 186 + i * 54, s);
+    }));
+    const say1b = say(b1, "Behaviour can be fine while the capabilities are poor or missing.");
+    const ask1 = part(c1.p, (o) => txt(o, c1.x + 180, 170, "1. what must it be good at?", mid));
+    const needs = ["stay up", "easy testing", "safe deploys"].map((s, i) => part(c1.p, (o) =>
+      chip(o, c1.x + 18 + i * 110, 184, 104, s, { stroke: C.green, size: 12 })));
+    const shape = part(c1.p, (o) => {
+      txt(o, c1.x + 180, 256, "2. give it that structure", mid);
+      ["requests", "approvals", "records"].forEach((s, i) => box(o, c1.x + 80, 274 + i * 56, 200, 38, s, null, { stroke: C.green }));
+      arrow(o, c1.x + 180, 314, c1.x + 180, 328);
+      arrow(o, c1.x + 180, 370, c1.x + 180, 384);
+    });
+    const say1c = say(c1, "Already grown? Refactor toward a clear structure.");
+    const cost1 = cost(c1, "design takes time and money before features ship.");
+
+    /* ---------- scene 2: architecture sinkhole ---------- */
+    const t2 = trip("Architecture sinkhole", 2);
+    const [a2, b2, c2] = t2.panels;
+    const names = ["presentation", "business", "services", "persistence", "database"];
+    const idle = ["shows the list", "nothing to decide", "nothing to add", "runs the query", "holds the rows"];
+    let stackA;
+    const gStackA = part(a2.p, (o) => {
+      stackA = names.map((s, i) => box(o, a2.x + 70, 154 + i * 54, 250, 46, s, idle[i]));
+    });
+    const dot2 = el("circle", { cx: a2.x + 42, cy: 177, r: 10, fill: C.yellow }, a2.p);
+    hide(dot2);
+    const say2a = say(a2, "\"Show my requests\": two closed layers only hand it on.");
+    const pileHead = part(b2.p, (o) => txt(o, b2.x + 180, 168, "code that only forwards a call", { anchor: "middle", fill: C.muted }));
+    const pile = ["get request", "list requests", "count requests", "get approver", "get team", "get system"].map((s, i) => part(b2.p, (o) => {
+      rect(o, b2.x + 60, 362 - i * 34, 240, 28, { stroke: C.red });
+      txt(o, b2.x + 180, 381 - i * 34, s + ": pass it on", { anchor: "middle", size: 12 });
+    }));
+    const slow = part(b2.p, (o) => txt(o, b2.x + 180, 420, "and reads may get slower", { anchor: "middle", fill: C.red, weight: 600 }));
+    const say2b = say(b2, "Boilerplate to maintain, and it can slow responses.");
+    let svcBox;
+    const gStackC = part(c2.p, (o) => {
+      const bx = names.map((s, i) => box(o, c2.x + 40, 154 + i * 54, 220, 46, s, i === 2 ? "closed" : null));
+      svcBox = bx[2];
+    });
+    const openTag = part(c2.p, (o) => {
+      rect(o, c2.x + 40, 262, 220, 46, { stroke: C.green, sw: 2 }).setAttribute("stroke-dasharray", "7 5");
+      txt(o, c2.x + 150, 282, "services", { anchor: "middle", weight: 600, size: 14 });
+      txt(o, c2.x + 150, 300, "open: may be skipped", { anchor: "middle", size: 12, fill: C.green });
+    });
+    const bypass = part(c2.p, (o) => {
+      line(o, c2.x + 262, 231, c2.x + 308, 231, { stroke: C.green, sw: 2.5 });
+      line(o, c2.x + 308, 231, c2.x + 308, 339, { stroke: C.green, sw: 2.5 });
+      arrow(o, c2.x + 308, 339, c2.x + 262, 339, C.green);
+      txt(o, c2.x + 316, 290, "skip", { fill: C.green, size: 13 });
+    });
+    const say2c = say(c2, "Or a modular monolith: one unit, split by domain.");
+    const cost2 = cost(c2, "open layers widen the blast radius of a change and complicate tests.");
+
+    /* ---------- scene 3: overcentralization ---------- */
+    const t3 = trip("Overcentralization", 3);
+    const [a3, b3, c3] = t3.panels;
+    const corners = [["requests", 18, 162], ["approvals", 232, 162], ["email", 18, 374], ["audit", 232, 374]];
+    function hub(pan) {
+      let centre, users, red;
+      const o = part(pan.p, (o) => {
+        const ends = [[90, 204, 140, 260], [270, 204, 220, 260], [90, 374, 140, 320], [270, 374, 220, 320]];
+        ends.forEach(([x1, y1, x2, y2]) => arrow(o, pan.x + x1, y1, pan.x + x2, y2));
+        centre = box(o, pan.x + 80, 262, 200, 56, "employee record", "everything about staff", { stroke: C.yellow });
+        users = corners.map(([s, x, y]) => box(o, pan.x + x, y, 110, 40, s));
+        red = part(o, (r) => ends.forEach(([x1, y1, x2, y2]) => arrow(r, pan.x + x2, y2, pan.x + x1, y1, C.red)));
+      });
+      return { o, centre, users, red };
+    }
+    const hubA = hub(a3), hubB = hub(b3);
+    const say3a = say(a3, "Same trap: a central bus, or an error handler that grows to run every workflow.");
+    const shift = part(b3.p, (o) => chip(o, b3.x + 134, 167, 92, "new schema", { stroke: C.red, size: 12 }));
+    const say3b = say(b3, "Every user may have to change, and the record must always be up.");
+    const locals = [["requests", "who asked, for what"], ["approvals", "who may approve"], ["email", "name, address"]].map(([s, d], i) => part(c3.p, (o) => {
+      box(o, c3.x + 18, 154 + i * 68, 120, 44, s);
+      chip(o, c3.x + 174, 161 + i * 68, 168, d, { stroke: C.green, size: 12 });
+      line(o, c3.x + 138, 176 + i * 68, c3.x + 174, 176 + i * 68, { stroke: C.green });
+    }));
+    const msgs = part(c3.p, (o) => {
+      arrow(o, c3.x + 78, 200, c3.x + 78, 220);
+      arrow(o, c3.x + 78, 268, c3.x + 78, 288);
+      txt(o, c3.x + 90, 214, "message", { size: 12, fill: C.muted });
+      txt(o, c3.x + 90, 282, "message", { size: 12, fill: C.muted });
+    });
+    const test3 = part(c3.p, (o) => {
+      txt(o, c3.x + 180, 376, "share it only if it rarely changes", { anchor: "middle", size: 13, fill: C.muted });
+      chip(o, c3.x + 18, 390, 158, "logging library ✓", { stroke: C.green });
+      chip(o, c3.x + 184, 390, 158, "staff record ✕", { stroke: C.red });
+    });
+    const say3c = say(c3, "Keep data local. Limit how far a shared thing may reach.");
+    const cost3 = cost(c3, "one central copy did help data consistency and integrity.");
+
+    /* ---------- scene 4: stamp coupling ---------- */
+    const t4 = trip("Stamp coupling", 4);
+    const [a4, b4, c4] = t4.panels;
+    const event = part(a4.p, (o) => {
+      box(o, a4.x + 105, 150, 150, 38, "request service");
+      arrow(o, a4.x + 180, 190, a4.x + 180, 212);
+      rect(o, a4.x + 55, 214, 250, 104, { stroke: C.yellow });
+      txt(o, a4.x + 180, 236, "one event", { anchor: "middle", weight: 600, size: 14 });
+      ["id, email, role, team", "cost_code, history, manager", "attached file"].forEach((s, i) =>
+        txt(o, a4.x + 180, 260 + i * 22, s, { anchor: "middle", size: 13, fill: C.muted }));
+    });
+    const takers = [["email", "id, email"], ["grants", "id, role, file"], ["audit", "id, cost_code"]].map(([s, d], i) => part(a4.p, (o) => {
+      arrow(o, a4.x + 180, 320, a4.x + 66 + i * 114, 368);
+      box(o, a4.x + 14 + i * 114, 370, 104, 48, s, d);
+    }));
+    const say4a = say(a4, "Everyone gets everything and reads only a few fields.");
+    const retype = part(b4.p, (o) => chip(o, b4.x + 60, 160, 240, "cost_code: number → text", { stroke: C.yellow }));
+    let hitRects = [];
+    const hits = [["email", "never reads it, must still adapt"], ["grants", "never reads it, must still adapt"], ["audit", "reads it"]].map(([s, d], i) => part(b4.p, (o) => {
+      const b = box(o, b4.x + 50, 214 + i * 58, 260, 46, s, d);
+      hitRects.push(b._rect);
+    }));
+    const heavy = part(b4.p, (o) => txt(o, b4.x + 180, 418, "and email is sent the file it never opens", { anchor: "middle", fill: C.red, size: 13 }));
+    const say4b = say(b4, "Changes reach services that do not care. Bandwidth is wasted.");
+    const narrow = [["id, email", "email", 110], ["id, role, file", "grants", 210], ["id, cost_code", "audit", 130]].map(([m, to, w], i) => part(c4.p, (o) => {
+      const y = 186 + i * 76;
+      chip(o, c4.x + 18, y, w, m, { stroke: C.green, h: 34 });
+      arrow(o, c4.x + 22 + w, y + 17, c4.x + 252, y + 17, C.green);
+      box(o, c4.x + 256, y - 3, 88, 40, to);
+    }));
+    const narrowHead = part(c4.p, (o) => txt(o, c4.x + 180, 166, "one message per consumer", { anchor: "middle", fill: C.muted }));
+    const say4c = say(c4, "Each consumer receives only the data it uses.");
+    const cost4 = cost(c4, "the sender must know every consumer's needs and coordinate them.");
+
+    /* ---------- scene 5: splitting can backfire ---------- */
+    const s5 = g();
+    const h5 = part(s5, (o) => txt(o, 30, 92, "Now suppose all three need the file and most fields", { size: 18, weight: 600 }));
+    const one = part(s5, (o) => {
+      txt(o, 190, 146, "one event", { anchor: "end" });
+      rect(o, 210, 124, 420, 34, { rx: 4, stroke: C.green });
+      txt(o, 420, 146, "everything", { anchor: "middle", size: 13 });
+      txt(o, 646, 146, "3 MB per request", { fill: C.green, weight: 600 });
+    });
+    const threeHead = part(s5, (o) => txt(o, 190, 196, "three messages", { anchor: "end" }));
+    const segs = [["grants 2.5 MB", 210, 350], ["email 2 MB", 560, 280], ["audit 1.5 MB", 840, 210]].map(([s, x, w]) => part(s5, (o) => {
+      rect(o, x, 174, w - 3, 34, { rx: 4, stroke: C.red });
+      txt(o, x + w / 2, 196, s, { anchor: "middle", size: 13 });
+    }));
+    const total = part(s5, (o) => txt(o, 1050, 232, "6 MB in total", { anchor: "end", fill: C.red, weight: 600 }));
+    const still = part(s5, (o) => txt(o, 210, 262, "Fewer bytes is not the whole story: one strict contract can still force all three to change.", { fill: C.yellow }));
+    const fixes = [["a query", "name the fields you want", "URL filter or GraphQL", "a URL filter saves bytes only; the contract stays"],
+                   ["an event", "send only the keys", "plus old and new values on updates", "the full record does not travel"],
+                   ["a loose contract", "each consumer states its needs", "consumers supply tests (e.g. Pact)", "the owner runs them before changing it"]].map(([h, a, b, c], i) => part(s5, (o) => {
+      const x = 30 + i * 390;
+      rect(o, x, 310, 360, 170);
+      txt(o, x + 180, 338, "for " + h, { anchor: "middle", fill: C.muted, size: 13 });
+      txt(o, x + 180, 372, a, { anchor: "middle", weight: 600, size: 16, fill: C.green });
+      txt(o, x + 180, 398, b, { anchor: "middle", size: 14 });
+      line(o, x + 24, 420, x + 336, 420, { stroke: C.line });
+      para(o, x + 180, 444, 310, c, { size: 13, anchor: "middle", fill: C.muted });
+    }));
+    const small = part(s5, (o) => txt(o, 600, 522, "Small payloads at low volume: the single big event may be the sensible choice.", { anchor: "middle", fill: C.muted }));
+
+    /* ---------- scene 6: stovepipe ---------- */
+    const t6 = trip("Stovepipe architecture", 5);
+    const [a6, b6, c6] = t6.panels;
+    const core = part(a6.p, (o) => {
+      ["request", "approve", "grant"].forEach((s, i) => box(o, a6.x + 24 + i * 112, 262, 88, 46, s));
+      arrow(o, a6.x + 113, 285, a6.x + 134, 285);
+      arrow(o, a6.x + 225, 285, a6.x + 246, 285);
+    });
+    const bolts = [["SMS alerts", 20, 160, "M68 262 V234 H40 V198"], ["bulk import", 210, 176, "M180 262 V236 H266 V214"],
+                   ["contractor page", 18, 372, "M168 308 V346 H78 V372"], ["sheet export", 214, 388, "M292 308 V336 H320 V366 H274 V388"]].map(([s, x, y, d]) => part(a6.p, (o) => {
+      el("path", { d, transform: `translate(${a6.x} 0)`, fill: "none", stroke: C.yellow, "stroke-width": 5 }, o);
+      box(o, a6.x + x, y, 124, 38, s, null, { stroke: C.yellow });
+    }));
+    const say6a = say(a6, "Parts bolted on, held together by whatever connector worked.");
+    const edit = part(b6.p, (o) => chip(o, b6.x + 70, 164, 220, "edit the SMS wording", { stroke: C.yellow, h: 34 }));
+    const inside = part(b6.p, (o) => {
+      arrow(o, b6.x + 180, 200, b6.x + 180, 242);
+      box(o, b6.x + 60, 244, 240, 52, "request intake", "SMS code was stuffed in here");
+    });
+    const broke = part(b6.p, (o) => {
+      arrow(o, b6.x + 180, 298, b6.x + 180, 342, C.red);
+      box(o, b6.x + 60, 344, 240, 52, "grant step breaks", "it calls back into intake", { stroke: C.red, fill: C.redBg });
+    });
+    const say6b = say(b6, "Brittle and hard to change. Errors keep turning up elsewhere.");
+    const steps6 = part(c6.p, (o) => ["request", "approve", "grant"].forEach((s, i) => box(o, c6.x + 24, 170 + i * 78, 120, 48, s)));
+    const notify = part(c6.p, (o) => {
+      [194, 272, 350].forEach((y, i) => arrow(o, c6.x + 146, y, c6.x + 214, 250 + i * 22, C.green));
+      box(o, c6.x + 216, 240, 126, 66, "notify", "its own part", { stroke: C.green });
+    });
+    const say6c = say(c6, "Check the impact, then give new behaviour the right home.");
+    const cost6 = cost(c6, "studying and reshaping for each change costs time and money.");
+
+    /* ---------- scene 7: three bolt-ons in running services ---------- */
+    const s7 = g();
+    const h7 = part(s7, (o) => txt(o, 30, 92, "Stovepipe: three bolt-ons, three fixes", { size: 20, weight: 600 }));
+    const cols = ["orchestrator added", "data borrowed", "one service absorbs all"].map((s, i) => {
+      const x = 30 + i * 390;
+      const p = part(s7, (o) => { rect(o, x, 108, 360, 424, { fill: "none" }); txt(o, x + 16, 134, s, { fill: C.yellow, weight: 600 }); });
+      return { p, x, o: g(s7) };
+    });
+    const before = [], after = [], says = [];
+    const becomes = cols.map(({ x, o }) => part(o, (q) => {
+      arrow(q, x + 180, 316, x + 180, 348, C.green);
+      txt(q, x + 192, 337, "becomes", { size: 12, fill: C.green });
+    }));
+    const db = (o, x, y, w, s) => chip(o, x, y, w, s, { h: 28, size: 12 });
+    {
+      const { x, o } = cols[0];
+      before.push(part(o, (q) => {
+        box(q, x + 105, 156, 150, 40, "orchestrator", null, { stroke: C.yellow });
+        arrow(q, x + 150, 198, x + 95, 246);
+        arrow(q, x + 210, 198, x + 265, 246);
+        box(q, x + 40, 248, 110, 40, "approve");
+        box(q, x + 210, 248, 110, 40, "grant");
+      }));
+      after.push(part(o, (q) => box(q, x + 70, 366, 220, 56, "approve + grant", "one update, all or nothing", { stroke: C.green })));
+      says.push(part(o, (q) => para(q, x + 16, 472, 328, "Always called together: merge them and skip the distributed transaction.", { size: 14 })));
+    }
+    {
+      const { x, o } = cols[1];
+      before.push(part(o, (q) => {
+        box(q, x + 30, 176, 112, 46, "requests");
+        box(q, x + 218, 176, 112, 46, "reports");
+        db(q, x + 40, 244, 92, "its data");
+        db(q, x + 228, 244, 92, "its data");
+        [184, 199, 214].forEach((y) => arrow(q, x + 214, y, x + 146, y, C.red));
+        txt(q, x + 180, 168, "asks again and again", { anchor: "middle", size: 12, fill: C.red });
+      }));
+      after.push(part(o, (q) => {
+        box(q, x + 70, 366, 220, 46, "requests + reports", null, { stroke: C.green });
+        db(q, x + 120, 420, 120, "data together");
+      }));
+      says.push(part(o, (q) => para(q, x + 16, 472, 328, "Heavy borrowing between two services: consider making them one.", { size: 14 })));
+    }
+    {
+      const { x, o } = cols[2];
+      before.push(part(o, (q) => {
+        rect(q, x + 80, 152, 200, 154, { stroke: C.yellow });
+        txt(q, x + 180, 174, "requests service", { anchor: "middle", weight: 600, size: 14 });
+      }));
+      cols[2].grow = ["+ reminders", "+ reports", "+ bulk import"].map((s, i) => part(o, (q) => chip(q, x + 105, 186 + i * 38, 150, s)));
+      after.push(part(o, (q) => {
+        box(q, x + 40, 362, 120, 44, "requests", null, { stroke: C.green });
+        box(q, x + 200, 362, 120, 44, "reports", null, { stroke: C.green });
+        line(q, x + 100, 406, x + 160, 422);
+        line(q, x + 260, 406, x + 200, 422);
+        db(q, x + 100, 422, 160, "shared database");
+      }));
+      says.push(part(o, (q) => para(q, x + 16, 472, 328, "Split it. Split the data too only if each part's needs stay inside its own.", { size: 14 })));
+    }
+
+    /* ---------- scene 8: side by side ---------- */
+    const s8 = g();
+    const h8 = part(s8, (o) => {
+      txt(o, 40, 98, "antipattern", { fill: C.muted });
+      txt(o, 326, 98, "the sign you are in it", { fill: C.yellow, weight: 600 });
+      txt(o, 830, 98, "way out", { fill: C.green, weight: 600 });
+    });
+    const table = [
+      ["by implication", "Changes take ever longer, errors and scaling complaints pile up, and no design was ever chosen.", "Name the capabilities, then structure for them."],
+      ["sinkhole", "Many requests cross layers that add no logic, checks or conversion.", "Open a layer, or split by domain instead."],
+      ["overcentralization", "Something shared changes often, and each change spreads to its users.", "Share only stable things. Keep data local."],
+      ["stamp coupling", "Big payloads, few fields used, and contract changes reach services that do not care.", "Give each consumer only what it uses."],
+      ["stovepipe", "A design that was once clean, where a change now breaks unrelated parts.", "Decide where new behaviour belongs first."],
+    ].map(([n, sign, out], i) => part(s8, (o) => {
+      const y = 114 + i * 84;
+      rect(o, 30, y, 1140, 72, { fill: "none" });
+      txt(o, 46, y + 42, n, { weight: 600, size: 17 });
+      para(o, 326, y + 32, 460, sign, { size: 15 });
+      para(o, 830, y + 32, 320, out, { size: 15, fill: C.muted });
+    }));
+
+    /* ---------- scene 9: recap (above y = 200; the quiz covers the rest) ---------- */
+    const s9 = g();
+    const recap = [["by implication", "name what it", "must be good at"], ["sinkhole", "let requests skip", "idle layers"],
+                   ["overcentralization", "share only what", "rarely changes"], ["stamp coupling", "send only what", "gets used"],
+                   ["stovepipe", "place it before", "you build it"]].map(([n, a, b], i) => part(s9, (o) => {
+      const x = 30 + i * 230;
+      rect(o, x, 88, 220, 98);
+      txt(o, x + 110, 116, n, { anchor: "middle", weight: 600, size: 16 });
+      txt(o, x + 110, 148, a, { anchor: "middle", size: 14, fill: C.green });
+      txt(o, x + 110, 168, b, { anchor: "middle", size: 14, fill: C.green });
+    }));
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to(flow, { autoAlpha: 1 }, "<")
+      .to(change, { autoAlpha: 1 }, "+=0.5")
+      .to(pains, { autoAlpha: 1, duration: 0.4, stagger: 0.4 }, "+=0.3")
+      .to(fiveHead, { autoAlpha: 1 }, "+=0.4")
+      .to(five, { autoAlpha: 1, duration: 0.3, stagger: 0.18 });
+
+    const panel = (pan) => tl.to(pan.p, { autoAlpha: 1, duration: 0.3 }, "+=0.3");
+
+    step();
+    tl.to(s0, { autoAlpha: 0, duration: 0.3 }, "<").to(t1.head, { autoAlpha: 1, duration: 0.3 });
+    panel(a1).to(blobs, { autoAlpha: 1, duration: 0.3 })
+      .to(tangle, { autoAlpha: 1, duration: 0.2, stagger: 0.1 })
+      .to(say1a, { autoAlpha: 1, duration: 0.3 });
+    panel(b1).to(caps1, { autoAlpha: 1, duration: 0.25, stagger: 0.2 })
+      .to(say1b, { autoAlpha: 1, duration: 0.3 });
+    panel(c1).to(ask1, { autoAlpha: 1, duration: 0.3 })
+      .to(needs, { autoAlpha: 1, duration: 0.25, stagger: 0.15 })
+      .to(shape, { autoAlpha: 1 })
+      .to([say1c, cost1], { autoAlpha: 1, duration: 0.3, stagger: 0.3 });
+
+    step();
+    tl.to(t1.s, { autoAlpha: 0, duration: 0.3 }, "<").to(t2.head, { autoAlpha: 1, duration: 0.3 });
+    panel(a2).to([gStackA, dot2], { autoAlpha: 1, duration: 0.3 });
+    [1, 2, 3, 4].forEach((i) => {
+      tl.to(dot2, { attr: { cy: 177 + i * 54 }, duration: 0.28 });
+      if (i < 3) tl.to(stackA[i]._rect, { stroke: C.yellow, duration: 0.15 }, "<");
+    });
+    tl.to(say2a, { autoAlpha: 1, duration: 0.3 });
+    panel(b2).to(pileHead, { autoAlpha: 1, duration: 0.3 })
+      .to(pile, { autoAlpha: 1, duration: 0.2, stagger: 0.18 })
+      .to([slow, say2b], { autoAlpha: 1, duration: 0.3 });
+    panel(c2).to(gStackC, { autoAlpha: 1, duration: 0.3 })
+      .to(svcBox, { autoAlpha: 0, duration: 0.3 }, "+=0.3")
+      .to(openTag, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(bypass, { autoAlpha: 1 })
+      .to([say2c, cost2], { autoAlpha: 1, duration: 0.3, stagger: 0.3 });
+
+    step();
+    tl.to(t2.s, { autoAlpha: 0, duration: 0.3 }, "<").to(t3.head, { autoAlpha: 1, duration: 0.3 });
+    panel(a3).to(hubA.o, { autoAlpha: 1 })
+      .to(say3a, { autoAlpha: 1, duration: 0.3 });
+    panel(b3).to(hubB.o, { autoAlpha: 1, duration: 0.3 })
+      .to(shift, { autoAlpha: 1, duration: 0.3 }, "+=0.2")
+      .to(hubB.centre._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 })
+      .to(hubB.red, { autoAlpha: 1, duration: 0.3 })
+      .to(hubB.users.map((u) => u._rect), { stroke: C.red, fill: C.redBg, duration: 0.3, stagger: 0.12 })
+      .to(say3b, { autoAlpha: 1, duration: 0.3 });
+    panel(c3).to(locals, { autoAlpha: 1, duration: 0.25, stagger: 0.2 })
+      .to(msgs, { autoAlpha: 1, duration: 0.3 })
+      .to(test3, { autoAlpha: 1 })
+      .to([say3c, cost3], { autoAlpha: 1, duration: 0.3, stagger: 0.3 });
+
+    step();
+    tl.to(t3.s, { autoAlpha: 0, duration: 0.3 }, "<").to(t4.head, { autoAlpha: 1, duration: 0.3 });
+    panel(a4).to(event, { autoAlpha: 1 })
+      .to(takers, { autoAlpha: 1, duration: 0.25, stagger: 0.2 })
+      .to(say4a, { autoAlpha: 1, duration: 0.3 });
+    panel(b4).to(retype, { autoAlpha: 1, duration: 0.3 })
+      .to(hits, { autoAlpha: 1, duration: 0.25, stagger: 0.15 })
+      .to(hitRects, { stroke: C.red, fill: C.redBg, duration: 0.3, stagger: 0.15 })
+      .to([heavy, say4b], { autoAlpha: 1, duration: 0.3, stagger: 0.3 });
+    panel(c4).to(narrowHead, { autoAlpha: 1, duration: 0.3 })
+      .to(narrow, { autoAlpha: 1, duration: 0.3, stagger: 0.25 })
+      .to([say4c, cost4], { autoAlpha: 1, duration: 0.3, stagger: 0.3 });
+
+    step();
+    tl.to(t4.s, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(h5, { autoAlpha: 1 })
+      .to(one, { autoAlpha: 1 })
+      .to(threeHead, { autoAlpha: 1, duration: 0.3 }, "+=0.3")
+      .to(segs, { autoAlpha: 1, duration: 0.35, stagger: 0.35 })
+      .to(total, { autoAlpha: 1, duration: 0.3 })
+      .to(still, { autoAlpha: 1 }, "+=0.4")
+      .to(fixes, { autoAlpha: 1, duration: 0.35, stagger: 0.35 }, "+=0.4")
+      .to(small, { autoAlpha: 1 }, "+=0.2");
+
+    step();
+    tl.to(s5, { autoAlpha: 0, duration: 0.3 }, "<").to(t6.head, { autoAlpha: 1, duration: 0.3 });
+    panel(a6).to(core, { autoAlpha: 1 })
+      .to(bolts, { autoAlpha: 1, duration: 0.3, stagger: 0.3 })
+      .to(say6a, { autoAlpha: 1, duration: 0.3 });
+    panel(b6).to(edit, { autoAlpha: 1, duration: 0.3 })
+      .to(inside, { autoAlpha: 1, duration: 0.4 })
+      .to(broke, { autoAlpha: 1, duration: 0.4 }, "+=0.2")
+      .to(say6b, { autoAlpha: 1, duration: 0.3 });
+    panel(c6).to(steps6, { autoAlpha: 1, duration: 0.3 })
+      .to(notify, { autoAlpha: 1 }, "+=0.2")
+      .to([say6c, cost6], { autoAlpha: 1, duration: 0.3, stagger: 0.3 });
+
+    step();
+    tl.to(t6.s, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(h7, { autoAlpha: 1, duration: 0.3 });
+    cols.forEach((col, i) => {
+      tl.to(col.p, { autoAlpha: 1, duration: 0.25 }, "+=0.2")
+        .to(before[i], { autoAlpha: 1, duration: 0.35 });
+      if (col.grow) tl.to(col.grow, { autoAlpha: 1, duration: 0.2, stagger: 0.2 });
+      tl.to(becomes[i], { autoAlpha: 1, duration: 0.25 }, "+=0.3")
+        .to(after[i], { autoAlpha: 1, duration: 0.35 })
+        .to(says[i], { autoAlpha: 1, duration: 0.3 });
+    });
+
+    step();
+    tl.to(s7, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(h8, { autoAlpha: 1, duration: 0.3 })
+      .to(table, { autoAlpha: 1, duration: 0.4, stagger: 0.8 });
+
+    step();
+    tl.to(s8, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 });
+  },
+});
+</script>
+</body>
+</html>

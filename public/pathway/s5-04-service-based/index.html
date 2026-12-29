@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Service-based architecture</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s5-04-service-based",
+  minutes: 6,
+  credit: "After Richards & Ford, Fundamentals of Software Architecture, 2nd ed., ch. 14. The bank helpdesk system is an invented example.",
+  steps: [
+    { title: "One app, and every change ships all of it",
+      text: "A bank's helpdesk system is one deployable app. A new rule for laptop returns means retesting and redeploying the whole thing, and a runaway report takes ticketing down with it. Dozens of tiny services would cost a lot. There is a middle step." },
+    { title: "Split it into a few domain services",
+      text: "In <em>service-based architecture</em> a separately deployed UI calls a few big <em>domain services</em>, one per business area, usually over REST. They can share one database. They rarely call each other, so one crashing leaves the rest up." },
+    { title: "One request, one service, one transaction",
+      text: "An API facade takes the request and runs each part inside the service, built in layers or subdomains. All writes share one ACID transaction: all commit or none do. The budget is frozen, so a plain rollback removes everything." },
+    { title: "The price: bigger deploys",
+      text: "Big services cut both ways. A tweak to returns means retesting and redeploying all of Equipment, budget charging included, with more chance of breaking it. Finer services, as in microservices, would ship only the part that changed." },
+    { title: "The front can split, and gain a gateway",
+      text: "One UI can become several, helping scale, fault tolerance and agility. An optional reverse proxy or API gateway can expose services to outside systems, hold shared concerns like security and auditing, and balance load across instances." },
+    { title: "A shared database couples the services",
+      text: "Table schemas live in code as <em>entity objects</em>, shared through a library. Put them all in one and a single change to a tickets table redeploys every service, even those that never touch it. The book calls this an antipattern." },
+    { title: "Partition the data, and the library with it",
+      text: "Divide the database into logical domains, one library each, as fine as still makes sense. Now the same change reaches only the services using the tickets library. <code>common</code> still hits everyone: lock it so only the database team edits it." },
+    { title: "Splitting the database can add a quantum",
+      text: "One shared database keeps this a single quantum. Give the all-staff side its own UI and database and you get two, and a one-way firewall leaves it no path into restricted functions. Split only data others do not need: sharing usually beats calling." },
+    { title: "Two signs it is going wrong",
+      text: "Services that keep calling each other mean the domains are cut wrong, or this is the wrong style. And past about 12 domain services, expect trouble with testing, deployment, monitoring, database connections and database changes." },
+    { title: "Where it fits",
+      text: "No five-star ratings, but four where many teams need them, for less cost and complexity than other distributed styles. Scaling is weaker: each copy carries a lot. It is also a stepping stone: move here, then split only the domains that need it." },
+    { title: "What to remember",
+      text: "A few domain services, a separate UI, often one database. You keep ordinary transactions and modest cost, and pay with bigger deploys and a shared schema to manage. Not every part of a system needs to be microservices. Now the four questions." },
+  ],
+  quiz: [
+    { q: "The third write fails inside one domain service. What cleans up?",
+      options: ["A compensating update sent to another service", "An ordinary database rollback", "A nightly reconciliation job"], answer: 1,
+      why: "All three writes share one ACID transaction." },
+    { q: "Every entity object sits in one shared library. One table changes. What redeploys?",
+      options: ["Only the services that query that table", "Only the database", "Every service that uses the library"], answer: 2,
+      why: "The library changes, and every service depends on it." },
+    { q: "Domain services call each other constantly. What does that suggest?",
+      options: ["The domains are wrong, or the style is", "Each service needs more instances", "An API gateway is missing"], answer: 0,
+      why: "This style wants independent domains, coupled mainly at the database." },
+    { q: "A team wants safer, more frequent releases at modest cost, with no elastic load. Pick one.",
+      options: ["Microservices for every module", "A few domain services sharing a database", "One deployment with a gateway in front"], answer: 1,
+      why: "It buys deployability without the cost of fine-grained services." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, tl, step }) {
+    const names = ["Tickets", "Equipment", "Access", "Knowledge", "Reports"];
+
+    /* ---------- scene 0: one deployable app. The five module boxes live outside the scene so they can become services. ---------- */
+    const sMono = g();
+    const frame = rect(sMono, 115, 170, 970, 180, { fill: "none", stroke: C.line, rx: 16, sw: 2 });
+    const frameLabel = txt(sMono, 115, 156, "helpdesk system: one deployment", { fill: C.muted });
+    const change = g(sMono);
+    chip(change, 300, 88, 230, "new rule for laptop returns", { stroke: C.yellow });
+    arrow(change, 415, 122, 415, 234, C.yellow);
+    const shipAll = txt(sMono, 600, 390, "all five parts are retested and redeployed", { anchor: "middle", fill: C.yellow });
+    const crash = txt(sMono, 600, 430, "a runaway report takes every part down", { anchor: "middle", fill: C.red, weight: 600 });
+    const mods = names.map((n, i) => box(svg, 134 + i * 188, 240, 180, 64, n, "", { size: 16 }));
+    const modRects = mods.map((m) => m._rect);
+    hide(frame, frameLabel, change, shipAll, crash, mods);
+
+    /* ---------- scene 1: the topology ---------- */
+    const sTop = g();
+    const ui = box(sTop, 400, 90, 400, 62, "user interface", "deployed on its own");
+    const calls = names.map((_, i) => arrow(sTop, 600, 156, 160 + i * 220, 264));
+    const rest = txt(sTop, 830, 140, "remote calls, usually REST", { size: 13, fill: C.muted });
+    const writes = names.map((_, i) => arrow(sTop, 160 + i * 220, 340, 400 + i * 100, 426));
+    const db = box(sTop, 300, 430, 600, 62, "one shared database", "optional, but typical");
+    const down = txt(sTop, 1135, 362, "down", { anchor: "end", fill: C.red, weight: 600 });
+    const upOthers = txt(sTop, 70, 385, "the others keep running", { fill: C.green });
+    hide(ui, calls, rest, writes, db, down, upOthers);
+
+    /* ---------- scene 2: one request, one transaction ---------- */
+    const sTx = g();
+    const req = box(sTx, 40, 140, 220, 70, "issue a laptop", "to a new joiner");
+    const reqArrow = arrow(sTx, 264, 172, 334, 172);
+    const svc = g(sTx);
+    rect(svc, 320, 90, 340, 374, { fill: "none", stroke: C.line, rx: 14 });
+    txt(svc, 490, 118, "Equipment service", { anchor: "middle", weight: 600 });
+    const facade = box(svc, 340, 140, 300, 58, "API facade", "takes the call, runs each part");
+    const ops = ["record the assignment", "reserve a laptop", "charge the team budget"]
+      .map((s, i) => box(svc, 340, 232 + i * 72, 300, 52, s));
+    const txn = g(sTx);
+    rect(txn, 760, 200, 380, 264, { fill: "none", stroke: C.blue, rx: 14 });
+    txt(txn, 950, 188, "one database transaction", { anchor: "middle", fill: C.blue, weight: 600 });
+    const rows = ["assignment row written", "laptop marked reserved", "budget charge"]
+      .map((s, i) => box(sTx, 780, 232 + i * 72, 340, 52, s));
+    const wires = [0, 1, 2].map((i) => arrow(sTx, 646, 258 + i * 72, 774, 258 + i * 72));
+    const frozen = txt(sTx, 950, 450, "✕ the budget is frozen", { anchor: "middle", fill: C.red, size: 14, weight: 600 });
+    const undo = [0, 1].map((i) => {
+      const s = line(sTx, 800, 258 + i * 72, 1100, 258 + i * 72, { stroke: C.red, sw: 2.5 });
+      gsap.set(s, { scaleX: 0, transformOrigin: "0% 50%" });
+      return s;
+    });
+    const rolled = txt(sTx, 950, 490, "rollback: nothing half-done is left", { anchor: "middle", fill: C.green, weight: 600 });
+    const comp = txt(sTx, 600, 522, "Across two remote services, the first write would already be committed and need a separate compensating update.",
+      { anchor: "middle", fill: C.muted, size: 14 });
+    hide(req, reqArrow, svc, txn, rows, wires, frozen, undo, rolled, comp);
+
+    /* ---------- scene 3: the price of coarse grain ---------- */
+    const sCoarse = g();
+    const coarseHead = g(sCoarse);
+    rect(coarseHead, 80, 150, 480, 240, { fill: "none", stroke: C.line, rx: 14 });
+    txt(coarseHead, 320, 134, "Equipment service: one deployment", { anchor: "middle", weight: 600 });
+    const parts = ["issue devices", "order stock", "charge budgets", "returns"];
+    const big = parts.map((s, i) => box(coarseHead, 105 + (i % 2) * 230, 180 + Math.floor(i / 2) * 100, 200, 80, s, i === 3 ? "changed" : "retest"));
+    const bigAll = txt(sCoarse, 320, 430, "test and redeploy all four", { anchor: "middle", fill: C.yellow, weight: 600 });
+    const fineHead = g(sCoarse);
+    txt(fineHead, 890, 134, "finer-grained services", { anchor: "middle", fill: C.muted, weight: 600 });
+    const small = parts.map((s, i) => box(fineHead, 700 + (i % 2) * 200, 180 + Math.floor(i / 2) * 100, 180, 80, s, i === 3 ? "redeploy" : "untouched"));
+    const smallOne = txt(sCoarse, 890, 430, "ship one, leave three alone", { anchor: "middle", fill: C.muted });
+    hide(coarseHead, big.map((b) => b._sub), bigAll, fineHead, smallOne);
+
+    /* ---------- scene 4: several UIs and an API layer ---------- */
+    const sFront = g();
+    const oneUi = box(sFront, 500, 90, 240, 56, "one user interface");
+    const uis = ["staff portal", "IT console", "finance view"].map((s, i) => box(sFront, 300 + i * 270, 90, 220, 56, s));
+    const gate = g(sFront);
+    rect(gate, 210, 205, 930, 100, { stroke: C.yellow, rx: 12 });
+    txt(gate, 675, 233, "API layer: reverse proxy or API gateway (optional)", { anchor: "middle", weight: 600, fill: C.yellow });
+    const duties = ["security", "auditing", "metrics", "service discovery", "load balancing"]
+      .map((s, i) => chip(gate, 235 + i * 180, 255, 165, s));
+    const down1 = [0, 1, 2].map((i) => arrow(sFront, 410 + i * 270, 150, 410 + i * 270, 201));
+    const extra = g(sFront);
+    rect(extra, 236, 394, 160, 60);
+    const backs = g(sFront);
+    const svcs = names.map((n, i) => box(backs, 220 + i * 190, 402, 160, 60, n, i === 0 ? "2 instances" : ""));
+    const down2 = names.map((_, i) => arrow(backs, 300 + i * 190, 309, 300 + i * 190, 390));
+    const hr = g(sFront);
+    rect(hr, 30, 225, 130, 60);
+    txt(hr, 95, 251, "HR system", { anchor: "middle", weight: 600, size: 14 });
+    txt(hr, 95, 270, "outside", { anchor: "middle", size: 12, fill: C.muted });
+    arrow(hr, 164, 255, 206, 255);
+    hide(oneUi, uis, gate, down1, extra, backs, hr);
+
+    /* ---------- scenes 5 and 6: one shared library, then one per data domain ---------- */
+    const sData = g();
+    const owners = ["Tickets", "Reports", "Equipment", "Access", "Knowledge"];
+    const users = owners.map((n, i) => box(sData, 90 + i * 215, 108, 180, 54, n));
+    const verdict = (i, s, color) => txt(sData, 180 + i * 215, 96, s, { anchor: "middle", size: 13, fill: color, weight: 600 });
+    const domains = ["tickets", "equipment", "access", "common"];
+    const dbFrame = g(sData);
+    rect(dbFrame, 70, 400, 1080, 120, { fill: "none", stroke: C.line, rx: 14 });
+    txt(dbFrame, 610, 508, "one shared database", { anchor: "middle", size: 13, fill: C.muted });
+    const tables = domains.map((d, i) => box(dbFrame, 90 + i * 265, 420, 245, 56, d + " tables"));
+    const edit = txt(sData, 212, 508, "one column changes here", { anchor: "middle", size: 13, fill: C.yellow, weight: 600 });
+
+    const libOne = g(sData);
+    const lib = box(libOne, 90, 272, 1040, 58, "one shared library", "every entity object, for every table");
+    const libOneWires = owners.map((_, i) => line(libOne, 180 + i * 215, 162, 180 + i * 215, 272));
+    const feed = arrow(libOne, 610, 416, 610, 336);
+    const redAll = owners.map((_, i) => verdict(i, "redeploy", C.red));
+
+    const libMany = g(sData);
+    const libs = domains.map((d, i) => box(libMany, 90 + i * 265, 272, 245, 58, d + "_lib", i === 3 ? "used by every service" : "", { size: 15 }));
+    const feeds = domains.map((_, i) => arrow(libMany, 212 + i * 265, 416, 212 + i * 265, 336));
+    const uses = [[0, 0], [1, 0], [2, 1], [3, 2]].map(([s, l]) => line(libMany, 180 + s * 215, 162, 212 + l * 265, 272));
+    const hit = [0, 1].map((i) => verdict(i, "redeploy", C.red));
+    const safe = [2, 3, 4].map((i) => verdict(i, "untouched", C.green));
+    const lock = txt(libMany, 1007, 508, "only the database team edits", { anchor: "middle", size: 13, fill: C.muted });
+    hide(users, dbFrame, edit, libOne, redAll, libMany, hit, safe, lock);
+
+    /* ---------- scene 7: one quantum becomes two ---------- */
+    const sQ = g();
+    const staffUi = box(sQ, 180, 130, 220, 56, "staff portal");
+    const itUi = box(sQ, 790, 130, 220, 56, "IT console");
+    const staffSvc = [["Tickets", 90], ["Knowledge", 300]].map(([n, x]) => box(sQ, x, 252, 190, 56, n));
+    const itSvc = [["Equipment", 660], ["Access", 820], ["Reports", 980]].map(([n, x]) => box(sQ, x, 252, 145, 56, n));
+    const qWires = [
+      arrow(sQ, 270, 190, 190, 248), arrow(sQ, 310, 190, 390, 248),
+      arrow(sQ, 860, 190, 735, 248), arrow(sQ, 900, 190, 893, 248), arrow(sQ, 940, 190, 1050, 248),
+    ];
+    const shared = g(sQ);
+    box(shared, 200, 385, 800, 60, "one shared database");
+    [[185, 320], [395, 430], [732, 720], [892, 830], [1052, 940]].forEach(([a, b]) => arrow(shared, a, 312, b, 381));
+    const oneQ = g(sQ);
+    rect(oneQ, 55, 100, 1110, 370, { fill: "none", stroke: C.yellow, rx: 16 });
+    txt(oneQ, 610, 500, "1 quantum", { anchor: "middle", size: 20, weight: 600, fill: C.yellow });
+    const split = g(sQ);
+    box(split, 130, 385, 320, 60, "staff database");
+    box(split, 735, 385, 320, 60, "restricted database");
+    [[185, 250], [395, 330], [732, 815], [892, 895], [1052, 975]].forEach(([a, b]) => arrow(split, a, 312, b, 381));
+    const twoQ = g(sQ);
+    [[55, "quantum 1: open to all staff"], [640, "quantum 2: restricted zone"]].forEach(([x, s]) => {
+      rect(twoQ, x, 100, x < 600 ? 470 : 525, 370, { fill: "none", stroke: C.yellow, rx: 16 });
+      txt(twoQ, x + 14, 90, s, { fill: C.yellow, weight: 600 });
+    });
+    const wall = g(sQ);
+    line(wall, 582, 75, 582, 480, { stroke: C.red, sw: 2.5, dash: "7 6" });
+    txt(wall, 582, 500, "firewall", { anchor: "middle", fill: C.red, size: 13 });
+    const oneWay = g(sQ);
+    arrow(oneWay, 731, 415, 456, 415, C.green);
+    txt(oneWay, 600, 530, "one way only: the restricted side reads and updates staff data, never the reverse", { anchor: "middle", fill: C.green, size: 14 });
+    hide(staffUi, itUi, staffSvc, itSvc, qWires, shared, oneQ, split, twoQ, wall, oneWay);
+
+    /* ---------- scene 8: two risks ---------- */
+    const sRisk = g();
+    const chatHead = txt(sRisk, 320, 100, "services calling services", { anchor: "middle", weight: 600 });
+    const at = [[320, 165], [490, 270], [420, 400], [220, 400], [150, 270]];
+    const chat = [[0, 1], [1, 2], [0, 2], [2, 3], [3, 4], [4, 0], [1, 4], [1, 3]]
+      .map(([a, b]) => line(sRisk, ...at[a], ...at[b], { stroke: C.red, sw: 2 }));
+    const talkers = names.map((n, i) => box(sRisk, at[i][0] - 65, at[i][1] - 25, 130, 50, n));
+    const chatFoot = txt(sRisk, 320, 478, "wrong domain boundaries, or the wrong style", { anchor: "middle", fill: C.red });
+    const manyHead = txt(sRisk, 885, 100, "too many services", { anchor: "middle", weight: 600 });
+    const cells = Array.from({ length: 16 }, (_, i) =>
+      rect(sRisk, 743 + (i % 4) * 75, 135 + Math.floor(i / 4) * 75, 60, 60, { stroke: i < 12 ? C.muted : C.red, fill: i < 12 ? C.panel : C.redBg }));
+    const cap12 = txt(sRisk, 885, 478, "about 12 is the practical ceiling", { anchor: "middle", fill: C.yellow, weight: 600 });
+    hide(chatHead, chat, talkers, chatFoot, manyHead, cells, cap12);
+
+    /* ---------- scene 9: ratings and the stepping stone ---------- */
+    const sFit = g();
+    const rateHead = txt(sFit, 70, 105, "stars out of five", { fill: C.muted });
+    const ratings = [["agility", 4], ["testability", 4], ["deployability", 4], ["fault tolerance", 4], ["scalability", 3], ["elasticity", 2]]
+      .map(([name, n], i) => {
+        const o = g(sFit), y = 130 + i * 54, color = n === 4 ? C.green : C.yellow;
+        txt(o, 70, y + 19, name, { size: 16 });
+        for (let k = 0; k < 5; k++) rect(o, 230 + k * 38, y, 28, 28, { rx: 4, fill: k < n ? color : C.panel, stroke: k < n ? color : C.line });
+        return o;
+      });
+    const cheap = txt(sFit, 70, 490, "simplicity and cost set it apart from other distributed styles", { size: 14, fill: C.muted });
+    const stoneHead = txt(sFit, 890, 105, "later, split only what needs it", { anchor: "middle", weight: 600 });
+    const stay = names.map((n, i) => box(sFit, 620, 130 + i * 66, 190, 48, n));
+    const splits = ["VPN access", "database access", "admin rights"].map((s, i) => {
+      const o = g(sFit);
+      arrow(o, 816, 286, 902, 238 + i * 48, C.yellow);
+      chip(o, 908, 223 + i * 48, 220, s, { stroke: C.yellow });
+      return o;
+    });
+    const why = txt(sFit, 1018, 392, "say Access changes constantly", { anchor: "middle", size: 13, fill: C.yellow });
+    const keep = txt(sFit, 715, 490, "the other four stay as they are", { anchor: "middle", size: 14, fill: C.muted });
+    hide(rateHead, ratings, cheap, stoneHead, stay, splits, why, keep);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["a few domain services", false], ["mind the shared schema", true], ["split further only if needed", false]].map(([s, hot], i) => {
+      const o = g(sRecap), x = 100 + i * 345;
+      rect(o, x, 96, 310, 62, { stroke: hot ? C.yellow : C.line, sw: hot ? 2.5 : 1.5 });
+      txt(o, x + 155, 133, s, { anchor: "middle", size: 17, weight: hot ? 600 : 400, fill: hot ? C.yellow : C.ink });
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to([frame, frameLabel, ...mods], { autoAlpha: 1, duration: 0.3, stagger: 0.08 }, "<")
+      .to(change, { autoAlpha: 1 }, "+=0.3")
+      .to(modRects[1], { stroke: C.yellow, duration: 0.3 })
+      .to([frame, ...modRects], { stroke: C.yellow, duration: 0.4 }, "+=0.2")
+      .to(shipAll, { autoAlpha: 1 }, "<")
+      .to(modRects[4], { stroke: C.red, fill: C.redBg, duration: 0.3 }, "+=0.9")
+      .to([frame, ...modRects], { stroke: C.red, fill: (i) => (i ? C.redBg : "none"), duration: 0.4 }, "+=0.2")
+      .to(crash, { autoAlpha: 1 }, "<");
+
+    step();
+    tl.to(sMono, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(modRects, { stroke: C.line, fill: C.panel, duration: 0.3 }, "<")
+      .to(mods, { x: (i) => -64 + i * 32, y: 30, duration: 0.9, ease: "power2.inOut" })
+      .to([ui, ...calls, rest], { autoAlpha: 1, duration: 0.3, stagger: 0.05 })
+      .to([db, ...writes], { autoAlpha: 1, duration: 0.3, stagger: 0.05 })
+      .to(modRects[4], { stroke: C.red, fill: C.redBg, duration: 0.3 }, "+=0.8")
+      .to(down, { autoAlpha: 1 }, "<")
+      .to(modRects.slice(0, 4), { stroke: C.green, duration: 0.3 })
+      .to(upOthers, { autoAlpha: 1 }, "<");
+
+    step();
+    tl.to([sTop, ...mods], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(req, { autoAlpha: 1 })
+      .to([svc, reqArrow], { autoAlpha: 1 })
+      .to(facade._rect, { stroke: C.yellow, duration: 0.3 })
+      .to(txn, { autoAlpha: 1, duration: 0.3 })
+      .to(ops[0]._rect, { stroke: C.yellow, duration: 0.2 })
+      .to([wires[0], rows[0]], { autoAlpha: 1, duration: 0.3 })
+      .to(ops[1]._rect, { stroke: C.yellow, duration: 0.2 })
+      .to([wires[1], rows[1]], { autoAlpha: 1, duration: 0.3 })
+      .to(ops[2]._rect, { stroke: C.yellow, duration: 0.2 })
+      .to([wires[2], rows[2]], { autoAlpha: 1, duration: 0.3 })
+      .to([ops[2]._rect, rows[2]._rect], { stroke: C.red, fill: C.redBg, duration: 0.3 }, "+=0.2")
+      .to(frozen, { autoAlpha: 1 }, "<")
+      .to(undo, { scaleX: 1, duration: 0.4 }, "+=0.5")
+      .to([rows[0], rows[1]], { autoAlpha: 0.35, duration: 0.4 })
+      .to(rolled, { autoAlpha: 1 }, "<")
+      .to(comp, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sTx, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(coarseHead, { autoAlpha: 1 })
+      .to(big[3]._rect, { stroke: C.yellow, duration: 0.3 }, "+=0.3")
+      .to(big[3]._sub, { autoAlpha: 1, fill: C.yellow, duration: 0.3 }, "<")
+      .to(big.slice(0, 3).map((b) => b._rect), { stroke: C.yellow, duration: 0.3, stagger: 0.25 }, "+=0.4")
+      .to(big.slice(0, 3).map((b) => b._sub), { autoAlpha: 1, duration: 0.3, stagger: 0.25 }, "<")
+      .to(bigAll, { autoAlpha: 1 })
+      .to(fineHead, { autoAlpha: 1 }, "+=0.5")
+      .to(small[3]._rect, { stroke: C.yellow, duration: 0.3 })
+      .to(smallOne, { autoAlpha: 1 }, "<");
+
+    step();
+    tl.to(sCoarse, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([oneUi, backs], { autoAlpha: 1 })
+      .to(oneUi, { autoAlpha: 0, duration: 0.3 }, "+=0.5")
+      .to(uis, { autoAlpha: 1, stagger: 0.2 })
+      .to([gate, ...down1], { autoAlpha: 1 }, "+=0.5")
+      .to(hr, { autoAlpha: 1 }, "+=0.4")
+      .to(extra, { autoAlpha: 1 }, "+=0.4")
+      .to(duties[4]._rect, { stroke: C.yellow, duration: 0.3 }, "<");
+
+    step();
+    tl.to(sFront, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([...users, dbFrame], { autoAlpha: 1, duration: 0.3, stagger: 0.06 })
+      .to(libOne, { autoAlpha: 1 })
+      .to(edit, { autoAlpha: 1 }, "+=0.4")
+      .to(tables[0]._rect, { stroke: C.yellow, duration: 0.3 }, "<")
+      .to(lib._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "+=0.5")
+      .to(users.map((u) => u._rect), { stroke: C.red, duration: 0.3, stagger: 0.15 }, "+=0.2")
+      .to(redAll, { autoAlpha: 1, duration: 0.3, stagger: 0.15 }, "<");
+
+    step();
+    tl.to([libOne, ...redAll], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(users.map((u) => u._rect), { stroke: C.line, duration: 0.3 }, "<")
+      .to(tables[0]._rect, { stroke: C.line, duration: 0.3 }, "<")
+      .to(edit, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(libMany, { autoAlpha: 1 })
+      .to(edit, { autoAlpha: 1 }, "+=0.5")
+      .to(tables[0]._rect, { stroke: C.yellow, duration: 0.3 }, "<")
+      .to(libs[0]._rect, { stroke: C.yellow, duration: 0.3 })
+      .to([users[0]._rect, users[1]._rect], { stroke: C.red, duration: 0.3 })
+      .to(hit, { autoAlpha: 1 }, "<")
+      .to([users[2]._rect, users[3]._rect, users[4]._rect], { stroke: C.green, duration: 0.3 }, "+=0.2")
+      .to(safe, { autoAlpha: 1 }, "<")
+      .to(lock, { autoAlpha: 1 }, "+=0.8")
+      .to(libs[3]._rect, { stroke: C.orange, duration: 0.3 }, "<");
+
+    step();
+    tl.to(sData, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([staffUi, itUi, ...staffSvc, ...itSvc, ...qWires, shared], { autoAlpha: 1, duration: 0.3, stagger: 0.04 })
+      .to(oneQ, { autoAlpha: 1 })
+      .to([shared, oneQ], { autoAlpha: 0, duration: 0.4 }, "+=1")
+      .to(split, { autoAlpha: 1 })
+      .to(wall, { autoAlpha: 1 })
+      .to(twoQ, { autoAlpha: 1 })
+      .to(oneWay, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(sQ, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([chatHead, ...talkers], { autoAlpha: 1, duration: 0.3, stagger: 0.06 })
+      .to(chat, { autoAlpha: 1, duration: 0.2, stagger: 0.18 })
+      .to(chatFoot, { autoAlpha: 1 })
+      .to([manyHead, ...cells.slice(0, 12)], { autoAlpha: 1, duration: 0.2, stagger: 0.06 }, "+=0.3")
+      .to(cap12, { autoAlpha: 1 })
+      .to(cells.slice(12), { autoAlpha: 1, duration: 0.3, stagger: 0.2 }, "+=0.2");
+
+    step();
+    tl.to(sRisk, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([rateHead, ...ratings], { autoAlpha: 1, duration: 0.3, stagger: 0.18 })
+      .to(cheap, { autoAlpha: 1 })
+      .to([stoneHead, ...stay], { autoAlpha: 1, duration: 0.3, stagger: 0.08 }, "+=0.5")
+      .to(stay[2]._rect, { stroke: C.yellow, duration: 0.3 })
+      .to([...splits, why], { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(keep, { autoAlpha: 1 });
+
+    step();
+    tl.to(sFit, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 });
+  },
+});
+</script>
+</body>
+</html>

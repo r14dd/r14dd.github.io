@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vulnerabilities in images</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s7-09-image-vulnerabilities",
+  minutes: 6,
+  credit: "After Rice, Container Security, 2nd ed., ch. 8. The bank's code-runner image, its packages and the scan counts are invented.",
+  steps: [
+    { title: "A clean image goes bad without changing",
+      text: "Your bank runs model-written code in a <code>code-runner</code> image that scanned clean. Today a CVE (a public ID for a known flaw) lands on one of its libraries. The finder told the vendor privately, agreed a date, then published, and the NVD database listed the affected versions." },
+    { title: "A listed version may already be patched",
+      text: "The NVD lists <code>zipwell</code> 2.0 to 2.9, and you ship 2.4, so it looks exposed. But your Linux distribution patched its own 2.4 build instead of moving everyone to a newer release. Only its security advisory tells you, so check both." },
+    { title: "First, find out what is in there",
+      text: "A scanner starts by listing the software: the distribution and its packages, language libraries, and anything fetched by hand. One that only asks the package managers never sees that last group, so install nothing that way." },
+    { title: "Present is not the same as exploitable",
+      text: "Find flaws, rate them, prioritise, then fix or mitigate. A flawed function your code never calls is not reachable, so chasing it is wasted work. VEX is a machine-readable record of each CVE's status in one artifact, and scanners can use it to filter." },
+    { title: "Scan the image, and never change a container",
+      text: "Scan the one image, not its hundreds of containers. That holds only if containers are immutable: nothing added after start. Enforce it with a read-only filesystem or drift prevention. Otherwise versions diverge and the SBOM (the parts list) and provenance no longer describe what runs." },
+    { title: "Same image, two scanners, two answers",
+      text: "Results differ between scanners, and no list is the one correct set. Check that yours reads your distribution's advisories and accepts VEX, and scan every platform you ship. Any scanner run regularly beats none; some let you suppress reports you accept." },
+    { title: "Scan early, then keep rescanning",
+      text: "Scan on the developer's machine and again after the build, failing it above a chosen severity. Then rescan, commonly every 24 hours, because new CVEs hit old images. The fix moves left too: developers update and rebuild instead of a security team patching hosts." },
+    { title: "A scan nobody enforces can be skipped",
+      text: "An image pushed by hand never meets your scanner. Admission control, the check before anything is deployed, must require a passed scan and can block known High or Critical CVEs. On Kubernetes use Kyverno or OPA Gatekeeper, and also require a trusted signature." },
+    { title: "The rebuild is a race",
+      text: "Guidelines allow weeks, yet in 2023 attackers took five days on average to exploit a flaw. Automate the path from fix to rollout, because you stay exposed until it ends. Meanwhile eBPF-based runtime protection can mitigate the flaw in containers already running." },
+    { title: "No database lists what is unpublished",
+      text: "A flaw with no fix yet is a zero day. One that nobody has published matches no database, so a scan cannot see it, and your own code can hold them too. Depending on the exploit, a sandbox may contain it. Your best hope is detecting odd behaviour at runtime." },
+    { title: "What to remember",
+      text: "Scan images and keep containers immutable. Read the distribution's advisory, not only the version number. Rescan on a schedule, enforce the result at deploy, and rebuild fast. A clean scan says nothing about flaws nobody has published." },
+  ],
+  quiz: [
+    { q: "The NVD lists your package's version as affected. What next?",
+      options: ["Jump to the next major release", "Check the distribution's security advisory", "Mark it as a scanner error"], answer: 1,
+      why: "The distro may have patched that version without a new release." },
+    { q: "When is scanning the image enough to cover its containers?",
+      options: ["When each is scanned once at start", "When the image is signed", "When nothing is added after start"], answer: 2,
+      why: "Immutable containers run exactly what was scanned." },
+    { q: "A new CVE hits an image nobody has rebuilt in months. What finds it?",
+      options: ["A scheduled rescan of deployed images", "The scan that ran at build time", "A signature check at admission"], answer: 0,
+      why: "Only a later scan knows what was published after the build." },
+    { q: "code-runner scans clean. What does that say about zero days?",
+      options: ["The image has none", "Only the base image can have them", "Little: unpublished flaws match nothing"], answer: 2,
+      why: "Matching needs a published entry. Sandbox and watch runtime." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, note, hide, tl, step }) {
+    const mid = { anchor: "middle" };
+    const small = { anchor: "middle", fill: C.muted, size: 13 };
+
+    /* ---------- scene 0: a clean image, then a CVE ---------- */
+    const sLate = g();
+    const img = box(sLate, 470, 90, 260, 70, "code-runner image", "runs model-written code", { size: 16, subSize: 13 });
+    const clean = chip(sLate, 480, 172, 240, "scanned at build: clean", { stroke: C.green });
+    const dirty = chip(sLate, 480, 172, 240, "one library: known flaw", { stroke: C.red, fill: C.redBg });
+    const chain = [["researcher", "finds a flaw"], ["vendor", "told privately"], ["date agreed", "time to make a fix"], ["published", "as CVE-year-number"], ["NVD", "records affected versions"]]
+      .map(([a, b], i) => box(sLate, 50 + i * 230, 320, 180, 70, a, b));
+    const links = [0, 1, 2, 3].map((i) => arrow(sLate, 234 + i * 230, 355, 276 + i * 230, 355));
+    const who = [txt(sLate, 140, 418, "people, and now AI tools too", small),
+      txt(sLate, 830, 418, "MITRE oversees who issues IDs", small)];
+    const hit = arrow(sLate, 1060, 314, 728, 190, C.red);
+    const same = txt(sLate, 600, 484, "the image has not changed by a byte", { anchor: "middle", fill: C.yellow, weight: 600 });
+    hide(img, clean, dirty, chain, links, who, hit, same);
+
+    /* ---------- scene 1: upstream list against the distro advisory ---------- */
+    const sDistro = g();
+    const nvdTitle = txt(sDistro, 600, 100, "the NVD entry: zipwell 2.0 to 2.9 affected", { anchor: "middle", weight: 600 });
+    const axis = g(sDistro);
+    line(axis, 150, 230, 1050, 230);
+    ["2.0", "2.2", "2.4", "2.6", "2.8", "3.0"].forEach((v, i) => {
+      line(axis, 200 + i * 160, 230, 200 + i * 160, 240);
+      txt(axis, 200 + i * 160, 262, v, small);
+    });
+    const band = g(sDistro);
+    rect(band, 200, 206, 720, 24, { fill: C.redBg, stroke: C.red, rx: 4 });
+    txt(band, 760, 223, "listed as affected", { anchor: "middle", fill: C.red, size: 13 });
+    const mine = g(sDistro);
+    const dot = el("circle", { cx: 520, cy: 218, r: 9, fill: C.yellow }, mine);
+    txt(mine, 520, 182, "your image: 2.4-3", { anchor: "middle", weight: 600 });
+    const looks = txt(sDistro, 520, 150, "looks exposed", { anchor: "middle", fill: C.red });
+    const safe = txt(sDistro, 520, 150, "patched: safe", { anchor: "middle", fill: C.green, weight: 600 });
+    const src = box(sDistro, 230, 320, 320, 80, "NVD", "which upstream versions are affected");
+    const adv = box(sDistro, 640, 320, 340, 80, "distribution security advisory", "your 2.4-3 build already has the fix", { stroke: C.green });
+    const fromNvd = arrow(sDistro, 390, 314, 505, 236), fromAdv = arrow(sDistro, 810, 314, 537, 232, C.green);
+    const why = txt(sDistro, 600, 462, "the patch was applied to the old build, so the version number barely moves", small);
+    hide(nvdTitle, axis, band, mine, looks, safe, src, adv, fromNvd, fromAdv, why);
+
+    /* ---------- scene 2: what the scanner can list ---------- */
+    const sList = g();
+    const inside = g(sList);
+    rect(inside, 60, 90, 640, 400, { fill: "none" });
+    txt(inside, 80, 122, "inside the code-runner image", { fill: C.muted });
+    const kinds = [["distribution root filesystem and system packages", "installed with apk, rpm or apt"],
+      ["language libraries", "installed with pip, npm, Maven"],
+      ["a tool downloaded straight in", "with curl, wget or FTP"]]
+      .map(([a, b], i) => box(sList, 90, 145 + i * 110, 580, 90, a, b, { size: 15, subSize: 13 }));
+    const scan = box(sList, 870, 210, 270, 100, "scanner", "asks the package managers", { stroke: C.yellow, size: 16, subSize: 13 });
+    const see1 = arrow(sList, 864, 240, 678, 192, C.green), see2 = arrow(sList, 864, 272, 678, 298, C.green);
+    const miss = g(sList);
+    line(miss, 864, 300, 678, 405, { stroke: C.red, dash: "6 6" });
+    txt(miss, 771, 359, "✕", { anchor: "middle", fill: C.red, size: 22, weight: 700 });
+    txt(miss, 810, 400, "never scanned", { anchor: "middle", fill: C.red, weight: 600 });
+    const lone = para(sList, 870, 446, 280, "A lone binary with no dependencies has no package flaws to match. It can still have bugs of its own.", { size: 13, fill: C.muted });
+    hide(inside, kinds, scan, see1, see2, miss, lone);
+
+    /* ---------- scene 3: reachability and VEX ---------- */
+    const sVex = g();
+    const risk = ["find", "rate severity", "prioritise", "fix or mitigate"].map((s, i) => {
+      const o = g(sVex);
+      chip(o, 60 + i * 175, 80, 145, s);
+      if (i) arrow(o, 32 + i * 175, 95, 56 + i * 175, 95);
+      return o;
+    });
+    const app = box(sVex, 60, 270, 200, 90, "your runner", "the application");
+    const lib = g(sVex);
+    rect(lib, 370, 170, 340, 290, { fill: "none" });
+    txt(lib, 390, 200, "sheetparse, an imported library", { fill: C.muted, size: 13 });
+    const used = box(sVex, 400, 225, 280, 70, "read_rows()", "what your code calls", { stroke: C.green });
+    const flawed = box(sVex, 400, 360, 280, 70, "eval_formula()", "has the CVE, never called", { stroke: C.red });
+    const call = arrow(sVex, 264, 295, 394, 262, C.green);
+    const nocall = g(sVex);
+    line(nocall, 264, 338, 394, 392, { stroke: C.red, dash: "6 6" });
+    txt(nocall, 329, 372, "✕", { anchor: "middle", fill: C.red, size: 22, weight: 700 });
+    const vex = g(sVex);
+    rect(vex, 780, 140, 380, 340);
+    txt(vex, 800, 172, "VEX statement for that CVE", { weight: 600 });
+    const states = ["affected: present and exploitable", "not_affected: does not apply here", "fixed: addressed in this version", "under_investigation: being checked"]
+      .map((s, i) => chip(vex, 800, 192 + i * 48, 340, s));
+    para(vex, 800, 414, 340, "It can be signed, and stored in the registry beside the image it describes.", { size: 13, fill: C.muted });
+    const verdict = arrow(sVex, 686, 385, 794, 260, C.green);
+    hide(risk, app, lib, used, flawed, call, nocall, vex, verdict);
+
+    /* ---------- scene 4: one image, many containers, no drift ---------- */
+    const sFix = g();
+    const base = box(sFix, 60, 210, 210, 90, "code-runner image", "scanned once", { stroke: C.green });
+    const once = txt(sFix, 165, 326, "not once per container", small);
+    const bus = g(sFix);
+    line(bus, 165, 210, 165, 140);
+    line(bus, 165, 140, 1067, 140);
+    txt(bus, 600, 120, "every instance starts from the same image", small);
+    const boxes = [], sames = [];
+    [0, 1, 2, 3, 4].forEach((i) => {
+      const o = g(sFix), x = 380 + i * 155;
+      arrow(o, x + 67, 140, x + 67, 174);
+      const r = rect(o, x, 178, 135, 96);
+      txt(o, x + 67, 208, "container", { anchor: "middle", weight: 600, size: 14 });
+      sames.push(txt(o, x + 67, 246, "same files", small));
+      boxes.push({ o, r });
+    });
+    const added = chip(sFix, 697, 228, 121, "+ new package", { stroke: C.red, fill: C.redBg, size: 12 });
+    const drift = txt(sFix, 757, 372, "the scan no longer describes this one", { anchor: "middle", fill: C.red, weight: 600 });
+    const host = g(sFix);
+    rect(host, 380, 290, 755, 44);
+    txt(host, 757, 317, "host packages: new machine image or updated scripts, not SSH patching", small);
+    const keep = txt(sFix, 220, 450, "keep them immutable", { anchor: "middle", fill: C.green, weight: 600 });
+    const ways = [box(sFix, 380, 410, 360, 70, "read-only filesystem", "plus a writable temporary mount if needed", { stroke: C.green }),
+      box(sFix, 775, 410, 360, 70, "drift prevention", "blocks executables the scan never saw", { stroke: C.green })];
+    hide(base, once, bus, boxes.map((b) => b.o), added, drift, host, keep, ways);
+
+    /* ---------- scene 5: why scanners disagree ---------- */
+    const sDiff = g();
+    const one = chip(sDiff, 500, 80, 200, "the same image", { h: 34, stroke: C.yellow });
+    const two = [g(sDiff), g(sDiff)];
+    arrow(two[0], 496, 102, 434, 134);
+    box(two[0], 230, 135, 240, 70, "scanner A", "41 findings", { subSize: 14 });
+    arrow(two[1], 704, 102, 766, 134);
+    box(two[1], 730, 135, 240, 70, "scanner B", "17 findings", { subSize: 14 });
+    const cols = [
+      ["reports too much", C.orange, [["no distro advisories", "NVD alone: patched looks exposed"], ["no VEX input", "unreachable flaws stay listed"], ["subpackages assumed", "counts parts never installed"]]],
+      ["misses things", C.red, [["names differ", "binaries named unlike their source"], ["static binary", "no package data unless it digs inside"], ["one platform only", "the local CPU type by default"]]],
+      ["choices and upkeep", C.muted, [["won't-fix flaws", "shown by some, hidden by others"], ["sources change", "a distro moves its advisories"], ["plain errors", "scanner bugs, flawed data feeds"]]],
+    ].map(([head, color, items], i) => {
+      const o = g(sDiff), x = 60 + i * 380;
+      txt(o, x + 160, 250, head, { anchor: "middle", fill: color, weight: 600 });
+      items.forEach(([a, b], k) => box(o, x, 265 + k * 68, 320, 56, a, b, { stroke: color }));
+      return o;
+    });
+    const extra = txt(sDiff, 600, 508, "many scanners also flag malware, setuid files, images set to run as root and stored secrets", small);
+    hide(one, two, cols, extra);
+
+    /* ---------- scene 6: the pipeline ---------- */
+    const sPipe = g();
+    const stages = [["developer's machine", "local builds"], ["CI build", "the image now exists"], ["registry", "where images are stored"], ["cluster", "running containers"]]
+      .map(([a, b], i) => box(sPipe, 60 + i * 285, 140, 220, 74, a, b));
+    const flow = [0, 1, 2].map((i) => arrow(sPipe, 284 + i * 285, 177, 341 + i * 285, 177));
+    const scans = ["scan before pushing", "scan on build", "rescan every 24 h"].map((s, i) => chip(sPipe, 60 + i * 285, 232, 220, s, { stroke: C.yellow }));
+    const fail = chip(sPipe, 345, 278, 220, "high severity: build fails", { stroke: C.red, fill: C.redBg });
+    const sbom = txt(sPipe, 740, 296, "a full SBOM saves reopening the image", small);
+    const late = [txt(sPipe, 1025, 250, "scanning here repeats", small), txt(sPipe, 1025, 270, "work for every instance", small)];
+    const shift = g(sPipe);
+    arrow(shift, 1100, 408, 100, 408, C.green);
+    txt(shift, 600, 390, "shift left: the earlier the issue is removed, the quicker and cheaper", { anchor: "middle", fill: C.green, weight: 600 });
+    const dev = txt(sPipe, 600, 452, "developers fix by updating the dependency and rebuilding their image", small);
+    hide(stages, flow, scans, fail, sbom, late, shift, dev);
+
+    /* ---------- scene 7: admission control ---------- */
+    const sGate = g();
+    const good = box(sGate, 60, 150, 260, 80, "image from the pipeline", "scanned and signed", { stroke: C.green });
+    const hand = box(sGate, 60, 360, 260, 80, "image pushed by hand", "never scanned", { stroke: C.red });
+    const target = box(sGate, 920, 250, 220, 90, "cluster", "runs what it is given", { size: 16 });
+    const okPath = arrow(sGate, 326, 192, 914, 276, C.green);
+    const badPath = arrow(sGate, 326, 398, 914, 314, C.red);
+    const open = txt(sGate, 620, 390, "nothing stops it", { anchor: "middle", fill: C.red, weight: 600 });
+    const gate = g(sGate);
+    rect(gate, 520, 100, 200, 430, { fill: "none", stroke: C.yellow, sw: 2 });
+    txt(gate, 620, 130, "admission control", { anchor: "middle", fill: C.yellow, weight: 600 });
+    txt(gate, 620, 152, "Kyverno, OPA Gatekeeper", { anchor: "middle", fill: C.muted, size: 12 });
+    const rules = ["passed its scan", "no High or Critical", "trusted signature"].map((s, i) => chip(sGate, 535, 406 + i * 39, 170, s));
+    const stop = g(sGate);
+    arrow(stop, 326, 398, 514, 371, C.red);
+    txt(stop, 505, 363, "✕", { anchor: "middle", fill: C.red, size: 24, weight: 700 });
+    txt(stop, 430, 418, "blocked", { anchor: "middle", fill: C.red, weight: 600 });
+    hide(good, hand, target, okPath, badPath, open, gate, rules, stop);
+
+    /* ---------- scene 8: time to update ---------- */
+    const sRace = g();
+    const bars = [["average time to exploit, 2023 (Mandiant)", 5, "5 days", C.red],
+      ["CISA 2019: fix a critical flaw", 15, "15 days", C.muted],
+      ["FedRAMP: high risk down to moderate", 30, "30 days", C.muted]].map(([label, days, end, color], i) => {
+      const y = 105 + i * 62, o = g(sRace);
+      txt(o, 400, y + 19, label, { anchor: "end", size: 14, fill: i ? C.ink : C.red });
+      const bar = rect(o, 420, y, days * 22, 28, { fill: i ? C.panel : C.redBg, stroke: color, rx: 4 });
+      gsap.set(bar, { scaleX: 0, transformOrigin: "0% 50%" });
+      const val = txt(o, 432 + days * 22, y + 19, end, { size: 14, fill: i ? C.muted : C.red, weight: 600 });
+      hide(val);
+      return { o, bar, val };
+    });
+    const work = [["scan spots it", "from the image or SBOM"], ["update", "code, lockfile or script"], ["rebuild and test", "a new image"], ["roll out", "old instances retire gradually"]]
+      .map(([a, b], i) => box(sRace, 60 + i * 280, 360, 240, 70, a, b));
+    const hops = [0, 1, 2].map((i) => arrow(sRace, 304 + i * 280, 395, 336 + i * 280, 395));
+    const bot = txt(sRace, 460, 342, "Dependabot can propose this change", small);
+    const open2 = g(sRace);
+    line(open2, 60, 466, 1140, 466, { stroke: C.red, sw: 3 });
+    line(open2, 60, 454, 60, 478, { stroke: C.red, sw: 3 });
+    line(open2, 1140, 454, 1140, 478, { stroke: C.red, sw: 3 });
+    txt(open2, 600, 500, "still vulnerable for this whole stretch", { anchor: "middle", fill: C.red, weight: 600 });
+    hide(bars.map((b) => b.o), work, hops, bot, open2);
+
+    /* ---------- scene 9: zero days ---------- */
+    const sZero = g();
+    const known = [box(sZero, 60, 130, 240, 80, "flaw with a CVE", "published and listed"), arrow(sZero, 304, 170, 374, 170),
+      box(sZero, 380, 130, 220, 80, "database match", "the scanner reports it", { stroke: C.green })];
+    const unknown = [box(sZero, 60, 270, 240, 80, "unpublished flaw", "held by whoever found it", { stroke: C.red }), arrow(sZero, 304, 310, 374, 310, C.red),
+      box(sZero, 380, 270, 220, 80, "no entry", "the scan says clean", { stroke: C.red })];
+    const inner = g(sZero);
+    rect(inner, 750, 170, 340, 230, { fill: "none", stroke: C.yellow });
+    txt(inner, 770, 196, "sandbox: may contain it", { fill: C.yellow, size: 14 });
+    const runner = box(sZero, 820, 250, 200, 90, "code-runner", "container");
+    const outer = g(sZero);
+    rect(outer, 690, 100, 460, 330, { fill: "none", stroke: C.teal });
+    txt(outer, 710, 130, "runtime: detect and stop odd behaviour", { fill: C.teal, size: 14 });
+    const attack = arrow(sZero, 606, 310, 814, 298, C.red);
+    const share = txt(sZero, 600, 482, "Mandiant: zero days were 70% of the vulnerabilities exploited in 2023", { anchor: "middle", weight: 600, size: 17 });
+    const ours = txt(sZero, 600, 514, "in your own code, review, static analysis and tests help, but some slip through", small);
+    hide(known, unknown, inner, runner, outer, attack, share, ours);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = ["scan images, not containers", "distro advisory and VEX", "rescan, then gate deploys", "rebuild and roll out fast"].map((s, i) => {
+      const o = g(sRecap), x = 60 + i * 280;
+      rect(o, x, 92, 240, 58, { stroke: C.line });
+      txt(o, x + 120, 126, s, { anchor: "middle", size: 15 });
+      if (i) arrow(o, x - 36, 121, x - 5, 121);
+      return o;
+    });
+    const last = txt(sRecap, 600, 184, "unpublished flaws: sandbox the container and watch what it does", { anchor: "middle", fill: C.yellow, weight: 600 });
+    hide(recap, last);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to([img, clean], { autoAlpha: 1, stagger: 0.2 }, "<")
+      .to(chain[0], { autoAlpha: 1, duration: 0.3 }, "+=0.4")
+      .to(who[0], { autoAlpha: 1, duration: 0.3 }, "<");
+    [1, 2, 3, 4].forEach((i) => tl.to([links[i - 1], chain[i]], { autoAlpha: 1, duration: 0.3 }, "+=0.1"));
+    tl.to(who[1], { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(hit, { autoAlpha: 1 }, "+=0.2")
+      .to(clean, { autoAlpha: 0, duration: 0.2 })
+      .to(dirty, { autoAlpha: 1, duration: 0.3 })
+      .to(img._rect, { stroke: C.red, duration: 0.3 }, "<")
+      .to(same, { autoAlpha: 1 });
+
+    step();
+    tl.to(sLate, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([nvdTitle, axis], { autoAlpha: 1 })
+      .to(band, { autoAlpha: 1 })
+      .to(mine, { autoAlpha: 1 }, "+=0.2")
+      .to([src, fromNvd, looks], { autoAlpha: 1, stagger: 0.15 })
+      .to([adv, fromAdv], { autoAlpha: 1, stagger: 0.15 }, "+=0.8")
+      .to(looks, { autoAlpha: 0, duration: 0.2 }, "+=0.2")
+      .to(safe, { autoAlpha: 1, duration: 0.3 })
+      .to(dot, { fill: C.green, duration: 0.3 }, "<")
+      .to(why, { autoAlpha: 1 });
+
+    step();
+    tl.to(sDistro, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(inside, { autoAlpha: 1 })
+      .to(kinds, { autoAlpha: 1, duration: 0.4, stagger: 0.3 })
+      .to(scan, { autoAlpha: 1 }, "+=0.2")
+      .to([see1, see2], { autoAlpha: 1, stagger: 0.3 })
+      .to(miss, { autoAlpha: 1 }, "+=0.5")
+      .to(kinds[2]._rect, { stroke: C.red, fill: C.redBg, duration: 0.3 }, "<")
+      .to(lone, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to(sList, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(risk, { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to([app, lib, used, flawed], { autoAlpha: 1, stagger: 0.1 })
+      .to(call, { autoAlpha: 1 }, "+=0.2")
+      .to(nocall, { autoAlpha: 1 }, "+=0.4")
+      .to(vex, { autoAlpha: 1 }, "+=0.4")
+      .to(verdict, { autoAlpha: 1 })
+      .to(states[1]._rect, { stroke: C.green, fill: C.greenBg, duration: 0.3 });
+
+    step();
+    tl.to(sVex, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(base, { autoAlpha: 1 })
+      .to(bus, { autoAlpha: 1, duration: 0.3 })
+      .to(boxes.map((b) => b.o), { autoAlpha: 1, duration: 0.3, stagger: 0.12 })
+      .to([once, host], { autoAlpha: 1, stagger: 0.2 })
+      .to(sames[2], { autoAlpha: 0, duration: 0.2 }, "+=0.7")
+      .to(added, { autoAlpha: 1, duration: 0.3 })
+      .to(boxes[2].r, { stroke: C.red, duration: 0.3 }, "<")
+      .to(drift, { autoAlpha: 1 })
+      .to([keep, ...ways], { autoAlpha: 1, stagger: 0.25 }, "+=0.5");
+
+    step();
+    tl.to(sFix, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(one, { autoAlpha: 1 })
+      .to(two, { autoAlpha: 1, stagger: 0.3 })
+      .to(cols, { autoAlpha: 1, stagger: 0.8 }, "+=0.5")
+      .to(extra, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sDiff, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([stages[0], flow[0], stages[1], flow[1], stages[2], flow[2], stages[3]], { autoAlpha: 1, duration: 0.25, stagger: 0.08 })
+      .to(scans[0], { autoAlpha: 1 })
+      .to(scans[1], { autoAlpha: 1 }, "+=0.2")
+      .to(fail, { autoAlpha: 1 })
+      .to([scans[2], sbom], { autoAlpha: 1, stagger: 0.2 }, "+=0.3")
+      .to(late, { autoAlpha: 1 }, "+=0.2")
+      .to([shift, dev], { autoAlpha: 1, stagger: 0.3 }, "+=0.3");
+
+    step();
+    tl.to(sPipe, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([good, target], { autoAlpha: 1, stagger: 0.15 })
+      .to(okPath, { autoAlpha: 1 })
+      .to(hand, { autoAlpha: 1 }, "+=0.2")
+      .to([badPath, open], { autoAlpha: 1, stagger: 0.3 })
+      .to(gate, { autoAlpha: 1 }, "+=0.9")
+      .to([badPath, open], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(stop, { autoAlpha: 1 })
+      .to(rules, { autoAlpha: 1, duration: 0.3, stagger: 0.3 });
+
+    step();
+    tl.to(sGate, { autoAlpha: 0, duration: 0.3 }, "<");
+    bars.forEach((b) => tl.to(b.o, { autoAlpha: 1, duration: 0.2 })
+      .to(b.bar, { scaleX: 1, duration: 0.6 })
+      .to(b.val, { autoAlpha: 1, duration: 0.2 }));
+    tl.to([work[0], hops[0], work[1], hops[1], work[2], hops[2], work[3]], { autoAlpha: 1, duration: 0.25, stagger: 0.14 }, "+=0.2")
+      .to(bot, { autoAlpha: 1, duration: 0.3 })
+      .to(open2, { autoAlpha: 1 });
+
+    step();
+    tl.to(sRace, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(known, { autoAlpha: 1, stagger: 0.2 })
+      .to(unknown, { autoAlpha: 1, stagger: 0.25 }, "+=0.4")
+      .to(runner, { autoAlpha: 1 }, "+=0.2")
+      .to(attack, { autoAlpha: 1 })
+      .to(share, { autoAlpha: 1 })
+      .to(inner, { autoAlpha: 1 }, "+=0.3")
+      .to(outer, { autoAlpha: 1 }, "+=0.3")
+      .to(ours, { autoAlpha: 1 });
+
+    step();
+    tl.to(sZero, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.25 })
+      .to(last, { autoAlpha: 1 }, "+=0.3");
+  },
+});
+</script>
+</body>
+</html>

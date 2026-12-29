@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Choreography or orchestration</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s5-10-choreography-vs-orchestration",
+  minutes: 6,
+  credit: "After Richards, Ford & Gandhi, Software Architecture Patterns, Antipatterns, and Pitfalls, ch. 9 and 27. The new-joiner onboarding example is invented.",
+  steps: [
+    { title: "Four services, one new joiner",
+      text: "Leyla starts Monday. Four services, each with its own data, must act in turn. That chain across services is a workflow. Something has to know the order, how far it got, and what to do when a step fails." },
+    { title: "Choreography: each service reacts",
+      text: "No service is in charge. Each one listens for an <em>event</em> (news that something happened), does its work and announces its own. It is the broker topology you saw, used to run a workflow: just services and event queues." },
+    { title: "A new step just listens",
+      text: "Security wants every seat recorded. Add an Audit service that listens to the event Licenses already publishes. No existing service changes. This is where choreography shines: easy to extend." },
+    { title: "A step fails: the services sort it out",
+      text: "Access cannot grant the role. With no coordinator, Access must know whom to tell, Licenses how to release the seat, and Accounts when to disable the login. If the release fails too, a service needs a rule for that. (Undo has its own lesson.)" },
+    { title: "The workflow is smeared across services",
+      text: "The rules of one workflow now sit inside four services, and a service used by three workflows carries all three sets. To learn how far Leyla got, there is no single place to ask. Where that state can live is the next lesson." },
+    { title: "An error handler is an orchestrator",
+      text: "Tempting fix: send every failure to one error-handler service. It works, but a service that decides what happens across a workflow is an orchestrator. You now have a hybrid at best. Domain code mixed with error code comes with choreography." },
+    { title: "Orchestration: one service holds the order",
+      text: "An <em>orchestrator</em> runs the workflow: it tells each service what to do, tracks progress and owns the error rules. Services keep their own domain data. Use one per workflow; a single global one couples everything together." },
+    { title: "The same failure, handled in one place",
+      text: "Access returns the error and is done. The orchestrator has the seat released, the login disabled and a delay notice sent. If the release fails, that rule goes here too. Licenses need not know who called it, so it is easier to reuse." },
+    { title: "The price of having a coordinator",
+      text: "Adding Audit now means changing the orchestrator, not just adding a listener. All messages pass through it, which limits scale and speed. Lose one domain service and the rest can partly work. Lose the orchestrator and the whole workflow stops." },
+    { title: "The trade-offs, side by side",
+      text: "Choreography buys operating strength: scale and speed. Orchestration buys control of the workflow: errors, correct data, debugging. Real systems often mix them. The choice is structural and hard to change later, so make it on purpose." },
+    { title: "What to remember",
+      text: "Both answer one question: who manages a workflow that crosses services? Need high scale and the flow is simple: choreography. Many failure cases and you must know the state: orchestration. Now try the four questions." },
+  ],
+  quiz: [
+    { q: "Many error branches, and support must see each request's progress. Which fits?",
+      options: ["Orchestration", "Choreography", "Choreography with more event types"], answer: 0,
+      why: "One service holds the error rules and the progress." },
+    { q: "In choreography, where does the code for a failed step live?",
+      options: ["In the event queues", "In the domain services", "In a coordinator that wakes on errors"], answer: 1,
+      why: "There is no coordinator, so the services must hold that logic." },
+    { q: "A team routes all failures to a new error-handler service. What did they build?",
+      options: ["Choreography that is easier to debug", "A second event broker", "An orchestrator for errors: a hybrid"], answer: 2,
+      why: "Deciding centrally what happens next is orchestration." },
+    { q: "A new service must record each seat assigned. What does choreography need?",
+      options: ["It subscribes to the existing event", "Licenses changes to call it", "A new line in the orchestrator"], answer: 0,
+      why: "A new listener attaches without touching the other services." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, hide, prepDraw, tl, step }) {
+    const X = [60, 360, 660, 960], MID = X.map((x) => x + 85);
+
+    /* ---------- shared layout: the four services stay put through both patterns ---------- */
+    const services = [["Accounts", "creates the login"], ["Licenses", "assigns a tool seat"],
+                      ["Access", "grants a database role"], ["Welcome", "sends first-day mail"]]
+      .map(([a, b], i) => box(svg, X[i], 270, 170, 80, a, b, { size: 16 }));
+    const rects = services.map((s) => s._rect);
+    const under = (i, s, fill, y = 374) => txt(svg, MID[i], y, s, { anchor: "middle", size: 13, fill });
+    const refused = under(2, "✕ role refused", C.red);
+    const audit = box(svg, 510, 430, 170, 70, "Audit", "records each seat", { stroke: C.green });
+    hide(services, refused, audit);
+
+    /* a bent path from (x1, y1) down and back, with an arrowhead pointing up into a box at x2 */
+    function back(parent, x1, y1, x2, color) {
+      const gg = g(parent), y = 354;
+      const path = el("path", { d: `M${x1} ${y1} V420 H${x2} V${y}`, fill: "none", stroke: color, "stroke-width": 2 }, gg);
+      const head = el("polygon", { points: `${x2},${y} ${x2 - 5},${y + 9} ${x2 + 5},${y + 9}`, fill: color }, gg);
+      prepDraw(path);
+      hide(head);
+      return { gg, path, head };
+    }
+    const dot = (parent, cx, cy, color = C.yellow) => el("circle", { cx, cy, r: 8, fill: color }, parent);
+
+    /* ---------- step 1: the problem ---------- */
+    const sProb = g();
+    const who = box(sProb, 470, 105, 260, 66, "new joiner: Leyla", "starts Monday", { stroke: C.yellow, size: 16, subSize: 13 });
+    const nums = MID.map((x, i) => txt(sProb, x, 254, String(i + 1), { anchor: "middle", fill: C.yellow, size: 18, weight: 700 }));
+    const asks = ["who knows the order?", "how far has it got?", "what if step 3 fails?"]
+      .map((s, i) => txt(sProb, 230 + i * 370, 440, s, { anchor: "middle", size: 18, weight: 600 }));
+    hide(who, nums, asks);
+
+    /* ---------- steps 2 to 6: choreography ---------- */
+    const chorTitle = txt(svg, 60, 95, "choreography", { size: 18, weight: 600 });
+    const slot = g();
+    const slotRect = rect(slot, 360, 105, 480, 70, { fill: "none" });
+    slotRect.setAttribute("stroke-dasharray", "7 6");
+    txt(slot, 600, 146, "no orchestrator: nobody is in charge", { anchor: "middle", fill: C.muted });
+    const events = g();
+    const hops = ["account created", "seat assigned", "access granted"].map((s, i) => {
+      const gg = g(events);
+      arrow(gg, X[i] + 176, 310, X[i + 1] - 6, 310);
+      txt(gg, X[i] + 235, 298, s, { anchor: "middle", size: 12 });
+      return gg;
+    });
+    const start = g();
+    txt(start, 145, 208, "joiner hired", { anchor: "middle", size: 12 });
+    arrow(start, 145, 216, 145, 264);
+    const listens = g();
+    const ears = ["on: joiner hired", "on: account created", "on: seat assigned", "on: access granted"]
+      .map((s, i) => txt(listens, MID[i], 374, s, { anchor: "middle", size: 12, fill: C.muted }));
+    const tokens = [dot(svg, 145, 222), ...[0, 1, 2].map((i) => dot(svg, X[i] + 176, 310))];
+    hide(chorTitle, slot, hops, start, ears, tokens);
+
+    const sAdd = g();
+    const tap = arrow(sAdd, 595, 316, 595, 424, C.green);
+    const tapNote = txt(sAdd, 698, 470, "one new listener", { fill: C.green, weight: 600 });
+    const same = MID.map((x) => txt(sAdd, x, 398, "not touched", { anchor: "middle", size: 12, fill: C.green }));
+    hide(tap, tapNote, same);
+
+    const sFail = g();
+    const b1 = back(sFail, 745, 390, 470, C.red), b2 = back(sFail, 420, 354, 145, C.red);
+    const b1l = txt(sFail, 608, 442, "access refused", { anchor: "middle", size: 13, fill: C.red });
+    const b2l = txt(sFail, 282, 442, "seat released", { anchor: "middle", size: 13, fill: C.red });
+    const tags = [[2, "must warn Licenses"], [1, "must release the seat"], [0, "must disable the login"]]
+      .map(([i, s]) => chip(sFail, X[i], 222, 170, s, { stroke: C.yellow }));
+    const tag4 = chip(sFail, 360, 186, 170, "and if that fails?", { stroke: C.red });
+    const stuck = txt(sFail, 445, 472, "✕ what if the release fails?", { anchor: "middle", size: 14, weight: 600, fill: C.red });
+    hide(b1l, b2l, tags, tag4, stuck);
+
+    const sSmear = g();
+    const rules = [["joiner rules"], ["joiner rules", "contractor rules", "role-change rules"], ["joiner rules"], ["joiner rules"]]
+      .map((list, i) => list.map((s, k) => chip(sSmear, X[i], 364 + k * 38, 170, s, { stroke: C.yellow })));
+    const shared = txt(sSmear, 445, 502, "one service, three workflows", { anchor: "middle", size: 13, fill: C.muted });
+    const marks = MID.map((x) => txt(sSmear, x, 254, "?", { anchor: "middle", size: 24, weight: 700, fill: C.yellow }));
+    const lost = box(sSmear, 870, 105, 260, 70, "Where is Leyla's request?", "no single place to ask", { stroke: C.red, subSize: 13 });
+    hide(rules, shared, marks, lost);
+
+    /* ---------- the coordinator: arrives as an error handler, turns out to be the orchestrator ---------- */
+    const coord = g();
+    const coordRect = rect(coord, 360, 105, 480, 80, { stroke: C.red });
+    const asHandler = txt(coord, 600, 139, "error handler", { anchor: "middle", size: 18, weight: 600 });
+    const subHandler = txt(coord, 600, 167, "receives every failure, decides the fix", { anchor: "middle", size: 13, fill: C.muted });
+    const strike = line(coord, 540, 133, 660, 133, { stroke: C.red, sw: 2.5 });
+    gsap.set(strike, { scaleX: 0, transformOrigin: "0% 50%" });
+    const asOrch = txt(coord, 600, 139, "orchestrator", { anchor: "middle", size: 18, weight: 600, fill: C.yellow });
+    const subOrch = txt(coord, 600, 167, "holds the order and the error rules", { anchor: "middle", size: 13, fill: C.muted });
+    const ENDS = [[400, 170], [480, 445], [720, 745], [800, 1020]];
+    const errUp = ENDS.map(([top, bottom]) => arrow(svg, bottom, 266, top, 189, C.red));
+    const hybrid = txt(svg, 600, 440, "one central decider: a hybrid at best", { anchor: "middle", size: 17, weight: 600, fill: C.yellow });
+    hide(coord, strike, asOrch, subOrch, errUp, hybrid);
+
+    /* ---------- steps 7 to 9: orchestration ---------- */
+    const orchTitle = txt(svg, 60, 95, "orchestration", { size: 18, weight: 600 });
+    const downs = ENDS.map(([top, bottom]) => arrow(svg, top, 189, bottom, 266));
+    const LAB = [[272, 222, "end"], [452, 232, "end"], [750, 232, "start"], [928, 222, "start"]];
+    const label = (s, i, fill) => txt(svg, LAB[i][0], LAB[i][1], s, { anchor: LAB[i][2], size: 13, fill });
+    const cmds = ["create account", "assign seat", "grant access", "send welcome"].map((s, i) => label(s, i));
+    const undo = [["disable login", 0], ["release seat", 1], ["send delay notice", 3]].map(([s, i]) => label(s, i, C.yellow));
+    const sent = ENDS.map(([top]) => dot(svg, top, 189));
+    const progress = g();
+    rect(progress, 870, 95, 260, 90);
+    txt(progress, 1000, 120, "Leyla's request", { anchor: "middle", weight: 600 });
+    const cells = [0, 1, 2, 3].map((i) => rect(progress, 893 + i * 56, 133, 46, 16, { rx: 3, fill: "none" }));
+    txt(progress, 1000, 173, "tracked by the orchestrator", { anchor: "middle", size: 12, fill: C.muted });
+    line(progress, 840, 145, 870, 145, { dash: "4 4" });
+    const errBack = dot(svg, 745, 266, C.red);
+    const clean = txt(svg, 600, 440, "no service holds a rule about this workflow", { anchor: "middle", size: 16, weight: 600, fill: C.green });
+    hide(orchTitle, downs, cmds, undo, sent, progress, errBack, clean);
+
+    const sPrice = g();
+    const toAudit = arrow(sPrice, 600, 189, 595, 424);
+    const toAuditL = txt(sPrice, 610, 410, "record seat", { size: 13 });
+    const edited = chip(sPrice, 170, 130, 165, "has to be changed", { stroke: C.yellow });
+    const dead = txt(sPrice, 600, 96, "✕ down", { anchor: "middle", size: 18, weight: 700, fill: C.red });
+    const halted = txt(sPrice, 600, 530, "no part of this workflow can run", { anchor: "middle", size: 17, weight: 600, fill: C.red });
+    hide(toAudit, toAuditL, edited, dead, halted);
+
+    /* ---------- step 10: trade-offs ---------- */
+    const sTrade = g();
+    const column = (x, head, list) => [
+      txt(sTrade, x + 200, 100, head, { anchor: "middle", size: 18, weight: 600 }),
+      ...list.map((s, i) => chip(sTrade, x, 118 + i * 44, 400, s, { h: 34, size: 14 })),
+    ];
+    const left = column(100, "choreography is stronger at",
+      ["scalability and throughput", "responsiveness", "elasticity", "availability and fault tolerance", "adding new behaviour", "reusing the workflow itself"]);
+    const right = column(700, "orchestration is stronger at",
+      ["error handling", "data consistency and integrity", "debugging", "knowing the workflow's state", "reusing a single service"]);
+    const gap = g(sTrade);
+    txt(gap, 600, 420, "error handling: the widest gap in the book's star ratings", { anchor: "middle", fill: C.yellow, weight: 600 });
+    [[240, 1, "1 of 5"], [840, 5, "5 of 5"]].forEach(([x, n, s]) => {
+      for (let i = 0; i < 5; i++) el("circle", { cx: x + i * 30, cy: 453, r: 9, fill: i < n ? C.yellow : "none", stroke: C.yellow, "stroke-width": 1.5 }, gap);
+      txt(gap, x + 60, 490, s, { anchor: "middle", size: 13, fill: C.muted });
+    });
+    const mix = g(sTrade);
+    txt(mix, 600, 532, "hybrid: a front service confirms fast, then hands the rest to an orchestrator", { anchor: "middle", size: 14, fill: C.muted });
+    hide(left, right, gap, mix);
+
+    /* ---------- step 11: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const heads = [txt(sRecap, 470, 92, "choreography", { anchor: "middle", size: 16, weight: 600 }),
+                   txt(sRecap, 890, 92, "orchestration", { anchor: "middle", size: 16, weight: 600, fill: C.yellow })];
+    const rows = [["who knows the order", "each service knows its next move", "the orchestrator"],
+                  ["where the state is", "spread across the services", "tracked by the orchestrator"],
+                  ["when a step fails", "logic inside the services", "logic in the orchestrator"],
+                  ["adding a listener step", "subscribe to an event", "change the orchestrator too"]].map(([a, b, c], i) => {
+      const o = g(sRecap), y = 122 + i * 24;
+      line(o, 100, y - 17, 1100, y - 17, { stroke: C.line });
+      txt(o, 100, y, a, { size: 14, fill: C.muted });
+      txt(o, 470, y, b, { anchor: "middle", size: 14 });
+      txt(o, 890, y, c, { anchor: "middle", size: 14 });
+      return o;
+    });
+    hide(heads, rows);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    const flash = (r, color = C.yellow) => tl.to(r, { stroke: color, duration: 0.2 }).to(r, { stroke: C.line, duration: 0.25 });
+    const draw = (b) => tl.to(b.path, { strokeDashoffset: 0, duration: 0.5 }).to(b.head, { autoAlpha: 1, duration: 0.1 });
+
+    step();
+    tl.to(who, { autoAlpha: 1 }, "<")
+      .to(services, { autoAlpha: 1, duration: 0.3, stagger: 0.25 })
+      .to(nums, { autoAlpha: 1, duration: 0.3, stagger: 0.25 })
+      .to(asks, { autoAlpha: 1, stagger: 0.6 }, "+=0.3");
+
+    step();
+    tl.to(sProb, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([chorTitle, slot], { autoAlpha: 1 })
+      .to([...hops, ...ears], { autoAlpha: 1, duration: 0.3, stagger: 0.05 })
+      .to(start, { autoAlpha: 1, duration: 0.3 });
+    tl.to(tokens[0], { autoAlpha: 1, duration: 0.1 })
+      .to(tokens[0], { attr: { cy: 262 }, duration: 0.4 })
+      .to(tokens[0], { autoAlpha: 0, duration: 0.1 });
+    flash(rects[0]);
+    [1, 2, 3].forEach((i) => {
+      tl.to(tokens[i], { autoAlpha: 1, duration: 0.1 })
+        .to(tokens[i], { attr: { cx: X[i] - 8 }, duration: 0.45 })
+        .to(tokens[i], { autoAlpha: 0, duration: 0.1 });
+      flash(rects[i]);
+    });
+
+    step();
+    tl.to(audit, { autoAlpha: 1 }, "<")
+      .to(tap, { autoAlpha: 1 }, "+=0.4")
+      .to(tapNote, { autoAlpha: 1 })
+      .to(same, { autoAlpha: 1, duration: 0.3, stagger: 0.3 }, "+=0.5")
+      .to(rects[1], { stroke: C.green, duration: 0.3 })
+      .to(rects[1], { stroke: C.line, duration: 0.6 }, "+=0.5");
+
+    step();
+    tl.to([sAdd, audit, listens, start], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(events, { autoAlpha: 0.2, duration: 0.3 }, "<")
+      .to(rects[2], { stroke: C.red, fill: C.redBg, duration: 0.3 })
+      .to(refused, { autoAlpha: 1 }, "<")
+      .to(tags[0], { autoAlpha: 1 }, "+=0.2");
+    draw(b1);
+    tl.to(b1l, { autoAlpha: 1, duration: 0.2 }, "<")
+      .to(tags[1], { autoAlpha: 1 });
+    draw(b2);
+    tl.to(b2l, { autoAlpha: 1, duration: 0.2 }, "<")
+      .to(tags[2], { autoAlpha: 1 })
+      .to(stuck, { autoAlpha: 1 }, "+=0.5")
+      .to(rects[1], { stroke: C.red, fill: C.redBg, duration: 0.3 }, "<")
+      .to(tag4, { autoAlpha: 1 });
+
+    step();
+    tl.to([sFail, refused], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([rects[1], rects[2]], { stroke: C.line, fill: C.panel, duration: 0.3 }, "<")
+      .to(rules.map((r) => r[0]), { autoAlpha: 1, duration: 0.3, stagger: 0.25 })
+      .to(rules[1].slice(1), { autoAlpha: 1, duration: 0.4, stagger: 0.6 }, "+=0.3")
+      .to(shared, { autoAlpha: 1 })
+      .to(lost, { autoAlpha: 1 }, "+=0.5")
+      .to(marks, { autoAlpha: 1, duration: 0.3, stagger: 0.2 });
+
+    step();
+    tl.to(sSmear, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(events, { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(slot, { autoAlpha: 0, duration: 0.3 })
+      .to(coord, { autoAlpha: 1 })
+      .to(errUp, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to(strike, { scaleX: 1, duration: 0.5 }, "+=1")
+      .to([asHandler, strike], { autoAlpha: 0, duration: 0.3 }, "+=0.4")
+      .to(asOrch, { autoAlpha: 1 })
+      .to(coordRect, { stroke: C.yellow, duration: 0.3 }, "<")
+      .to(hybrid, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to([chorTitle, events, hybrid, subHandler, ...errUp], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(subOrch, { autoAlpha: 1 })
+      .to([orchTitle, progress], { autoAlpha: 1 })
+      .to([...downs, ...cmds], { autoAlpha: 1, duration: 0.3, stagger: 0.04 });
+    ENDS.forEach(([, bottom], i) => {
+      tl.to(sent[i], { autoAlpha: 1, duration: 0.1 })
+        .to(sent[i], { attr: { cx: bottom, cy: 264 }, duration: 0.35 })
+        .to(sent[i], { autoAlpha: 0, duration: 0.1 })
+        .to(rects[i], { stroke: C.green, duration: 0.15 })
+        .to(cells[i], { fill: C.green, stroke: C.green, duration: 0.15 }, "<")
+        .to(rects[i], { stroke: C.line, duration: 0.15 });
+    });
+
+    step();
+    tl.to(cells.slice(2), { fill: C.panel, stroke: C.line, duration: 0.3 }, "<")
+      .to(cmds, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(rects[2], { stroke: C.red, fill: C.redBg, duration: 0.3 })
+      .to([refused, errBack], { autoAlpha: 1, duration: 0.3 }, "<")
+      .to(errBack, { attr: { cx: 720, cy: 189 }, duration: 0.8 })
+      .to(errBack, { autoAlpha: 0, duration: 0.2 })
+      .to(cells[2], { fill: C.red, stroke: C.red, duration: 0.3 }, "<")
+      .to(coordRect, { stroke: C.red, duration: 0.3 }, "<")
+      .to(coordRect, { stroke: C.yellow, duration: 0.3 }, "+=0.3")
+      .to([undo[1], undo[0], undo[2]], { autoAlpha: 1, duration: 0.4, stagger: 0.6 })
+      .to(clean, { autoAlpha: 1 }, "+=0.4");
+
+    step();
+    tl.to([...undo, refused, clean], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(rects[2], { stroke: C.line, fill: C.panel, duration: 0.3 }, "<")
+      .to(cells, { fill: C.panel, stroke: C.line, duration: 0.3 }, "<")
+      .to([...cmds, audit, toAudit, toAuditL], { autoAlpha: 1, duration: 0.4 })
+      .to(edited, { autoAlpha: 1 }, "+=0.2")
+      .to(coordRect, { stroke: C.red, fill: C.redBg, duration: 0.4 }, "+=1.6")
+      .to(dead, { autoAlpha: 1 }, "<")
+      .to([...downs, ...cmds, toAudit, toAuditL], { autoAlpha: 0.2, duration: 0.4 })
+      .to([...services, audit], { autoAlpha: 0.4, duration: 0.4 }, "<")
+      .to(halted, { autoAlpha: 1 });
+
+    step();
+    tl.to([sPrice, coord, progress, orchTitle, audit, ...services, ...downs, ...cmds], { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(left, { autoAlpha: 1, duration: 0.3, stagger: 0.12 })
+      .to(right, { autoAlpha: 1, duration: 0.3, stagger: 0.12 }, "+=0.3")
+      .to(gap, { autoAlpha: 1 }, "+=0.5")
+      .to(mix, { autoAlpha: 1 }, "+=0.6");
+
+    step();
+    tl.to(sTrade, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(heads, { autoAlpha: 1 })
+      .to(rows, { autoAlpha: 1, stagger: 0.4 });
+  },
+});
+</script>
+</body>
+</html>

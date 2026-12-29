@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One expert or a team: agreeing on a rubric</title>
+<link rel="stylesheet" href="../_shared/lesson.css">
+</head>
+<body>
+<script src="../_shared/gsap.min.js"></script>
+<script src="../_shared/manifest.js"></script>
+<script src="../_shared/lesson.js"></script>
+<script>
+Lesson.create({
+  id: "s3-04-agreeing-on-a-rubric",
+  minutes: 6,
+  credit: "After Shankar & Husain, Evals for AI Engineers, ch. 4. The code-review example is invented.",
+  steps: [
+    { title: "One comment, two verdicts",
+      text: "Two reviewers read the same trace (the record of one run) and label it differently. Even one person can change their call on another day. Every count, automated evaluator and fix you build on shaky labels inherits the noise." },
+    { title: "One expert is often enough",
+      text: "In a small or mid-size company, one trusted domain expert whose call is final is often the better choice (the book calls this a <em>benevolent dictator</em>). Bring in several people when one cannot cover the ground or the criteria are contested." },
+    { title: "Set up: people, rubric, hard cases",
+      text: "Pick two or more people with expertise or a stake. Draft one <em>rubric</em> per criterion: a definition of pass and fail with a few examples. Then choose 20 to 50 traces that everyone will label, and put borderline ones in on purpose." },
+    { title: "Label alone, then find the splits",
+      text: "Each person labels every trace with no discussion, so different readings of the rubric can surface. Then compare one criterion at a time to see which rubric is broken. Agreement can be measured, but a single raw percentage can mislead." },
+    { title: "Prepare the alignment session",
+      text: "An <em>alignment session</em> is a meeting about the disagreements. First list each disputed trace with everyone's label and note. Then pick a moderator who did not label, such as a project lead, to keep the talk on the rubric." },
+    { title: "Fix the rubric, not the old label",
+      text: "For each case, everyone explains their call without interruption, you find the word or gap that allowed two readings, and you write what would make the next person agree. Give it about five minutes; if it is still open, flag it and move on." },
+    { title: "Five ways to sharpen a rubric",
+      text: "Most splits come from a vague word. Tighten it, add the disputed case as an example, or write a rule for it. If people agree on one half and split on the other, make two criteria. If fair readers could still differ, record that and set a tiebreaker." },
+    { title: "Votes and deadlocks",
+      text: "A vote settles one trace and teaches nothing about why people split, so keep it as a last resort for final labels once the rubric is stable. If discussion fails, a project lead or senior expert makes a binding call, and the ruling goes into the rubric." },
+    { title: "Repeat, then keep a gold set",
+      text: "Label new traces alone, compare, revise, and go again until people agree consistently. Then save the final rubric, the agreed labels (your <em>gold set</em>) and the reason for each change. You will want them long after an evaluator is automated." },
+    { title: "Four quiet ways it goes wrong",
+      text: "A vague first draft wastes a round. Two graders using one LLM agree because the model agrees with itself. Standards drift, so relabel 10 to 15 early traces now and then. And arguing over old labels does nothing for the next ones." },
+    { title: "What to remember",
+      text: "Use one trusted expert when they can carry the job. Otherwise draft, label alone, compare one criterion at a time, fix the rubric and repeat. You should walk away with these three things. Now check yourself." },
+  ],
+  quiz: [
+    { q: "One trusted expert knows the domain and can do all the labelling. What fits?",
+      options: ["Three annotators, to be safe", "That expert, whose call is final", "Your manager, as a stand-in"], answer: 1,
+      why: "With one clear standard there are no label conflicts to resolve." },
+    { q: "Why do annotators label alone before talking?",
+      options: ["It gets the labelling done sooner", "So nobody sees what the agent wrote", "So differences show where the rubric is unclear"], answer: 2,
+      why: "Talking first aligns people and hides the gaps in the rubric." },
+    { q: "Annotators split 2 to 1 on a trace. What comes first?",
+      options: ["Find out why, then change the rubric", "Take the majority label and move on", "Drop the trace from the set"], answer: 0,
+      why: "A vote closes the trace. The unclear rule stays for the next one." },
+    { q: "Two annotators graded with help from the same LLM and almost always match. So?",
+      options: ["The rubric is ready", "The match may only be the LLM agreeing with itself", "One annotator can be dropped"], answer: 1,
+      why: "Shared model bias looks like agreement between people." },
+  ],
+  build({ svg, C, el, g, txt, para, rect, line, arrow, box, chip, hide, tl, step }) {
+    const mid = { anchor: "middle" };
+    function person(parent, x, y, name, color = C.ink) {
+      const p = g(parent);
+      el("circle", { cx: x, cy: y, r: 13, fill: C.panel, stroke: color, "stroke-width": 2 }, p);
+      el("path", { d: `M ${x - 23} ${y + 45} q 0 -28 23 -28 q 23 0 23 28 z`, fill: C.panel, stroke: color, "stroke-width": 2 }, p);
+      txt(p, x, y + 66, name, { anchor: "middle", size: 13 });
+      return p;
+    }
+    const verdict = (parent, x, y, pass, w = 76) =>
+      chip(parent, x, y, w, pass ? "Pass" : "Fail", { stroke: pass ? C.green : C.red, fill: pass ? C.greenBg : C.redBg });
+
+    /* ---------- scene 0: one comment, two verdicts ---------- */
+    const sSplit = g();
+    const agent = box(sSplit, 60, 100, 230, 84, "code-review agent", "comments on a pull request", { stroke: C.blue });
+    const comment = g(sSplit);
+    rect(comment, 360, 90, 780, 104);
+    txt(comment, 386, 124, "trace: search.py, line 42", { size: 13, fill: C.muted });
+    txt(comment, 386, 164, "“This query is built from the request string. That is risky.”", { size: 19 });
+    const c0 = arrow(sSplit, 296, 142, 354, 142);
+    const views = [["security engineer", true, "it spots the real hole: SQL injection"],
+                   ["backend lead", false, "the author is not told what to change"]].map(([who, pass, why], i) => {
+      const o = g(sSplit), x = 360 + i * 410;
+      arrow(o, x + 185, 200, x + 185, 236);
+      rect(o, x, 242, 370, 104, { stroke: pass ? C.green : C.red });
+      txt(o, x + 18, 274, who, { weight: 600 });
+      verdict(o, x + 276, 254, pass);
+      txt(o, x + 18, 322, why, { size: 14, fill: C.muted });
+      return o;
+    });
+    const same = para(sSplit, 60, 282, 250, "Same trace, same question: did the agent do its job?", { fill: C.yellow });
+    const built = g(sSplit);
+    txt(built, 60, 437, "built on the labels", { size: 13, fill: C.muted });
+    const stack = ["failure mode counts", "automated evaluators", "what you fix next"].map((s, i) => box(built, 360 + i * 270, 405, 240, 56, s));
+    const noisy = txt(sSplit, 750, 500, "all three carry the disagreement forward", { anchor: "middle", fill: C.red, size: 14 });
+    hide(agent, comment, c0, views, same, built, noisy);
+
+    /* ---------- scene 1: one expert or a team ---------- */
+    const sWho = g();
+    function side(x, title, color, mark, items) {
+      const head = g(sWho);
+      rect(head, x, 90, 510, 64, { stroke: color, sw: 2 });
+      txt(head, x + 255, 129, title, { anchor: "middle", size: 19, weight: 600, fill: color });
+      const rows = items.map((s, i) => {
+        const o = g(sWho), y = 204 + i * 58;
+        txt(o, x + 28, y, mark, { anchor: "middle", fill: color, size: 18, weight: 700 });
+        txt(o, x + 56, y, s);
+        return o;
+      });
+      return { head, rows };
+    }
+    const one = side(60, "one expert decides", C.green, "✓",
+      ["the team trusts this person's judgment", "the criteria sit inside their expertise", "one person can keep up with the labelling"]);
+    const many = side(630, "several people agree", C.yellow, "+",
+      ["the domain is too big for one person", "stakeholders dispute the criteria", "you must show the process is rigorous"]);
+    const proxy = g(sWho);
+    rect(proxy, 60, 388, 510, 62, { stroke: C.red, fill: C.redBg });
+    txt(proxy, 315, 415, "not a stand-in picked because they are handy,", { anchor: "middle", size: 14 });
+    txt(proxy, 315, 436, "such as you or your manager without the expertise", { anchor: "middle", size: 14 });
+    const here = g(sWho);
+    rect(here, 630, 388, 510, 62, { stroke: C.yellow, fill: C.yellowBg });
+    txt(here, 885, 415, "our case: security and backend both have a say", { anchor: "middle", size: 14 });
+    txt(here, 885, 436, "and read the same comment differently", { anchor: "middle", size: 14 });
+    hide(one.head, one.rows, many.head, many.rows, proxy, here);
+
+    /* ---------- scene 2: set up ---------- */
+    const sSet = g();
+    const heads = [["1. the people", 200], ["2. a draft rubric", 570], ["3. a shared set of traces", 960]]
+      .map(([s, x]) => txt(sSet, x, 110, s, { anchor: "middle", weight: 600, size: 17 }));
+    const team = ["security", "backend", "platform"].map((s, i) => person(sSet, 100 + i * 100, 200, s));
+    const draft = g(sSet);
+    rect(draft, 390, 150, 360, 250, { stroke: C.yellow });
+    txt(draft, 412, 184, "criterion: actionable comment", { weight: 600 });
+    txt(draft, 412, 224, "Pass: the author can act on it", { fill: C.green });
+    txt(draft, 412, 250, "Fail: too vague to act on", { fill: C.red });
+    line(draft, 412, 272, 728, 272, { stroke: C.line });
+    txt(draft, 412, 302, "examples", { size: 13, fill: C.muted });
+    txt(draft, 412, 334, "Pass: “close this file handle”", { size: 14 });
+    txt(draft, 412, 362, "Fail: “could be cleaner”", { size: 14 });
+    const cells = [], edge = [];
+    for (let i = 0; i < 30; i++) {
+      const r = rect(sSet, 840 + (i % 6) * 42, 150 + Math.floor(i / 6) * 42, 32, 32, { rx: 4 });
+      cells.push(r);
+      if ([3, 8, 13, 16, 22, 27].includes(i)) edge.push(r);
+    }
+    const edgeNote = txt(sSet, 960, 390, "yellow: borderline on purpose", { anchor: "middle", size: 14, fill: C.yellow });
+    const easy = txt(sSet, 600, 480, "agreement on easy cases proves little; the hard ones test the wording", { anchor: "middle", fill: C.muted });
+    hide(heads, team, draft, cells, edgeNote, easy);
+
+    /* ---------- scene 3: label alone, find the splits ---------- */
+    const sAlone = g();
+    const gridHead = txt(sAlone, 60, 94, "criterion: actionable", { weight: 600 });
+    const nums = Array.from({ length: 8 }, (_, i) => txt(sAlone, 258 + i * 112, 118, "#" + (11 + i), { anchor: "middle", size: 13, fill: C.muted }));
+    const votes = [["security", "PFPPPFPP"], ["backend", "PFPFPFFP"], ["platform", "PFPPPFPP"]].map(([who, s], r) => {
+      const y = 134 + r * 62;
+      const name = txt(sAlone, 60, y + 20, who, { size: 14 });
+      const row = [...s].map((v, i) => verdict(sAlone, 220 + i * 112, y, v === "P"));
+      return { name, row };
+    });
+    const walls = [180, 242].map((y) => line(sAlone, 60, y, 1140, y, { stroke: C.muted, dash: "6 6" }));
+    const wallNote = txt(sAlone, 1140, 94, "dashed line: no talking", { anchor: "end", size: 13, fill: C.muted });
+    const splits = [3, 6].map((i) => rect(sAlone, 212 + i * 112, 126, 92, 176, { fill: "none", stroke: C.yellow, sw: 2.5 }));
+    const each = txt(sAlone, 600, 364, "the same pass through the data, compared one criterion at a time", { anchor: "middle", fill: C.muted });
+    const crit = [["the finding is real", "same calls", C.green], ["the tone fits", "same calls", C.green], ["actionable", "split on #14 and #17", C.yellow]]
+      .map(([a, b, c], i) => box(sAlone, 140 + i * 320, 386, 280, 72, a, b, { stroke: c }));
+    hide(gridHead, nums, votes.map((v) => [v.name, v.row]), walls, wallNote, splits, each, crit);
+
+    /* ---------- scene 4: prepare ---------- */
+    const sPrep = g();
+    const sheet = g(sPrep);
+    rect(sheet, 60, 85, 760, 445);
+    txt(sheet, 86, 120, "disagreement summary", { weight: 600, size: 17 });
+    txt(sheet, 86, 158, "trace #14, the agent wrote:", { size: 13, fill: C.muted });
+    txt(sheet, 86, 186, "“This query is built from the request string. That is risky.”", { size: 16 });
+    const notes = [["security", true, "names the injection risk"],
+                   ["backend", false, "no change is suggested"],
+                   ["platform", true, "any developer knows to bind parameters"]].map(([who, pass, why], i) => {
+      const o = g(sPrep), y = 216 + i * 54;
+      line(o, 86, y - 8, 794, y - 8, { stroke: C.line });
+      txt(o, 86, y + 24, who);
+      verdict(o, 200, y + 4, pass);
+      txt(o, 304, y + 24, "“" + why + "”", { fill: C.muted });
+      return o;
+    });
+    const next = g(sPrep);
+    rect(next, 86, 406, 708, 92, { fill: "none" });
+    txt(next, 106, 440, "trace #17", { size: 13, fill: C.muted });
+    txt(next, 106, 472, "same layout: what was written, who said what, and why", { fill: C.muted });
+    const boss = g(sPrep);
+    person(boss, 1010, 205, "moderator", C.yellow);
+    arrow(boss, 972, 232, 828, 232, C.yellow);
+    para(boss, 1010, 310, 250, "did not label any of these, but knows the product", { anchor: "middle", fill: C.muted, size: 14 });
+    hide(sheet, notes, next, boss);
+
+    /* ---------- scene 5: run it ---------- */
+    const sRun = g();
+    const asks = ["what did each of you think?", "where does the rubric fail?", "what would make us agree?"].map((s, i) => {
+      const o = g(sRun), x = 60 + i * 385;
+      box(o, x, 90, 310, 64, s);
+      if (i) arrow(o, x - 70, 122, x - 6, 122);
+      return o;
+    });
+    const v1 = g(sRun);
+    rect(v1, 60, 220, 420, 180);
+    txt(v1, 82, 254, "rubric, version 1", { size: 13, fill: C.muted });
+    txt(v1, 82, 296, "Pass: the author can act on it", { size: 17 });
+    const gap = g(sRun);
+    const gapMark = line(gap, 215, 307, 298, 307, { stroke: C.yellow, sw: 3 });
+    para(gap, 82, 344, 370, "The gap: must the comment say what to change, or only what is wrong?", { fill: C.yellow, size: 14 });
+    const toV2 = arrow(sRun, 490, 310, 650, 310, C.green);
+    const v2 = g(sRun);
+    rect(v2, 660, 220, 480, 180, { stroke: C.green });
+    txt(v2, 682, 254, "rubric, version 2", { size: 13, fill: C.muted });
+    txt(v2, 682, 296, "Pass: names the line, the problem", { size: 17 });
+    txt(v2, 682, 320, "and the change to make", { size: 17 });
+    txt(v2, 682, 364, "Fail: says “risky” and stops there", { size: 17, fill: C.red });
+    const after = g(sRun);
+    txt(after, 660, 438, "the #14 comment under version 2:", { fill: C.muted });
+    verdict(after, 908, 418, false);
+    const timer = chip(sRun, 310, 480, 580, "about 5 minutes per case; still open? park it and carry on", { h: 36, stroke: C.line });
+    hide(asks, v1, gap, toV2, v2, after, timer);
+
+    /* ---------- scene 6: five ways ---------- */
+    const sWays = g();
+    const ways = [["clarify the wording", "“act on it” becomes “names the change to make”"],
+                  ["add an example", "Pass: “bind user_id as a query parameter”"],
+                  ["add a decision rule", "A security hole flagged with no fix is a Fail"],
+                  ["split the criterion", null],
+                  ["admit real ambiguity", "Fix only linked? Note it. Tiebreaker: Pass if the link is exact"]].map(([a, b], i) => {
+      const o = g(sWays), y = 88 + i * 90;
+      box(o, 80, y, 260, 68, a, null, { stroke: C.yellow });
+      arrow(o, 348, y + 34, 392, y + 34);
+      if (b) {
+        rect(o, 400, y, 720, 68);
+        txt(o, 424, y + 40, b, { size: 16 });
+      } else {
+        box(o, 400, y, 180, 68, "actionable");
+        arrow(o, 588, y + 34, 652, y + 34);
+        box(o, 660, y, 222, 68, "names the problem");
+        box(o, 898, y, 222, 68, "names the fix");
+      }
+      return o;
+    });
+    hide(ways);
+
+    /* ---------- scene 7: votes and deadlocks ---------- */
+    const sVote = g();
+    const voteHead = txt(sVote, 315, 108, "a 2 to 1 vote", { anchor: "middle", weight: 600, size: 17 });
+    const ballots = [true, true, false].map((p, i) => verdict(sVote, 190 + i * 86, 130, p));
+    const tally = g(sVote);
+    arrow(tally, 315, 168, 315, 208);
+    box(tally, 175, 214, 280, 58, "trace #14: Pass", "settled");
+    const same1 = g(sVote);
+    arrow(same1, 315, 278, 315, 318, C.red);
+    box(same1, 175, 324, 280, 66, "rubric: unchanged", "nobody learned why you split", { stroke: C.red });
+    const divider = line(sVote, 600, 90, 600, 440, { stroke: C.line });
+    const stuckHead = txt(sVote, 885, 108, "still stuck after discussion", { anchor: "middle", weight: 600, size: 17 });
+    const stuck = box(sVote, 745, 126, 280, 58, "annotators disagree");
+    const up = g(sVote);
+    arrow(up, 885, 190, 885, 220);
+    box(up, 745, 226, 280, 66, "project lead or senior expert", "makes a binding call", { stroke: C.yellow });
+    const ruled = g(sVote);
+    arrow(ruled, 885, 298, 885, 328, C.green);
+    box(ruled, 745, 334, 280, 58, "ruling written into the rubric", null, { stroke: C.green });
+    const signal = txt(sVote, 600, 482, "a split that keeps coming back: the criterion is poorly defined, or people value different things", { anchor: "middle", fill: C.muted });
+    const calm = txt(sVote, 600, 514, "treat each split as information about the rubric; nobody has to win", { anchor: "middle", fill: C.yellow });
+    hide(voteHead, ballots, tally, same1, divider, stuckHead, stuck, up, ruled, signal, calm);
+
+    /* ---------- scene 8: repeat, then keep ---------- */
+    const sGold = g();
+    const loopNodes = ["new traces", "label alone", "compare", "revise the rubric"].map((s, i) => box(sGold, 80 + i * 280, 110, 200, 58, s));
+    const loopArrows = [0, 1, 2].map((i) => arrow(sGold, 286 + i * 280, 139, 354 + i * 280, 139));
+    const back = g(sGold);
+    line(back, 1020, 168, 1020, 208);
+    line(back, 1020, 208, 180, 208);
+    arrow(back, 180, 208, 180, 174);
+    txt(back, 600, 232, "again, until people agree consistently", { anchor: "middle", size: 14, fill: C.muted });
+    const dot = el("circle", { cx: 180, cy: 110, r: 8, fill: C.yellow }, sGold);
+    const keep = g(sGold);
+    arrow(keep, 600, 246, 600, 282, C.yellow);
+    txt(keep, 600, 310, "keep all three", { anchor: "middle", fill: C.yellow, weight: 600 });
+    const three = [["final rubric", "definitions and examples"], ["gold set", "traces with agreed labels"], ["decision log", "each change and its reason"]]
+      .map(([a, b], i) => box(sGold, 180 + i * 290, 325, 260, 64, a, b, { stroke: C.yellow, size: 16, subSize: 13 }));
+    const usesHead = txt(sGold, 600, 440, "what they are for later", { anchor: "middle", size: 13, fill: C.muted });
+    const uses = ["test automated evaluators", "train a specialised model", "answer an audit", "revise criteria later"]
+      .map((s, i) => chip(sGold, 80 + i * 265, 458, 245, s, { h: 36 }));
+    hide(loopNodes, loopArrows, back, dot, keep, three, usesHead, uses);
+
+    /* ---------- scene 9: pitfalls ---------- */
+    const sPit = g();
+    function panel(x, y, title, foot) {
+      const o = g(sPit);
+      rect(o, x, y, 540, 215);
+      txt(o, x + 20, y + 32, title, { weight: 600, size: 16, fill: C.red });
+      txt(o, x + 20, y + 196, foot, { size: 14, fill: C.green });
+      return o;
+    }
+    const pVague = panel(50, 82, "a vague first rubric", "instead: definitions and a few examples before round one");
+    box(pVague, 70, 150, 190, 56, "“Pass: good review”");
+    ["correct?", "polite?", "has a fix?"].forEach((s, i) => {
+      arrow(pVague, 268, 178, 396, 140 + i * 38);
+      chip(pVague, 402, 126 + i * 38, 150, s, { h: 28 });
+    });
+    const pLlm = panel(610, 82, "one LLM behind two graders", "that is the model's consistency, not two people agreeing");
+    chip(pLlm, 632, 134, 110, "grader 1");
+    chip(pLlm, 632, 196, 110, "grader 2");
+    arrow(pLlm, 748, 149, 818, 168);
+    arrow(pLlm, 748, 211, 818, 192);
+    box(pLlm, 824, 152, 130, 56, "same LLM", null, { stroke: C.blue });
+    arrow(pLlm, 960, 180, 990, 180);
+    txt(pLlm, 998, 176, "near-total", { size: 14 });
+    txt(pLlm, 998, 196, "agreement", { size: 14 });
+    const pDrift = panel(50, 312, "standards drift", "instead: relabel 10 to 15 early traces now and then");
+    txt(pDrift, 70, 392, "same trace, same person:", { size: 14, fill: C.muted });
+    txt(pDrift, 340, 376, "at the start", { anchor: "middle", size: 13, fill: C.muted });
+    verdict(pDrift, 302, 388, true);
+    arrow(pDrift, 386, 403, 436, 403);
+    txt(pDrift, 482, 376, "much later", { anchor: "middle", size: 13, fill: C.muted });
+    verdict(pDrift, 444, 388, false);
+    txt(pDrift, 70, 450, "new business context, fatigue, more examples seen", { size: 14, fill: C.muted });
+    const pPast = panel(610, 312, "arguing about old labels", "the aim: the next annotator agrees without a meeting");
+    txt(pPast, 630, 392, "“Should #14 have been a Pass?”", { size: 15, fill: C.muted });
+    const strike = line(pPast, 630, 387, 852, 387, { stroke: C.red, sw: 2.5 });
+    txt(pPast, 630, 442, "“What rule change would have made us agree?”", { size: 15 });
+    gsap.set(strike, { scaleX: 0, transformOrigin: "0% 50%" });
+    hide(pVague, pLlm, pDrift, pPast);
+
+    /* ---------- scene 10: recap (above y = 200; the quiz covers the rest) ---------- */
+    const sRecap = g();
+    const recap = [["a rubric a newcomer can apply", false], ["a gold set of agreed labels", true], ["the reasons, written down", false]].map(([s, hot], i) => {
+      const o = g(sRecap), x = 100 + i * 345;
+      rect(o, x, 96, 310, 62, { stroke: hot ? C.yellow : C.line, sw: hot ? 2.5 : 1.5 });
+      txt(o, x + 155, 133, s, { anchor: "middle", size: 17, weight: hot ? 600 : 400, fill: hot ? C.yellow : C.ink });
+      return o;
+    });
+    hide(recap);
+
+    /* ---------- timeline: one step() per caption, in order ---------- */
+    step();
+    tl.to(agent, { autoAlpha: 1 }, "<")
+      .to([c0, comment], { autoAlpha: 1, stagger: 0.2 })
+      .to(same, { autoAlpha: 1 })
+      .to(views[0], { autoAlpha: 1 }, "+=0.2")
+      .to(views[1], { autoAlpha: 1 }, "+=0.5")
+      .to(built, { autoAlpha: 1 }, "+=0.5")
+      .to(stack.map((b) => b._rect), { stroke: C.red, duration: 0.3, stagger: 0.2 }, "+=0.2")
+      .to(noisy, { autoAlpha: 1 }, "<");
+
+    step();
+    tl.to(sSplit, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(one.head, { autoAlpha: 1 })
+      .to(one.rows, { autoAlpha: 1, duration: 0.35, stagger: 0.3 })
+      .to(proxy, { autoAlpha: 1 }, "+=0.2")
+      .to(many.head, { autoAlpha: 1 }, "+=0.4")
+      .to(many.rows, { autoAlpha: 1, duration: 0.35, stagger: 0.3 })
+      .to(here, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sWho, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(heads[0], { autoAlpha: 1 })
+      .to(team, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to([heads[1], draft], { autoAlpha: 1 }, "+=0.3")
+      .to(heads[2], { autoAlpha: 1 }, "+=0.5")
+      .to(cells, { autoAlpha: 1, duration: 0.15, stagger: 0.03 })
+      .to(edge, { stroke: C.yellow, fill: C.yellowBg, duration: 0.3, stagger: 0.12 })
+      .to(edgeNote, { autoAlpha: 1 }, "<")
+      .to(easy, { autoAlpha: 1 });
+
+    step();
+    tl.to(sSet, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([gridHead, ...nums, ...votes.map((v) => v.name), ...walls, wallNote], { autoAlpha: 1, duration: 0.4 })
+      .to(votes[0].row, { autoAlpha: 1, duration: 0.2, stagger: 0.07 })
+      .to(votes[1].row, { autoAlpha: 1, duration: 0.2, stagger: 0.07 }, "<0.3")
+      .to(votes[2].row, { autoAlpha: 1, duration: 0.2, stagger: 0.07 }, "<0.3")
+      .to(splits, { autoAlpha: 1, stagger: 0.25 }, "+=0.5")
+      .to(each, { autoAlpha: 1 }, "+=0.5")
+      .to(crit, { autoAlpha: 1, stagger: 0.3 });
+
+    step();
+    tl.to(sAlone, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(sheet, { autoAlpha: 1 })
+      .to(notes, { autoAlpha: 1, duration: 0.4, stagger: 0.5 })
+      .to(next, { autoAlpha: 1 }, "+=0.3")
+      .to(boss, { autoAlpha: 1 }, "+=0.5");
+
+    step();
+    tl.to(sPrep, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(v1, { autoAlpha: 1 })
+      .to(asks[0], { autoAlpha: 1 })
+      .to(asks[1], { autoAlpha: 1 }, "+=0.4")
+      .to(gap, { autoAlpha: 1 })
+      .to(asks[2], { autoAlpha: 1 }, "+=0.5")
+      .to([toV2, v2], { autoAlpha: 1, stagger: 0.2 })
+      .to(after, { autoAlpha: 1 }, "+=0.4")
+      .to(timer, { autoAlpha: 1 }, "+=0.3");
+
+    step();
+    tl.to(sRun, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(ways, { autoAlpha: 1, duration: 0.5, stagger: 0.9 });
+
+    step();
+    tl.to(sWays, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([voteHead, ...ballots], { autoAlpha: 1, duration: 0.3, stagger: 0.15 })
+      .to(tally, { autoAlpha: 1 })
+      .to(same1, { autoAlpha: 1 }, "+=0.4")
+      .to([divider, stuckHead, stuck], { autoAlpha: 1 }, "+=0.6")
+      .to(up, { autoAlpha: 1 }, "+=0.2")
+      .to(ruled, { autoAlpha: 1 }, "+=0.3")
+      .to([signal, calm], { autoAlpha: 1, stagger: 0.4 }, "+=0.2");
+
+    step();
+    tl.to(sVote, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to([...loopNodes, ...loopArrows, back, dot], { autoAlpha: 1, duration: 0.3, stagger: 0.05 })
+      .to(dot, { x: 840, duration: 1, ease: "power1.inOut" })
+      .to(dot, { y: 58, duration: 0.2 })
+      .to(dot, { x: 0, duration: 0.6, ease: "power1.inOut" })
+      .to(dot, { y: 0, duration: 0.2 })
+      .to(dot, { x: 840, duration: 0.8, ease: "power1.inOut" })
+      .to(keep, { autoAlpha: 1 })
+      .to(three, { autoAlpha: 1, duration: 0.3, stagger: 0.2 })
+      .to([usesHead, ...uses], { autoAlpha: 1, duration: 0.3, stagger: 0.15 }, "+=0.2");
+
+    step();
+    tl.to(sGold, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(pVague, { autoAlpha: 1 })
+      .to(pLlm, { autoAlpha: 1 }, "+=0.7")
+      .to(pDrift, { autoAlpha: 1 }, "+=0.7")
+      .to(pPast, { autoAlpha: 1 }, "+=0.7")
+      .to(strike, { scaleX: 1, duration: 0.4 }, "+=0.3");
+
+    step();
+    tl.to(sPit, { autoAlpha: 0, duration: 0.3 }, "<")
+      .to(recap, { autoAlpha: 1, stagger: 0.3 });
+  },
+});
+</script>
+</body>
+</html>
