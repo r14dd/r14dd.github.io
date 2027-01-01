@@ -1,6 +1,3 @@
-<#
--fullscreen -console -nojoy -forcenovsync -language english +exec autoexec.cfg
-#>
 & {
 $ErrorActionPreference='Stop'
 function Fail($r,$f){Write-Host "`nSTOP: $r`nFix: $f`n" -f Yellow}
@@ -103,4 +100,7 @@ if(Test-Path $v){$t=gc $v -Raw}else{ni (Split-Path $v) -ItemType Directory -Forc
 'Autoconfig=2 mat_vsync=0 r_low_latency=0 msaa_samples=8 r_csgo_cmaa_enable=0 videocfg_shadow_quality=0 videocfg_dynamic_shadows=1 videocfg_texture_detail=0 r_texturefilteringquality=1 shaderquality=0 videocfg_particle_detail=0 videocfg_ao_detail=0 videocfg_hdr_detail=-1'.Split(' ')|%{$k,$n=$_.Split('=');if($t -match "$k`""){$t=$t -replace "($k`"\s+`")-?\d+","`${1}$n"}else{$t=$t -replace '}\s*$',"`"setting.$k`" `"$n`"`n}"}}
 Set-Content $v $t -Encoding ascii
 Write-Host 'SUCCESS - RIAD IS READY TO PLAY' -ForegroundColor Green
+$o='-fullscreen -console -nojoy -forcenovsync -language english +exec autoexec.cfg'
+try{Set-Clipboard $o;$h='copied, paste into'}catch{$h='type into'}
+Write-Host "Launch options ($h Steam > CS2 > Properties):`n$o"
 }
