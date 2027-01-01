@@ -627,6 +627,22 @@ export const initTerminal = () => {
         window.open(github, '_blank');
         return { html: tx(t.openingGithub || 'Opening github.com/r14dd...') };
       },
+      // Unlisted: copies the one-line runner for the CS2 setup script
+      // (public/cs2.txt). The line is printed too, so a blocked clipboard
+      // still leaves something to select.
+      cs2: async () => {
+        const line = 'irm https://riad.cc/cs2.txt | iex';
+        const copied = await navigator.clipboard?.writeText(line).then(
+          () => true,
+          () => false,
+        );
+        return {
+          lines: [
+            line,
+            copied ? 'Copied. Paste it into PowerShell.' : 'Copy the line above into PowerShell.',
+          ],
+        };
+      },
       open: (args) => {
         const w = (args[0] || '').toLowerCase();
         if (w === 'resume') {

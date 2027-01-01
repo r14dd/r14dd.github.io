@@ -51,6 +51,20 @@ test.describe('reduced-motion path (deterministic)', () => {
     await expect(page.locator('.terminal-body')).toContainText('man riad');
   });
 
+  test('terminal cs2 copies the one-line runner', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const input = page.locator('.term-input');
+    await input.fill('cs2');
+    await input.press('Enter');
+    await expect(page.locator('.terminal-body')).toContainText('Copied.');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      'irm https://riad.cc/cs2.txt | iex',
+    );
+    const file = await page.request.get('/cs2.txt');
+    expect(file.headers()['content-type']).toContain('text/plain');
+    expect(await file.text()).toContain('SUCCESS - RIAD IS READY TO PLAY');
+  });
+
   test('command palette: open, fuzzy filter, navigate, close', async ({ page }) => {
     await page.keyboard.press('ControlOrMeta+k');
     await expect(page.locator('#cmd-palette')).toHaveClass(/open/);
