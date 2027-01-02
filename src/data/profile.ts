@@ -147,6 +147,16 @@ export const profile: Profile = {
       ],
     },
     {
+      role: 'AI Instructor',
+      org: 'Banking sector',
+      location: 'Baku, Azerbaijan',
+      period: 'Nov 2026 – Present',
+      bullets: [
+        'Teaching AI in Banking, Generative AI and AI Engineering as 2-, 5- and 10-week courses',
+        'Trained ~90 people so far: branch managers, group heads, chapter leads, data analysts and technical staff',
+      ],
+    },
+    {
       role: 'Head of IT',
       org: 'European Youth Parliament Azerbaijan',
       location: 'Baku, Azerbaijan',
@@ -461,6 +471,18 @@ export const profile: Profile = {
       title: 'Computer Organization',
       skills: 'MIPS Assembly · SystemVerilog · Computer Architecture',
     },
+    {
+      title: 'AI in Banking',
+      skills: 'Prompting · Context & Documents · Long Chats · Catching Mistakes',
+    },
+    {
+      title: 'Generative AI',
+      skills: 'How Models Work · Training & Fine-Tuning · Embeddings · RAG',
+    },
+    {
+      title: 'AI Engineering',
+      skills: 'What Sits Around the Model · Context & Tools · Testing Answers',
+    },
   ],
   skills: [
     {
@@ -679,9 +701,9 @@ export const profile: Profile = {
 
   resume: {
     phone: '+994 (50) 899-8676',
-    projects: ['patent', 'quorumrag', 'aicell', 'tappad', 'raft', 'kademlia'],
-    roleBullets: [8, 3, 1, 2, 1, 2],
-    projectBullets: [3, 2, 3, 2, 2, 2],
+    projects: ['patent', 'quorumrag', 'aicell', 'tappad', 'raft'],
+    roleBullets: [8, 2, 1, 1, 1, 1, 2],
+    projectBullets: [3, 2, 3, 2, 2],
     skills: [
       { category: 'Languages', items: ['Python', 'Rust', 'TypeScript', 'C'] },
       {

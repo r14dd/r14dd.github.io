@@ -434,7 +434,7 @@ export const profiles: Record<string, I18nProfile> = {
           },
           teaching: {
             title: 'Teaching',
-            text: 'Two years as head teaching assistant for data structures at Buffalo.',
+            text: 'AI courses for people in banking now; before that, two years as head teaching assistant for data structures at Buffalo.',
           },
           recommendations: {
             title: 'In other words',
@@ -489,6 +489,16 @@ export const profiles: Record<string, I18nProfile> = {
           'Интегрировал LibreChat как чат-интерфейс банка со входом через LDAP и формами сервис-деска в чате',
           'Работает на азербайджанском, русском и английском',
           'Пишу и рассылаю AI-Newsletter: еженедельный выпуск с апреля 2026 для C-level, департаментов и трайбов, уже 17 выпусков',
+        ],
+      },
+      {
+        role: 'Преподаватель ИИ',
+        org: 'Банковский сектор',
+        location: 'Баку, Азербайджан',
+        period: 'Ноя 2026 – Настоящее время',
+        bullets: [
+          'Веду курсы «ИИ в банковском деле», «Генеративный ИИ» и «AI-инженерия» продолжительностью 2, 5 и 10 недель',
+          'Обучил уже ~90 человек: руководителей филиалов и групп, чаптер-лидов, аналитиков данных и технических специалистов',
         ],
       },
       {
@@ -787,6 +797,18 @@ export const profiles: Record<string, I18nProfile> = {
       {
         title: 'Организация компьютера',
         skills: profile.teaching[5].skills,
+      },
+      {
+        title: 'ИИ в банковском деле',
+        skills: 'Промптинг · Контекст и документы · Длинные чаты · Поиск ошибок',
+      },
+      {
+        title: 'Генеративный ИИ',
+        skills: 'Как устроены модели · Обучение и дообучение · Эмбеддинги · RAG',
+      },
+      {
+        title: 'AI-инженерия',
+        skills: 'Что окружает модель · Контекст и инструменты · Проверка ответов',
       },
     ],
     reading: translateReading({
@@ -1090,7 +1112,7 @@ export const profiles: Record<string, I18nProfile> = {
           },
           teaching: {
             title: 'Преподавание',
-            text: 'Два года старшим ассистентом преподавателя по структурам данных в Буффало.',
+            text: 'Сейчас веду курсы по ИИ для банковских сотрудников; до этого два года был старшим ассистентом преподавателя по структурам данных в Буффало.',
           },
           recommendations: {
             title: 'Чужими словами',
@@ -1145,6 +1167,16 @@ export const profiles: Record<string, I18nProfile> = {
           'LibreChat-i bankın çat interfeysi kimi inteqrasiya etdim: LDAP ilə giriş və çatda servis-desk formaları',
           'Azərbaycan, rus və ingilis dillərində xidmət göstərir',
           'AI-Newsletter yazıb göndərirəm: 2026-cı ilin aprelindən C-level, departamentlər və tribelər üçün həftəlik buraxılış, 17 buraxılış',
+        ],
+      },
+      {
+        role: 'Süni İntellekt üzrə Təlimçi',
+        org: 'Bank sektoru',
+        location: 'Bakı, Azərbaycan',
+        period: 'Noy 2026 – indiyə kimi',
+        bullets: [
+          '“Bankçılıqda süni intellekt”, “Generativ süni intellekt” və “AI mühəndisliyi” kurslarını 2, 5 və 10 həftəlik formatlarda keçirəm',
+          'İndiyədək ~90 nəfərə təlim keçmişəm: filial müdirləri, qrup rəhbərləri, chapter lead-lər, data analitikləri və texniki mütəxəssislər',
         ],
       },
       {
@@ -1443,6 +1475,18 @@ export const profiles: Record<string, I18nProfile> = {
       {
         title: 'Kompüter təşkilatı',
         skills: profile.teaching[5].skills,
+      },
+      {
+        title: 'Bankçılıqda süni intellekt',
+        skills: 'Promptinq · Kontekst və sənədlər · Uzun çatlar · Səhvlərin tapılması',
+      },
+      {
+        title: 'Generativ süni intellekt',
+        skills: 'Modellər necə işləyir · Öyrətmə və fine-tuning · Embedding-lər · RAG',
+      },
+      {
+        title: 'AI mühəndisliyi',
+        skills: 'Modelin ətrafında nə var · Kontekst və alətlər · Cavabların yoxlanması',
       },
     ],
     reading: translateReading({
@@ -1748,7 +1792,7 @@ export const profiles: Record<string, I18nProfile> = {
           },
           teaching: {
             title: 'Tədris',
-            text: 'Buffalo-da verilənlər strukturları üzrə iki il baş müəllim köməkçisi.',
+            text: 'İndi bank işçilərinə süni intellekt kursları keçirəm; ondan əvvəl Buffalo-da verilənlər strukturları üzrə iki il baş müəllim köməkçisi olmuşam.',
           },
           recommendations: {
             title: 'Başqalarının sözü ilə',
