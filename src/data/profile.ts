@@ -152,7 +152,7 @@ export const profile: Profile = {
       location: 'Baku, Azerbaijan',
       period: 'Nov 2026 – Present',
       bullets: [
-        'Teaching AI Engineering, Generative AI and AI in Banking (2, 5 and 10 weeks): RAG, embeddings, fine-tuning, RLHF, agent harnesses, golden-set evals',
+        'Teaching 2-, 5- and 10-week courses across AI Engineering, Generative AI and AI in Banking: RAG, embeddings, fine-tuning, RLHF, agent harnesses, golden-set evals',
         'Trained ~90 people: data analysts, technical staff, chapter leads, group leaders, section heads, branch managers',
       ],
     },

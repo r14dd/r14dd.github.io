@@ -497,7 +497,7 @@ export const profiles: Record<string, I18nProfile> = {
         location: 'Баку, Азербайджан',
         period: 'Ноя 2026 – Настоящее время',
         bullets: [
-          'Веду курсы «AI-инженерия», «Генеративный ИИ» и «ИИ в банковском деле» (2, 5 и 10 недель): RAG, эмбеддинги, дообучение, RLHF, обвязка агентов, проверка на эталонных вопросах',
+          'Веду курсы на 2, 5 и 10 недель по AI-инженерии, генеративному ИИ и ИИ в банковском деле: RAG, эмбеддинги, дообучение, RLHF, обвязка агентов, проверка на эталонных вопросах',
           'Обучил уже ~90 человек: аналитиков данных, технических специалистов, чаптер-лидов, руководителей групп, отделов и филиалов',
         ],
       },
@@ -1175,7 +1175,7 @@ export const profiles: Record<string, I18nProfile> = {
         location: 'Bakı, Azərbaycan',
         period: 'Noy 2026 – indiyə kimi',
         bullets: [
-          '“AI mühəndisliyi”, “Generativ süni intellekt” və “Bankçılıqda süni intellekt” kurslarını keçirəm (2, 5 və 10 həftə): RAG, embedding-lər, fine-tuning, RLHF, agent harness-ləri, etalon suallarla yoxlama',
+          'AI mühəndisliyi, generativ süni intellekt və bankçılıqda süni intellekt üzrə 2, 5 və 10 həftəlik kurslar keçirəm: RAG, embedding-lər, fine-tuning, RLHF, agent harness-ləri, etalon suallarla yoxlama',
           'İndiyədək ~90 nəfərə təlim keçmişəm: data analitikləri, texniki mütəxəssislər, chapter lead-lər, qrup rəhbərləri, şöbə müdirləri və filial müdirləri',
         ],
       },
