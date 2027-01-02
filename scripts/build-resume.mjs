@@ -155,7 +155,7 @@ const tex = String.raw`\documentclass[letterpaper,11pt]{article}
 \newcommand{\resumeSubHeadingListStart}{\begin{itemize}[leftmargin=0.15in, label={}]}
 \newcommand{\resumeSubHeadingListEnd}{\end{itemize}}
 \newcommand{\resumeItemListStart}{\begin{itemize}}
-\newcommand{\resumeItemListEnd}{\end{itemize}\vspace{-5pt}}
+\newcommand{\resumeItemListEnd}{\end{itemize}\vspace{-7pt}}
 \begin{document}
 \begin{center}
   \textbf{\Huge \scshape \textcolor{accent}{${esc(p.hero.name)}}} \\ \vspace{1pt}

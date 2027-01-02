@@ -702,7 +702,7 @@ export const profile: Profile = {
   resume: {
     phone: '+994 (50) 899-8676',
     projects: ['patent', 'quorumrag', 'aicell', 'tappad', 'raft'],
-    roleBullets: [8, 2, 1, 1, 1, 1, 2],
+    roleBullets: [8, 2, 3, 1, 1, 1, 2],
     projectBullets: [3, 2, 3, 2, 2],
     skills: [
       { category: 'Languages', items: ['Python', 'Rust', 'TypeScript', 'C'] },
