@@ -147,13 +147,13 @@ export const profile: Profile = {
       ],
     },
     {
-      role: 'AI Instructor',
+      role: 'AI Engineering Instructor',
       org: 'Banking sector',
       location: 'Baku, Azerbaijan',
       period: 'Nov 2026 – Present',
       bullets: [
-        'Teaching AI in Banking, Generative AI and AI Engineering as 2-, 5- and 10-week courses',
-        'Trained ~90 people so far: branch managers, group heads, chapter leads, data analysts and technical staff',
+        'Teaching AI Engineering, Generative AI and AI in Banking (2, 5 and 10 weeks): RAG, embeddings, fine-tuning, RLHF, agent harnesses, golden-set evals',
+        'Trained ~90 people: data analysts, technical staff, chapter leads, group leaders, section heads, branch managers',
       ],
     },
     {

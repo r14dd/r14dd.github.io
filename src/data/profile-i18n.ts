@@ -492,13 +492,13 @@ export const profiles: Record<string, I18nProfile> = {
         ],
       },
       {
-        role: 'Преподаватель ИИ',
+        role: 'Преподаватель AI-инженерии',
         org: 'Банковский сектор',
         location: 'Баку, Азербайджан',
         period: 'Ноя 2026 – Настоящее время',
         bullets: [
-          'Веду курсы «ИИ в банковском деле», «Генеративный ИИ» и «AI-инженерия» продолжительностью 2, 5 и 10 недель',
-          'Обучил уже ~90 человек: руководителей филиалов и групп, чаптер-лидов, аналитиков данных и технических специалистов',
+          'Веду курсы «AI-инженерия», «Генеративный ИИ» и «ИИ в банковском деле» (2, 5 и 10 недель): RAG, эмбеддинги, дообучение, RLHF, обвязка агентов, проверка на эталонных вопросах',
+          'Обучил уже ~90 человек: аналитиков данных, технических специалистов, чаптер-лидов, руководителей групп, отделов и филиалов',
         ],
       },
       {
@@ -1170,13 +1170,13 @@ export const profiles: Record<string, I18nProfile> = {
         ],
       },
       {
-        role: 'Süni İntellekt üzrə Təlimçi',
+        role: 'AI Mühəndisliyi üzrə Təlimçi',
         org: 'Bank sektoru',
         location: 'Bakı, Azərbaycan',
         period: 'Noy 2026 – indiyə kimi',
         bullets: [
-          '“Bankçılıqda süni intellekt”, “Generativ süni intellekt” və “AI mühəndisliyi” kurslarını 2, 5 və 10 həftəlik formatlarda keçirəm',
-          'İndiyədək ~90 nəfərə təlim keçmişəm: filial müdirləri, qrup rəhbərləri, chapter lead-lər, data analitikləri və texniki mütəxəssislər',
+          '“AI mühəndisliyi”, “Generativ süni intellekt” və “Bankçılıqda süni intellekt” kurslarını keçirəm (2, 5 və 10 həftə): RAG, embedding-lər, fine-tuning, RLHF, agent harness-ləri, etalon suallarla yoxlama',
+          'İndiyədək ~90 nəfərə təlim keçmişəm: data analitikləri, texniki mütəxəssislər, chapter lead-lər, qrup rəhbərləri, şöbə müdirləri və filial müdirləri',
         ],
       },
       {
